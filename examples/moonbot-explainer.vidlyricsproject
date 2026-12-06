@@ -1,13 +1,13 @@
 {
   "kind": "vidlyrics.project",
-  "formatVersion": 5,
+  "formatVersion": 6,
   "app": {
     "name": "Lyrics Video Studio",
     "version": "1.0.0"
   },
   "exportedAt": 1700000000000,
   "project": {
-    "formatVersion": 5,
+    "formatVersion": 6,
     "id": "prj_moonbot_sample",
     "createdAt": 1700000000000,
     "updatedAt": 1700000000000,

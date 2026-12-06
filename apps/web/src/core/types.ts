@@ -40,6 +40,9 @@ export interface ChartDatum {
  */
 export type SpriteMotion = 'none' | 'fade' | 'float' | 'bounce' | 'slide-left' | 'slide-right';
 
+/** Deterministic whole-image action applied over the owning scene's duration. */
+export type SpriteAction = 'none' | 'idle' | 'walk' | 'jump';
+
 /** A whole-image character/prop layer. Coordinates and width are normalized to the composition. */
 export interface SpritePlacement {
   id: Id;
@@ -55,6 +58,8 @@ export interface SpritePlacement {
   opacity: number;
   zIndex: number;
   motion: SpriteMotion;
+  /** Optional deterministic whole-image action; older placements default to none. */
+  action?: SpriteAction;
 }
 
 /** Reusable project-local whole-image character/prop preset; placements copy these defaults. */
@@ -67,6 +72,7 @@ export interface CharacterDefinition {
   defaultY: number;
   defaultWidth: number;
   defaultMotion: SpriteMotion;
+  defaultAction?: SpriteAction;
   /** Optional user-entered provenance/licensing reminder; never interpreted as executable data. */
   provenance?: string;
 }

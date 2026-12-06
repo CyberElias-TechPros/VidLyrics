@@ -5,7 +5,7 @@ import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { AssetRecord, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
 import type { ScriptSplitMode } from '../../core/lyrics/script';
@@ -151,6 +151,7 @@ export function LyricsPanel() {
   const [showSpriteLibrary, setShowSpriteLibrary] = useState(false);
   const [imageLibrary, setImageLibrary] = useState<AssetRecord[]>([]);
   const [characterNameDrafts, setCharacterNameDrafts] = useState<Record<string, string>>({});
+  const [characterProvenanceDrafts, setCharacterProvenanceDrafts] = useState<Record<string, string>>({});
   const listRef = useRef<HTMLDivElement | null>(null);
   const sceneImageInputRef = useRef<HTMLInputElement | null>(null);
   const spriteImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -221,7 +222,7 @@ export function LyricsPanel() {
         ...current,
         characters: current.characters.map(character => character.id === existing.id ? {
           ...character, assetName, defaultX: sprite.x, defaultY: sprite.y,
-          defaultWidth: sprite.width, defaultMotion: sprite.motion
+          defaultWidth: sprite.width, defaultMotion: sprite.motion, defaultAction: sprite.action ?? 'none'
         } : character)
       }));
       store.notify({ kind: 'success', title: 'Preset updated', detail: `${existing.name} now uses this placement and motion as its defaults.` });
@@ -234,10 +235,23 @@ export function LyricsPanel() {
     const name = assetName.replace(/\.[^.]+$/, '').slice(0, 120) || 'Character image';
     const character: CharacterDefinition = {
       id: newId('char'), name, assetId: sprite.assetId, assetName,
-      defaultX: sprite.x, defaultY: sprite.y, defaultWidth: sprite.width, defaultMotion: sprite.motion
+      defaultX: sprite.x, defaultY: sprite.y, defaultWidth: sprite.width, defaultMotion: sprite.motion,
+      defaultAction: sprite.action ?? 'none'
     };
     store.commit('Save character preset', current => ({ ...current, characters: [...current.characters, character] }));
     store.notify({ kind: 'success', title: 'Preset saved', detail: `${name} can now be reused in any scene in this project.` });
+  };
+
+  const saveImageAsCharacterPreset = (asset: Pick<AssetRecord, 'id' | 'fileName'>) => {
+    const project = useEditor.getState().project;
+    if (project.characters.some(character => character.assetId === asset.id)) {
+      store.notify({ kind: 'info', title: 'Preset already exists', detail: 'This image already has a preset in this project.' });
+      return;
+    }
+    saveCharacterPreset({
+      id: newId('spr'), assetId: asset.id, assetName: asset.fileName,
+      x: 0.5, y: 0.72, width: 0.24, rotation: 0, opacity: 1, zIndex: 0, motion: 'float', action: 'none'
+    });
   };
 
   const renameCharacterPreset = (character: CharacterDefinition) => {
@@ -246,6 +260,15 @@ export function LyricsPanel() {
     if (!name || name === character.name) return;
     store.commit('Rename character preset', project => ({
       ...project, characters: project.characters.map(item => item.id === character.id ? { ...item, name } : item)
+    }));
+  };
+
+  const saveCharacterProvenance = (character: CharacterDefinition) => {
+    const provenance = (characterProvenanceDrafts[character.id] ?? character.provenance ?? '').trim().slice(0, 1000);
+    setCharacterProvenanceDrafts(drafts => ({ ...drafts, [character.id]: provenance }));
+    if (provenance === (character.provenance ?? '')) return;
+    store.commit('Update character preset provenance', project => ({
+      ...project, characters: project.characters.map(item => item.id === character.id ? { ...item, provenance: provenance || undefined } : item)
     }));
   };
 
@@ -263,16 +286,25 @@ export function LyricsPanel() {
       x: character.defaultX, y: character.defaultY, width: character.defaultWidth,
       rotation: 0, opacity: 1,
       zIndex: Math.min(1000, sprites.reduce((max, sprite) => Math.max(max, sprite.zIndex), -1) + 1),
-      motion: character.defaultMotion
+      motion: character.defaultMotion, action: character.defaultAction ?? 'none'
     }] });
     void hydrateImagesFromStorage();
     store.notify({ kind: 'success', title: 'Preset added', detail: `${character.name} added to this scene.` });
   };
 
   const removeCharacterPreset = (characterId: string) => {
-    store.commit('Remove character preset', project => ({
-      ...project, characters: project.characters.filter(character => character.id !== characterId)
+    const project = useEditor.getState().project;
+    const character = project.characters.find(item => item.id === characterId);
+    if (!character) return;
+    const instances = project.lyrics.lines.reduce((total, line) => total + (line.scene?.sprites ?? []).filter(sprite => sprite.assetId === character.assetId).length, 0);
+    const detail = instances > 0
+      ? ` ${instances} scene placement${instances === 1 ? ' remains' : 's remain'} and will not be deleted.`
+      : '';
+    if (!window.confirm(`Remove “${character.name}” from this project’s preset library?${detail}`)) return;
+    store.commit('Remove character preset', current => ({
+      ...current, characters: current.characters.filter(item => item.id !== characterId)
     }));
+    store.notify({ kind: 'info', title: 'Preset removed', detail: instances > 0 ? `${detail.trim()} Undo is available from the editor toolbar.` : 'Undo is available from the editor toolbar.' });
   };
 
   const patchSelectedSprite = (spriteId: string, patch: Partial<SpritePlacement>) => {
@@ -892,9 +924,13 @@ export function LyricsPanel() {
                     {imageLibrary.length === 0 ? (
                       <p className="ed-hint">No local images yet. Add artwork to this or another project first.</p>
                     ) : imageLibrary.map(asset => (
-                      <button key={asset.id} type="button" className="btn btn-sm btn-ghost" style={{ justifyContent: 'flex-start', width: '100%' }} onClick={() => { attachSpriteAsset(asset); setShowSpriteLibrary(false); }}>
-                        Use {asset.fileName}
-                      </button>
+                      <div key={asset.id} className="ed-row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                        <span className="ed-hint" title={asset.fileName}>{asset.fileName}</span>
+                        <span className="ed-row" style={{ gap: 4 }}>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { attachSpriteAsset(asset); setShowSpriteLibrary(false); }}>Use</button>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveImageAsCharacterPreset(asset)}>Save preset</button>
+                        </span>
+                      </div>
                     ))}
                   </div>
                 ) : null}
@@ -916,6 +952,23 @@ export function LyricsPanel() {
                           <button type="button" className="btn btn-sm btn-ghost" aria-label={`Remove ${character.name} preset`} onClick={() => removeCharacterPreset(character.id)}>Remove</button>
                         </span>
                       </div>
+                    ))}
+                    {store.project.characters.map(character => (
+                      <details key={`${character.id}-provenance`} className="ed-field">
+                        <summary>License / source · {character.name}</summary>
+                        <label className="ed-field">
+                          <span className="ed-hint">Provenance / license note</span>
+                          <input
+                            className="ed-input"
+                            maxLength={1000}
+                            value={characterProvenanceDrafts[character.id] ?? character.provenance ?? ''}
+                            aria-label={`Provenance or license note for ${character.name}`}
+                            placeholder="Optional source or license reminder"
+                            onChange={event => setCharacterProvenanceDrafts(drafts => ({ ...drafts, [character.id]: event.target.value }))}
+                            onBlur={() => saveCharacterProvenance(character)}
+                          />
+                        </label>
+                      </details>
                     ))}
                   </div>
                 ) : null}
@@ -956,11 +1009,20 @@ export function LyricsPanel() {
                       <input id={`sprite-layer-${sprite.id}`} className="ed-input" style={{ maxWidth: 72 }} type="number" min="-1000" max="1000" step="1" value={sprite.zIndex} onChange={e => patchSelectedSprite(sprite.id, { zIndex: Math.round(Number(e.target.value)) })} />
                     </div>
                     <label className="ed-row">
-                      <span className="ed-hint">Motion</span>
-                      <select className="ed-select" value={sprite.motion} aria-label={`Sprite ${index + 1} motion`} onChange={e => patchSelectedSprite(sprite.id, { motion: e.target.value as SpriteMotion })}>
+                      <span className="ed-hint">Entrance motion</span>
+                      <select className="ed-select" value={sprite.motion} aria-label={`Sprite ${index + 1} entrance motion`} onChange={e => patchSelectedSprite(sprite.id, { motion: e.target.value as SpriteMotion })}>
                         {(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right'] as const).map(motion => <option key={motion} value={motion}>{motion}</option>)}
                       </select>
                     </label>
+                    <label className="ed-row">
+                      <span className="ed-hint">Whole-image action</span>
+                      <select className="ed-select" value={sprite.action ?? 'none'} aria-label={`Sprite ${index + 1} whole-image action`} onChange={e => patchSelectedSprite(sprite.id, { action: e.target.value as SpriteAction })}>
+                        {([
+                          ['none', 'None'], ['idle', 'Idle bob'], ['walk', 'Walk in place'], ['jump', 'Jump (single arc)']
+                        ] as const).map(([action, label]) => <option key={action} value={action}>{label}</option>)}
+                      </select>
+                    </label>
+                    <p className="ed-hint">Actions move the complete image; they do not bend limbs or animate separate body parts.</p>
                   </div>
                 ))}
               </div>

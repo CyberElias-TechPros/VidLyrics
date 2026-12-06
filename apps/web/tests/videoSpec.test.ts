@@ -257,7 +257,7 @@ describe('VideoSpec declarative DSL', () => {
   });
 
   it('validates, compiles, and round-trips local sprite layers', () => {
-    const sprite = { id: 'hero', assetId: 'img_abc123', x: 0.3, y: 0.72, width: 0.22, rotation: -5, opacity: 0.9, zIndex: 4, motion: 'float' as const };
+    const sprite = { id: 'hero', assetId: 'img_abc123', x: 0.3, y: 0.72, width: 0.22, rotation: -5, opacity: 0.9, zIndex: 4, motion: 'float' as const, action: 'jump' as const };
     const parsed = parseVideoSpecJson(JSON.stringify({ scenes: [{ id: 'cartoon-shot', text: 'Hello!', duration: 4, sprites: [sprite] }] }));
     expect(parsed.ok).toBe(true);
     const project = compileVideoSpec(parsed.spec!);
@@ -268,6 +268,9 @@ describe('VideoSpec declarative DSL', () => {
     expect(invalid.ok).toBe(false);
     const duplicateIds = parseVideoSpecJson(JSON.stringify({ scenes: [{ text: 'Bad duplicate', sprites: [sprite, { ...sprite, assetId: 'img_other' }] }] }));
     expect(duplicateIds.ok).toBe(false);
+    const actionOnLegacyVersion = parseVideoSpecJson(JSON.stringify({ version: 2, scenes: [{ text: 'Versioned action', sprites: [sprite] }] }));
+    expect(actionOnLegacyVersion.ok).toBe(false);
+    expect(actionOnLegacyVersion.issues[0]?.message).toContain('v3 or later');
   });
 
   it('produces an AI authoring prompt documenting schema, layouts, themes, and local voices', () => {
@@ -401,7 +404,7 @@ describe('multi-scene deterministic renderer & project migrations', () => {
     expect(calls.drawImage).toBe(1);
   });
 
-  it('migrates v2 projects cleanly to v5 while keeping legacy lyric rendering untouched', () => {
+  it('migrates v2 projects cleanly to v6 while keeping legacy lyric rendering untouched', () => {
     const v2 = {
       ...createProject({ title: 'Legacy Song' }),
       formatVersion: 2,
@@ -411,12 +414,13 @@ describe('multi-scene deterministic renderer & project migrations', () => {
       }
     };
     const { project, report } = loadProjectJson(v2);
-    expect(project.formatVersion).toBe(5);
+    expect(project.formatVersion).toBe(6);
     expect(report.fromVersion).toBe(2);
-    expect(report.toVersion).toBe(5);
+    expect(report.toVersion).toBe(6);
     expect(report.steps.some((s) => s.includes('v2 -> v3'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v3 -> v4'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v4 -> v5'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v5 -> v6'))).toBe(true);
     expect(project.characters).toEqual([]);
     expect(project.lyrics.lines[0]?.scene).toBeUndefined();
 

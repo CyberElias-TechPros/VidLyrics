@@ -66,6 +66,11 @@ export const MIGRATIONS: Migration[] = [
     from: 4,
     name: 'v4 -> v5: add reusable project-local character presets',
     apply: (project) => ({ ...project, characters: Array.isArray(project.characters) ? project.characters : [] })
+  },
+  {
+    from: 5,
+    name: 'v5 -> v6: add deterministic whole-image character actions',
+    apply: (project) => ({ ...project })
   }
 ];
 

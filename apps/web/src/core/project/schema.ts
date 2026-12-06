@@ -42,6 +42,7 @@ const characterDefinitionSchema = z.object({
   defaultY: z.number().finite().min(0).max(1),
   defaultWidth: z.number().finite().min(0.01).max(1.5),
   defaultMotion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right']),
+  defaultAction: z.enum(['none', 'idle', 'walk', 'jump']).optional(),
   provenance: z.string().max(1000).optional()
 });
 
@@ -55,7 +56,8 @@ const spritePlacementSchema = z.object({
   rotation: z.number().finite().min(-360).max(360),
   opacity: z.number().finite().min(0).max(1),
   zIndex: z.number().int().min(-1000).max(1000),
-  motion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right'])
+  motion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right']),
+  action: z.enum(['none', 'idle', 'walk', 'jump']).optional()
 });
 
 export const sceneVisualSchema = z

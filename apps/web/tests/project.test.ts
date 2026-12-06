@@ -92,6 +92,7 @@ describe('project schema', () => {
     expect(migrated.project.formatVersion).toBe(PROJECT_FORMAT_VERSION);
     expect(migrated.project.characters).toEqual([]);
     expect(migrated.report.steps).toContain('v4 -> v5: add reusable project-local character presets');
+    expect(migrated.report.steps).toContain('v5 -> v6: add deterministic whole-image character actions');
 
     migrated.project.characters.push({
       id: 'character-moonbot', name: 'Moonbot', assetId: 'img_moonbot', assetName: 'moonbot.png',
@@ -123,13 +124,13 @@ describe('project schema', () => {
     const project = projectWithLines();
     project.lyrics.lines[0]!.scene = { sprites: [{
       id: 'hero-instance', assetId: 'img_hero', assetName: 'hero.webp', x: 0.5, y: 0.7,
-      width: 0.25, rotation: 0, opacity: 1, zIndex: 0, motion: 'float'
+      width: 0.25, rotation: 0, opacity: 1, zIndex: 0, motion: 'float', action: 'jump'
     }] };
     const image = { id: 'img_hero', kind: 'image' as const, fileName: 'hero.webp', mimeType: 'image/webp', bytes: 1024, contentHash: 'sha256', createdAt: Date.now() };
     const file = buildProjectFile(project, [image]);
     const restored = validateProjectFile(JSON.parse(JSON.stringify(file)));
     expect(restored.ok).toBe(true);
-    expect(restored.data?.project.lyrics.lines[0]?.scene?.sprites?.[0]?.assetId).toBe('img_hero');
+    expect(restored.data?.project.lyrics.lines[0]?.scene?.sprites?.[0]).toMatchObject({ assetId: 'img_hero', action: 'jump' });
     expect(restored.data?.assets.map(asset => asset.id)).toContain('img_hero');
   });
 

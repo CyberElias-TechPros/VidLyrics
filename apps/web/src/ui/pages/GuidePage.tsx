@@ -38,7 +38,7 @@ const SECTIONS = [
           <li>Select a scene, open its layout controls, then use <strong>Characters &amp; props → Add image</strong> to import transparent PNG/WebP artwork. Use <strong>Use existing art</strong> to reuse images already in this browser. Adjust the image layer’s position, size, opacity, rotation, z-order and available simple motion with numeric/accessibility-labelled controls.</li>
           <li>Use the safe-area comparison to check common output crops, then preview and export if this browser reports a supported MP4 codec. Project and artwork data stay local; export a project file for a separate backup.</li>
         </ol>
-        <p><strong>Current limits:</strong> this is whole-image sprite animation. It does not provide skeletal rigging, body-part animation, phoneme lip-sync, independent dialogue tracks or AI artwork generation.</p>
+        <p><strong>Current limits:</strong> whole-image sprites have simple deterministic idle-bob, walk-in-place and single-jump actions; they move as one image and do not bend limbs. There are no skeletal rigs, body-part actions, phoneme lip-sync, independent dialogue tracks or AI artwork generation.</p>
         <p><strong>Sample:</strong> download the CC0 Moonbot artwork and sample project from the <Link to="/">landing page</Link>. Import the artwork into the local image library before opening the content-addressed project.</p>
       </>
     )

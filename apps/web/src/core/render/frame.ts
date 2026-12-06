@@ -130,6 +130,7 @@ export interface SpriteFrame extends SpritePlacement {
   centerX: number;
   centerY: number;
   drawWidth: number;
+  frameRotation: number;
   frameOpacity: number;
 }
 
@@ -282,11 +283,25 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
       if (sprite.motion === 'bounce') centerY -= Math.abs(Math.sin(progress * Math.PI * 3)) * scene.height * 0.025;
       if (sprite.motion === 'slide-left') centerX += (1 - clamp01(progress / 0.2)) * scene.width * 0.18;
       if (sprite.motion === 'slide-right') centerX -= (1 - clamp01(progress / 0.2)) * scene.width * 0.18;
+      let frameRotation = sprite.rotation;
+      const actionPhase = progress * Math.PI * 2;
+      if (sprite.action === 'idle') {
+        centerY += Math.sin(actionPhase * 2) * scene.height * 0.006;
+        frameRotation += Math.sin(actionPhase) * 1.5;
+      } else if (sprite.action === 'walk') {
+        const step = actionPhase * 4;
+        centerX += Math.sin(step) * scene.width * 0.018;
+        centerY -= Math.abs(Math.sin(step)) * scene.height * 0.012;
+        frameRotation += Math.sin(step) * 2;
+      } else if (sprite.action === 'jump') {
+        centerY -= Math.sin(Math.PI * progress) * scene.height * 0.1;
+      }
       sprites.push({
         ...sprite,
         centerX,
         centerY,
         drawWidth: sprite.width * scene.width,
+        frameRotation,
         frameOpacity: sprite.opacity * entrance * lineOpacity
       });
     }
@@ -660,7 +675,7 @@ function paintSpriteLayers(
     ctx.save();
     ctx.globalAlpha = clamp01(sprite.frameOpacity);
     ctx.translate(sprite.centerX, sprite.centerY);
-    ctx.rotate(sprite.rotation * Math.PI / 180);
+    ctx.rotate(sprite.frameRotation * Math.PI / 180);
     ctx.drawImage(image, -sprite.drawWidth / 2, -drawHeight / 2, sprite.drawWidth, drawHeight);
     ctx.restore();
   }

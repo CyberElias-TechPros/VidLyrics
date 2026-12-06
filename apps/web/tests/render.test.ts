@@ -89,6 +89,28 @@ describe('frame computation', () => {
     expect(JSON.stringify(frame.sprites)).toBe(JSON.stringify(computeFrameState(scene, usFromSeconds(1), measure).sprites));
   });
 
+  it('evaluates idle, walk and jump as deterministic whole-image actions', () => {
+    const project = makeProject();
+    const line = createLine('Action tests', {
+      start: usFromSeconds(1), end: usFromSeconds(5), source: 'human',
+      scene: { sprites: [
+        { id: 'idle', assetId: 'idle-image', x: 0.2, y: 0.7, width: 0.2, rotation: 0, opacity: 1, zIndex: 0, motion: 'none', action: 'idle' },
+        { id: 'walk', assetId: 'walk-image', x: 0.5, y: 0.7, width: 0.2, rotation: 0, opacity: 1, zIndex: 1, motion: 'none', action: 'walk' },
+        { id: 'jump', assetId: 'jump-image', x: 0.8, y: 0.7, width: 0.2, rotation: 0, opacity: 1, zIndex: 2, motion: 'none', action: 'jump' }
+      ] }
+    });
+    project.lyrics.lines = [line];
+    const scene = buildScene(project);
+    const idleFrame = computeFrameState(scene, usFromMs(1_500), measure);
+    const walkFrame = computeFrameState(scene, usFromMs(1_250), measure);
+    const jumpFrame = computeFrameState(scene, usFromSeconds(3), measure);
+    const baseY = scene.height * 0.7;
+    expect(idleFrame.sprites[0]?.centerY).toBeGreaterThan(baseY);
+    expect(walkFrame.sprites[1]?.centerX).toBeGreaterThan(scene.width * 0.5);
+    expect(jumpFrame.sprites[2]?.centerY).toBeCloseTo(baseY - scene.height * 0.1);
+    expect(jumpFrame.sprites).toEqual(computeFrameState(scene, usFromSeconds(3), measure).sprites);
+  });
+
   it('keeps sprite opacity in sync with scene entrance and exit transitions', () => {
     const project = makeProject();
     project.design.motion = { ...project.design.motion, enter: 'fade', exit: 'fade', enterUs: usFromMs(500), exitUs: usFromMs(500) };

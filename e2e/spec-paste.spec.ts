@@ -190,14 +190,19 @@ test('stores a cartoon sprite locally and restores its placement after reopening
   await page.locator('input[type=file][accept^="image/png"]')
     .setInputFiles('apps/web/public/icon-192.png');
   await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
-  await page.getByRole('button', { name: 'Save icon-192.png as reusable preset' }).click();
+  await page.getByRole('button', { name: 'Use existing art', exact: true }).click();
+  await page.getByRole('button', { name: 'Save preset', exact: true }).click();
   await page.getByRole('textbox', { name: 'Preset name: icon-192' }).fill('Moonbot');
+  await page.getByRole('textbox', { name: 'Preset name: icon-192' }).press('Tab');
+  await page.getByText('License / source · Moonbot', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Provenance or license note for Moonbot' }).fill('CC0 test artwork');
   await page.getByRole('button', { name: 'Add scene', exact: true }).click();
   await page.getByRole('button', { name: 'Add to scene', exact: true }).click();
   await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
+  await page.getByRole('combobox', { name: 'Sprite 1 whole-image action' }).selectOption('jump');
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
 
-  const stored = await page.evaluate(() => new Promise<{ assetId: string; reusedAssetId: string; presetAssetId: string; presetName: string; payloadBytes: number }>((resolve, reject) => {
+  const stored = await page.evaluate(() => new Promise<{ assetId: string; reusedAssetId: string; reusedAction: string; presetAssetId: string; presetName: string; presetProvenance: string; payloadBytes: number }>((resolve, reject) => {
     const request = indexedDB.open('vidlyrics');
     request.onsuccess = () => {
       const db = request.result;
@@ -212,7 +217,7 @@ test('stores a cartoon sprite locally and restores its placement after reopening
         const asset = tx.objectStore('assets').get(sprite.assetId);
         asset.onsuccess = () => {
           const payload = asset.result?.payload as Blob | undefined;
-          resolve({ assetId: sprite.assetId, reusedAssetId: reusedSprite.assetId, presetAssetId: preset.assetId, presetName: preset.name, payloadBytes: payload?.size ?? 0 });
+          resolve({ assetId: sprite.assetId, reusedAssetId: reusedSprite.assetId, reusedAction: reusedSprite.action ?? 'none', presetAssetId: preset.assetId, presetName: preset.name, presetProvenance: preset.provenance ?? '', payloadBytes: payload?.size ?? 0 });
           db.close();
         };
         asset.onerror = () => { db.close(); reject(asset.error); };
@@ -223,8 +228,10 @@ test('stores a cartoon sprite locally and restores its placement after reopening
   }));
   expect(stored.assetId).toMatch(/^img_/);
   expect(stored.reusedAssetId).toBe(stored.assetId);
+  expect(stored.reusedAction).toBe('jump');
   expect(stored.presetAssetId).toBe(stored.assetId);
   expect(stored.presetName).toBe('Moonbot');
+  expect(stored.presetProvenance).toBe('CC0 test artwork');
   expect(stored.payloadBytes).toBeGreaterThan(0);
 
   await page.reload();
@@ -232,6 +239,19 @@ test('stores a cartoon sprite locally and restores its placement after reopening
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await page.getByRole('textbox', { name: /Scene starting at/ }).click();
   await page.getByRole('button', { name: /^Layout:/ }).click();
+  await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
+  const presets = page.getByRole('region', { name: 'Reusable character presets' });
+  const removePreset = page.getByRole('button', { name: 'Remove Moonbot preset' });
+  const cancelDialog = page.waitForEvent('dialog');
+  await removePreset.click();
+  const firstConfirm = await cancelDialog;
+  expect(firstConfirm.message()).toContain('2 scene placements remain');
+  await firstConfirm.dismiss();
+  await expect(presets).toBeVisible();
+  const confirmDialog = page.waitForEvent('dialog');
+  await removePreset.click();
+  await (await confirmDialog).accept();
+  await expect(presets).toBeHidden();
   await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
 });
 
