@@ -21,6 +21,7 @@ import { RECOVERY_LABELS } from '../../core/errors';
 import { classifyFile, validateLyricsText } from '../../core/validation/files';
 import { parseLyrics } from '../../core/lyrics/parse';
 import { detectCapabilities, probeCodecs, summariseSupport, type SupportSummary } from '../../media/capability';
+import { createTabCoordinator } from '../../storage/tabLock';
 
 /**
  * The editor shell.
@@ -78,6 +79,7 @@ export function Editor() {
   const shortcutsDialogRef = useDialogFocus(showShortcuts, () => setShowShortcuts(false));
   const projectsDialogRef = useDialogFocus(showProjects, () => setShowProjects(false));
   const [projects, setProjects] = useState<Awaited<ReturnType<typeof listProjects>>>([]);
+  const [activeProjectPeers, setActiveProjectPeers] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
@@ -94,6 +96,13 @@ export function Editor() {
     });
     return () => { active = false; };
   }, []);
+
+  // Editing remains local-first, but simultaneous tabs can still overwrite a project.
+  useEffect(() => {
+    setActiveProjectPeers(0);
+    const coordinator = createTabCoordinator(project.id, lock => setActiveProjectPeers(lock.peers.length));
+    return () => coordinator.close();
+  }, [project.id]);
 
   // Success/info are transient; warnings and recovery errors stay dismissible.
   useEffect(() => {
@@ -585,6 +594,12 @@ export function Editor() {
 
       {/* ---------------- toasts ---------------- */}
       <div className="ed-toasts" role="status" aria-live="polite">
+        {activeProjectPeers > 0 ? (
+          <div className="ed-toast" data-kind="warning" role="alert">
+            <strong>This project is open in another tab</strong>
+            <p>{activeProjectPeers} other {activeProjectPeers === 1 ? 'tab is' : 'tabs are'} editing this project. Both tabs can save; the later save may replace the other tab’s changes. Close the other tab or export a backup before continuing.</p>
+          </div>
+        ) : null}
         {notices.map((notice) => {
           const canUndoNotice = Boolean(notice.undoCommand && useEditor.getState().history.past.at(-1) === notice.undoCommand);
           return (

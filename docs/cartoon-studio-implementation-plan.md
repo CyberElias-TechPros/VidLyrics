@@ -66,6 +66,8 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 
 **Implementation continuation 12 (2026-12-05):** Serialized project persistence requests in invocation order so asynchronous asset checks cannot let an older snapshot overwrite a newer edit. The queue recovers after failed writes; save completion only clears dirty state when the saved snapshot is still current. Added FIFO/failure-recovery tests. `npm run verify` passes 254 tests across 17 files, lint, web/worker typechecks and production build; the existing large-chunk warning remains.
 
+**Implementation continuation 13 (2026-12-05):** Wired project tab-presence coordination into the editor and surfaced a persistent warning whenever the same project is open elsewhere, since independent browser tabs still use last-writer-wins storage. Repaired deterministic primary election, newcomer discovery/reply, crash pruning, close notifications and localStorage fallback; messages contain only opaque IDs/timestamps, never project content. Added cross-tab presence/election/close and project-isolation tests. `npm run verify` passes 256 tests across 18 files; Playwright lists 34 tests. Browser E2E runtime remains blocked by missing `libnspr4.so`.
+
 ## 0. Repository baseline and technical decisions
 
 ### 0.1 Verified baseline
