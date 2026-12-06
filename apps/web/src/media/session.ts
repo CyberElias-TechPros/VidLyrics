@@ -10,7 +10,7 @@ import { isInstrumentalMarker } from '../core/lyrics/normalize';
 import { appError, type ErrorCode } from '../core/errors';
 import { sha256Hex, sanitizeFileName, validateAudioFile, validateAudioDuration, extensionOf, MAX_AUDIO_BYTES, IMAGE_EXTENSIONS } from '../core/validation/files';
 import { decodeAudioFile, DecodeError } from './audio/decode';
-import { PlaybackEngine, type AudioCuePlaybackInput } from './audio/player';
+import { PlaybackEngine, type AudioCuePlaybackInput, type AudioDuckingInterval } from './audio/player';
 import { exportVideo, downloadBlob, isExportSupported, selectMp4Audio, encodeWav, ExportError } from './export/encoder';
 import { createMeasureFn } from './canvasMeasurer';
 import { buildScene } from '../core/render/scene';
@@ -155,6 +155,15 @@ function syncVoiceoverPlayback(): void {
   const current = !!meta && isVoiceoverCurrent(project) && loaded?.assetId === meta.assetId;
   const musicDuckGain = current && meta?.enabled && project.audio ? meta.musicGain : 1;
   engine.setMusicBusMix(effectiveAudioBusGain(musicDuckGain, musicBus.gain), isAudioBusAudible(project.audioBuses, 'music'));
+  const dialogueAudible = isAudioBusAudible(project.audioBuses, 'dialogue');
+  const duckingIntervals: AudioDuckingInterval[] = project.audioCues
+    .filter(cue => cue.enabled && cue.role === 'dialogue' && cue.gain > 0 && dialogueAudible && project.audioBuses.dialogue.gain > 0 && audioCuePcmCache.has(cue.assetId))
+    .map(cue => ({ startUs: cue.startUs, endUs: cue.startUs + cue.durationUs }));
+  if (current && meta?.enabled && dialogueAudible && meta.speechGain > 0 && project.audioBuses.dialogue.gain > 0) {
+    const startUs = voiceoverTimelineOffsetUs(project);
+    duckingIntervals.push({ startUs, endUs: startUs + meta.durationUs });
+  }
+  engine.setAudioDucking(duckingIntervals, musicBus.ducking ?? null);
 
   if (!current || !meta || !loaded) {
     if (engineVoiceoverAssetId !== null) engine.setVoiceoverBuffer(null, 0);
@@ -338,6 +347,7 @@ async function hydrateAudioCuesFromStorage(): Promise<void> {
   for (const assetId of audioCuePcmCache.keys()) if (!referencedAssetIds.has(assetId)) audioCuePcmCache.delete(assetId);
   if (hydrationId === audioCueHydrationEpoch && epoch === projectEpoch && useEditor.getState().project.id === projectId && (project.audioCues.length > 0 || engine)) {
     ensureEngine().setAudioCueBuffers(hydrated);
+    syncVoiceoverPlayback();
   }
 }
 
@@ -1395,7 +1405,7 @@ async function decodeProjectAudioCueLayers(project: Project, isCurrent: () => bo
       if (!isCurrent()) throw new ExportError('Export was cancelled.', 'CANCELLED');
       layers.push({
         samples: audio.interleaved, sampleRate: audio.sampleRate, channels: audio.channels,
-        timelineStartUs: cue.startUs, durationUs: cue.durationUs, gain: effectiveAudioBusGain(cue.gain, bus.gain), sourceInUs: cue.sourceInUs,
+        timelineStartUs: cue.startUs, role: cue.role, durationUs: cue.durationUs, gain: effectiveAudioBusGain(cue.gain, bus.gain), sourceInUs: cue.sourceInUs,
         sourceOutUs: cue.sourceOutUs, fadeInUs: cue.fadeInUs, fadeOutUs: cue.fadeOutUs, loop: cue.loop
       });
     } catch (error) {
@@ -1479,13 +1489,13 @@ export async function runExport(): Promise<void> {
       if (project.audio && decoded && isAudioBusAudible(project.audioBuses, 'music')) {
         layers.push({
           samples: decoded.interleaved, sampleRate: decoded.sampleRate, channels: decoded.channels,
-          timelineStartUs: 0, gain: effectiveAudioBusGain(includeVoiceover && voiceoverMeta ? voiceoverMeta.musicGain : 1, project.audioBuses.music.gain)
+          timelineStartUs: 0, role: 'music', gain: effectiveAudioBusGain(includeVoiceover && voiceoverMeta ? voiceoverMeta.musicGain : 1, project.audioBuses.music.gain)
         });
       }
       if (includeVoiceover && voiceoverMeta && voiceoverAudio && isAudioBusAudible(project.audioBuses, 'dialogue')) {
         layers.push({
           samples: voiceoverAudio.pcm, sampleRate: voiceoverAudio.sampleRate, channels: 1,
-          timelineStartUs: voiceoverTimelineOffsetUs(project), gain: effectiveAudioBusGain(voiceoverMeta.speechGain, project.audioBuses.dialogue.gain)
+          timelineStartUs: voiceoverTimelineOffsetUs(project), role: 'dialogue', gain: effectiveAudioBusGain(voiceoverMeta.speechGain, project.audioBuses.dialogue.gain)
         });
       }
       if (layers.length > 0) {
@@ -1495,7 +1505,8 @@ export async function runExport(): Promise<void> {
         if (signal.aborted || !isCurrentExport()) throw new ExportError('Export was cancelled.', 'CANCELLED');
         audioForExport = mixAudioLayers({
           layers, sampleRate: exportSampleRate, channels: exportChannels,
-          rangeStartUs: exportRangeStartUs, rangeEndUs: exportRangeEndUs
+          rangeStartUs: exportRangeStartUs, rangeEndUs: exportRangeEndUs,
+          ducking: project.audioBuses.music.ducking
         });
         audioStartUs = exportRangeStartUs;
         compactAudio = true;

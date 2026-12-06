@@ -1,4 +1,4 @@
-import type { Line, Microseconds } from '../types';
+import type { AudioCueRole, AudioDuckingConfig, Line, Microseconds } from '../types';
 import { spokenTextForScene } from '../lyrics/script';
 
 /**
@@ -165,6 +165,7 @@ export interface MixVoiceoverOptions {
   rangeEndUs?: number;
   /** Keep emitting voice samples past the end of shorter background tracks. */
   extendToRangeEnd?: boolean;
+  ducking?: AudioDuckingConfig | null;
 }
 
 export interface AudioLayerInput {
@@ -174,6 +175,8 @@ export interface AudioLayerInput {
   channels: number;
   /** Absolute composition time at which the source begins. */
   timelineStartUs: Microseconds;
+  /** Mixer role; dialogue drives the optional music/ambience sidechain. */
+  role?: AudioCueRole;
   /** Optional placement duration; bounds looped clips and can shorten non-looped ones. */
   durationUs?: Microseconds;
   gain: number;
@@ -190,6 +193,8 @@ export interface MixAudioLayersOptions {
   channels: number;
   rangeStartUs: Microseconds;
   rangeEndUs: Microseconds;
+  /** Optional dialogue-triggered envelope for music and ambience layers. */
+  ducking?: AudioDuckingConfig | null;
   /** Hard upper bound: 64 million float samples (256 MiB). */
   maxOutputSamples?: number;
 }
@@ -213,6 +218,33 @@ export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
   const maxSamples = Math.floor(requestedMaxSamples);
   if (sampleCount > maxSamples) throw new RangeError('Audio mix exceeds the configured output-memory limit. Render a shorter range.');
   const output = new Float32Array(sampleCount);
+  const ducking = options.ducking;
+  const duckEvents: { frame: number; delta: number }[] = [];
+  if (ducking?.enabled && ducking.amount > 0) {
+    if (!Number.isFinite(ducking.amount) || ducking.amount < 0 || ducking.amount > 1 || !Number.isFinite(ducking.attackUs) || ducking.attackUs < 0 || !Number.isFinite(ducking.releaseUs) || ducking.releaseUs < 0) {
+      throw new RangeError('Ducking amount and attack/release times are invalid.');
+    }
+    for (const layer of options.layers) {
+      if (layer.role !== 'dialogue' || layer.gain <= 0 || layer.channels < 1) continue;
+      const inputRate = Math.round(layer.sampleRate);
+      const inputChannels = Math.floor(layer.channels);
+      if (inputRate <= 0 || inputChannels <= 0) continue;
+      const sourceFrames = Math.floor(layer.samples.length / inputChannels);
+      if (sourceFrames <= 0) continue;
+      const sourceDurationUs = sourceFrames * 1_000_000 / inputRate;
+      const sourceInUs = Math.max(0, Math.min(sourceDurationUs, layer.sourceInUs ?? 0));
+      const sourceOutUs = Math.max(sourceInUs, Math.min(sourceDurationUs, layer.sourceOutUs ?? sourceDurationUs));
+      const clipDurationUs = sourceOutUs - sourceInUs;
+      const placementDurationUs = Math.max(0, layer.durationUs ?? (layer.loop ? rangeEndUs - layer.timelineStartUs : clipDurationUs));
+      const activeDurationUs = layer.loop ? placementDurationUs : Math.min(clipDurationUs, placementDurationUs);
+      if (activeDurationUs <= 0) continue;
+      const start = Math.ceil(layer.timelineStartUs * outputRate / 1_000_000) - startFrame;
+      const end = Math.ceil((layer.timelineStartUs + activeDurationUs) * outputRate / 1_000_000) - startFrame;
+      if (end <= 0 || start >= frames) continue;
+      duckEvents.push({ frame: Math.max(0, start), delta: 1 }, { frame: Math.min(frames, end), delta: -1 });
+    }
+    duckEvents.sort((a, b) => a.frame - b.frame || a.delta - b.delta);
+  }
 
   for (const layer of options.layers) {
     const inputRate = Math.round(layer.sampleRate);
@@ -237,8 +269,22 @@ export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
     if (playbackDurationUs <= 0) continue;
     const fadeInUs = Math.max(0, Math.min(playbackDurationUs, layer.fadeInUs ?? 0));
     const fadeOutUs = Math.max(0, Math.min(playbackDurationUs, layer.fadeOutUs ?? 0));
+    let duckEventIndex = 0;
+    let activeDialogueCount = 0;
+    let duckGain = 1;
+    const receivesDucking = !!ducking?.enabled && (layer.role === 'music' || layer.role === 'ambience');
 
     for (let frame = 0; frame < frames; frame += 1) {
+      if (receivesDucking && duckEvents.length > 0) {
+        while (duckEventIndex < duckEvents.length && (duckEvents[duckEventIndex]?.frame ?? frames) <= frame) {
+          activeDialogueCount += duckEvents[duckEventIndex]?.delta ?? 0;
+          duckEventIndex += 1;
+        }
+        const target = activeDialogueCount > 0 ? 1 - (ducking?.amount ?? 0) : 1;
+        const timeConstantUs = target < duckGain ? ducking?.attackUs ?? 0 : ducking?.releaseUs ?? 0;
+        const step = timeConstantUs <= 0 ? 1 : 1 - Math.exp(-1_000_000 / (timeConstantUs * outputRate));
+        duckGain += (target - duckGain) * step;
+      }
       const compositionUs = (startFrame + frame) * 1_000_000 / outputRate;
       const elapsedUs = compositionUs - layer.timelineStartUs;
       if (elapsedUs < 0 || elapsedUs >= playbackDurationUs) continue;
@@ -272,7 +318,7 @@ export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
           sample = a * (1 - fraction) + b * fraction;
         }
         const index = frame * outputChannels + channel;
-        output[index] = (output[index] ?? 0) + (Number.isFinite(sample) ? sample : 0) * envelope;
+        output[index] = (output[index] ?? 0) + (Number.isFinite(sample) ? sample : 0) * envelope * duckGain;
       }
     }
   }
@@ -303,9 +349,10 @@ export function mixVoiceover(options: MixVoiceoverOptions): Float32Array {
     channels: safeChannels,
     rangeStartUs: mixStartUs,
     rangeEndUs: mixEndUs,
+    ducking: options.ducking,
     layers: [
-      { samples: music, sampleRate: musicSampleRate, channels: safeChannels, timelineStartUs: 0, gain: musicGain },
-      { samples: voice, sampleRate: voiceSampleRate, channels: 1, timelineStartUs: voiceTimelineOffsetUs, gain: voiceGain }
+      { samples: music, sampleRate: musicSampleRate, channels: safeChannels, timelineStartUs: 0, role: 'music', gain: musicGain },
+      { samples: voice, sampleRate: voiceSampleRate, channels: 1, timelineStartUs: voiceTimelineOffsetUs, role: 'dialogue', gain: voiceGain }
     ]
   });
 }

@@ -499,6 +499,9 @@ test('imported audio cues appear as timeline clips with keyboard move and trim e
   await expect(clip).toHaveAttribute('data-enabled', 'false');
   await page.getByRole('button', { name: 'Unsolo music bus' }).click();
   await expect(clip).toHaveAttribute('data-enabled', 'true');
+  await expect(page.getByRole('slider', { name: 'Music duck amount' })).toHaveValue('0.35');
+  await page.getByRole('spinbutton', { name: 'Attack (seconds)' }).fill('0.2');
+  await expect(page.getByRole('spinbutton', { name: 'Attack (seconds)' })).toHaveValue('0.2');
 });
 
 test('an imported track and its waveform are saved separately and reopen without relinking', async ({ page }) => {

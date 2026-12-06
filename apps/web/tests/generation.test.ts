@@ -88,6 +88,27 @@ describe('browser-side generation helpers', () => {
     expect(() => mixAudioLayers({ sampleRate: 4, channels: 2, rangeStartUs: 0, rangeEndUs: 1_000_000, layers: [], maxOutputSamples: 4 })).toThrow(/memory limit/);
   });
 
+  it('ducks role-routed music under dialogue with smoothed attack and release', () => {
+    const attack = 1 - Math.exp(-1);
+    const d1 = 1 - 0.5 * attack;
+    const d2 = d1 + (0.5 - d1) * attack;
+    const d3 = d2 + (1 - d2) * attack;
+    const d4 = d3 + (1 - d3) * attack;
+    const mixed = mixAudioLayers({
+      sampleRate: 4, channels: 1, rangeStartUs: 0, rangeEndUs: 1_250_000,
+      ducking: { enabled: true, amount: 0.5, attackUs: 250_000, releaseUs: 250_000 },
+      layers: [
+        { samples: new Float32Array([0.4, 0.4, 0.4, 0.4, 0.4]), sampleRate: 4, channels: 1, timelineStartUs: 0, role: 'music', gain: 1 },
+        { samples: new Float32Array([0.5, 0.5]), sampleRate: 4, channels: 1, timelineStartUs: 250_000, durationUs: 500_000, role: 'dialogue', gain: 1 }
+      ]
+    });
+    expect(mixed[0]).toBeCloseTo(0.4);
+    expect(mixed[1]).toBeCloseTo(0.5 + 0.4 * d1);
+    expect(mixed[2]).toBeCloseTo(0.5 + 0.4 * d2);
+    expect(mixed[3]).toBeCloseTo(0.4 * d3);
+    expect(mixed[4]).toBeCloseTo(0.4 * d4);
+  });
+
   it('mixes voiceover at its timeline offset while preserving stereo music layout', () => {
     const mixed = mixVoiceover({
       music: new Float32Array([0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]),

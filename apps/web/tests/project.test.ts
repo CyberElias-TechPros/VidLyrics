@@ -120,7 +120,11 @@ describe('project schema', () => {
     expect(migrated.project.audioCues).toEqual([]);
     expect(migrated.report.steps).toContain('v6 -> v7: add independent composition audio cues');
     expect(migrated.report.steps).toContain('v7 -> v8: add role-routed audio buses');
-    expect(migrated.project.audioBuses).toMatchObject({ music: { gain: 1, muted: false, solo: false }, sfx: { gain: 1, muted: false, solo: false } });
+    expect(migrated.report.steps).toContain('v8 -> v9: add dialogue-triggered music ducking controls');
+    expect(migrated.project.audioBuses).toMatchObject({
+      music: { gain: 1, muted: false, solo: false, ducking: { enabled: true, amount: 0.35, attackUs: 120_000, releaseUs: 300_000 } },
+      sfx: { gain: 1, muted: false, solo: false }
+    });
 
     migrated.project.audioBuses.sfx = { gain: 0.6, muted: true, solo: false };
     migrated.project.audioCues.push({

@@ -5,7 +5,7 @@ import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { AssetRecord, AudioCueRole, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
 import type { ScriptSplitMode } from '../../core/lyrics/script';
@@ -1459,6 +1459,28 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
             </div>
           </div>
         ))}
+        {(() => {
+          const ducking: AudioDuckingConfig = audioBuses.music.ducking ?? { enabled: false, amount: 0.35, attackUs: 120_000, releaseUs: 300_000 };
+          const seconds = (value: number) => Number.isFinite(value) ? Math.max(0, Math.round(value * 1_000_000)) : 0;
+          return (
+            <fieldset className="ed-audio-bus">
+              <legend>Music ducking</legend>
+              <p className="ed-hint">Dialogue cues lower music and ambience in exports with smoothed attack and release.</p>
+              <label className="ed-row"><span className="ed-hint">Enabled</span>
+                <input type="checkbox" checked={ducking.enabled} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, enabled: event.target.checked } })} />
+              </label>
+              <label className="ed-field">Duck amount {Math.round(ducking.amount * 100)}%
+                <input type="range" min="0" max="1" step="0.05" value={ducking.amount} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, amount: Number(event.target.value) } })} aria-label="Music duck amount" />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Attack (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="5" step="0.05" value={ducking.attackUs / 1_000_000} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, attackUs: Math.min(5_000_000, seconds(Number(event.target.value))) } })} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Release (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="10" step="0.05" value={ducking.releaseUs / 1_000_000} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, releaseUs: Math.min(10_000_000, seconds(Number(event.target.value))) } })} />
+              </label>
+            </fieldset>
+          );
+        })()}
       </div>
 
       <div className="ed-panel-section" aria-label="Audio layers">

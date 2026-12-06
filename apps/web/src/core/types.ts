@@ -321,10 +321,20 @@ export type VoiceoverMode = 'timed' | 'sequential';
 /** Shared routing roles for independent local audio cues and generated dialogue. */
 export type AudioCueRole = 'dialogue' | 'music' | 'ambience' | 'sfx';
 
+export interface AudioDuckingConfig {
+  enabled: boolean;
+  /** Attenuation amount from 0 (off) to 1 (full duck). */
+  amount: number;
+  attackUs: Microseconds;
+  releaseUs: Microseconds;
+}
+
 export interface AudioBusConfig {
   gain: number;
   muted: boolean;
   solo: boolean;
+  /** Music-bus sidechain behavior; omitted on other buses. */
+  ducking?: AudioDuckingConfig;
 }
 
 export type AudioBusMap = Record<AudioCueRole, AudioBusConfig>;
@@ -332,7 +342,7 @@ export type AudioBusMap = Record<AudioCueRole, AudioBusConfig>;
 export function createDefaultAudioBuses(): AudioBusMap {
   return {
     dialogue: { gain: 1, muted: false, solo: false },
-    music: { gain: 1, muted: false, solo: false },
+    music: { gain: 1, muted: false, solo: false, ducking: { enabled: true, amount: 0.35, attackUs: 120_000, releaseUs: 300_000 } },
     ambience: { gain: 1, muted: false, solo: false },
     sfx: { gain: 1, muted: false, solo: false }
   };

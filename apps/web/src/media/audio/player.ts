@@ -1,4 +1,4 @@
-import type { AudioCue, Microseconds } from '../../core/types';
+import type { AudioCue, AudioDuckingConfig, Microseconds } from '../../core/types';
 import { usFromSeconds, usToSeconds } from '../../core/time';
 
 /**
@@ -43,6 +43,11 @@ export interface AudioCuePlaybackInput {
   channels: number;
 }
 
+export interface AudioDuckingInterval {
+  startUs: Microseconds;
+  endUs: Microseconds;
+}
+
 function createAudioContext(): AudioContext {
   const Ctor: typeof AudioContext | undefined =
     (globalThis as { AudioContext?: typeof AudioContext }).AudioContext ??
@@ -57,6 +62,11 @@ export class PlaybackEngine {
   private voiceSource: AudioBufferSourceNode | null = null;
   private cueSources: AudioBufferSourceNode[] = [];
   private cueGainNodes: GainNode[] = [];
+  private cueDuckGainNodes: GainNode[] = [];
+  private musicDuckGain: GainNode | null = null;
+  private musicGainConnected = false;
+  private duckingIntervals: AudioDuckingInterval[] = [];
+  private duckingConfig: AudioDuckingConfig | null = null;
   private cueBuffers = new Map<string, AudioBuffer>();
   private audioCues: { cue: AudioCue; buffer: AudioBuffer }[] = [];
   private buffer: AudioBuffer | null = null;
@@ -101,6 +111,22 @@ export class PlaybackEngine {
     return this.state;
   }
 
+  private ensureMusicGainRouting(context: AudioContext): void {
+    if (!this.gain) {
+      this.gain = context.createGain();
+      this.updateMusicGain();
+    }
+    if (!this.musicDuckGain) {
+      this.musicDuckGain = context.createGain();
+      this.musicDuckGain.gain.value = 1;
+    }
+    if (!this.musicGainConnected) {
+      this.gain.connect(this.musicDuckGain);
+      this.musicDuckGain.connect(context.destination);
+      this.musicGainConnected = true;
+    }
+  }
+
   /** Must be called from a user gesture on iOS/Safari. */
   async ensureContext(): Promise<AudioContext> {
     if (this.context) {
@@ -116,7 +142,7 @@ export class PlaybackEngine {
     this.context = new Ctor();
     this.gain = this.context.createGain();
     this.updateMusicGain();
-    this.gain.connect(this.context.destination);
+    this.ensureMusicGainRouting(this.context);
     this.voiceGain = this.context.createGain();
     this.voiceGain.gain.value = this.speechMixGain;
     this.voiceGain.connect(this.context.destination);
@@ -127,11 +153,7 @@ export class PlaybackEngine {
     this.stopSource();
     const context = this.context ?? createAudioContext();
     this.context = context;
-    if (!this.gain) {
-      this.gain = context.createGain();
-      this.updateMusicGain();
-      this.gain.connect(context.destination);
-    }
+    this.ensureMusicGainRouting(context);
     if (!this.voiceGain) {
       this.voiceGain = context.createGain();
       this.voiceGain.gain.value = this.speechMixGain;
@@ -165,11 +187,7 @@ export class PlaybackEngine {
     if (pcm && pcm.length > 0 && sampleRate > 0) {
       const context = this.context ?? createAudioContext();
       this.context = context;
-      if (!this.gain) {
-        this.gain = context.createGain();
-        this.updateMusicGain();
-        this.gain.connect(context.destination);
-      }
+      this.ensureMusicGainRouting(context);
       if (!this.voiceGain) {
         this.voiceGain = context.createGain();
         this.voiceGain.gain.value = this.speechMixGain;
@@ -219,6 +237,91 @@ export class PlaybackEngine {
     });
     for (const assetId of this.cueBuffers.keys()) if (!usedAssets.has(assetId)) this.cueBuffers.delete(assetId);
     if (wasPlaying) this.startAudioCueSources(position);
+  }
+
+  private duckGainAt(timeUs: number): number {
+    const config = this.duckingConfig;
+    if (!config?.enabled || config.amount <= 0) return 1;
+    const target = 1 - config.amount;
+    let gain = 1;
+    for (const interval of this.duckingIntervals) {
+      if (timeUs < interval.startUs) break;
+      let intervalGain = 1;
+      if (timeUs < interval.endUs) {
+        const attackEndUs = Math.min(interval.endUs, interval.startUs + config.attackUs);
+        intervalGain = config.attackUs > 0 && timeUs < attackEndUs
+          ? 1 - config.amount * (timeUs - interval.startUs) / config.attackUs
+          : target;
+      } else if (timeUs < interval.endUs + config.releaseUs && config.releaseUs > 0) {
+        const endGain = config.attackUs > 0
+          ? 1 - config.amount * Math.min(1, (interval.endUs - interval.startUs) / config.attackUs)
+          : target;
+        intervalGain = endGain + (1 - endGain) * (timeUs - interval.endUs) / config.releaseUs;
+      }
+      gain = Math.min(gain, intervalGain);
+    }
+    return Math.max(0, Math.min(1, gain));
+  }
+
+  private scheduleDuckingGain(param: AudioParam, timelineStartUs: number, when: number): void {
+    const config = this.duckingConfig;
+    param.cancelScheduledValues(when);
+    param.setValueAtTime(this.duckGainAt(timelineStartUs), when);
+    if (!config?.enabled || config.amount <= 0) {
+      param.setValueAtTime(1, when);
+      return;
+    }
+    const secondsAt = (compositionUs: number) => when + (compositionUs - timelineStartUs) / (1_000_000 * this.rate);
+    for (const interval of this.duckingIntervals) {
+      if (interval.endUs + config.releaseUs < timelineStartUs) continue;
+      if (interval.startUs > timelineStartUs) {
+        const attackEndUs = Math.min(interval.endUs, interval.startUs + config.attackUs);
+        param.setValueAtTime(1, secondsAt(interval.startUs));
+        if (config.attackUs > 0 && attackEndUs > interval.startUs) {
+          param.linearRampToValueAtTime(this.duckGainAt(attackEndUs), secondsAt(attackEndUs));
+        } else {
+          param.setValueAtTime(1 - config.amount, secondsAt(interval.startUs));
+        }
+      } else if (config.attackUs > 0 && timelineStartUs < Math.min(interval.endUs, interval.startUs + config.attackUs)) {
+        const attackEndUs = Math.min(interval.endUs, interval.startUs + config.attackUs);
+        param.linearRampToValueAtTime(this.duckGainAt(attackEndUs), secondsAt(attackEndUs));
+      }
+      if (interval.endUs > timelineStartUs) {
+        param.setValueAtTime(this.duckGainAt(interval.endUs), secondsAt(interval.endUs));
+      }
+      const releaseEndUs = interval.endUs + config.releaseUs;
+      if (config.releaseUs > 0 && releaseEndUs > timelineStartUs) {
+        param.linearRampToValueAtTime(1, secondsAt(releaseEndUs));
+      } else if (releaseEndUs >= timelineStartUs) {
+        param.setValueAtTime(1, secondsAt(releaseEndUs));
+      }
+    }
+  }
+
+  setAudioDucking(intervals: AudioDuckingInterval[], config: AudioDuckingConfig | null): void {
+    const nextConfig = config ? {
+      enabled: config.enabled,
+      amount: Number.isFinite(config.amount) ? Math.max(0, Math.min(1, config.amount)) : 0,
+      attackUs: Number.isFinite(config.attackUs) ? Math.max(0, Math.min(5_000_000, config.attackUs)) : 0,
+      releaseUs: Number.isFinite(config.releaseUs) ? Math.max(0, Math.min(10_000_000, config.releaseUs)) : 0
+    } : null;
+    const sorted = intervals
+      .filter(interval => Number.isFinite(interval.startUs) && Number.isFinite(interval.endUs) && interval.endUs > interval.startUs)
+      .map(interval => ({ startUs: Math.max(0, interval.startUs), endUs: Math.max(0, interval.endUs) }))
+      .sort((a, b) => a.startUs - b.startUs);
+    const releaseUs = nextConfig?.releaseUs ?? 0;
+    const merged: AudioDuckingInterval[] = [];
+    for (const interval of sorted) {
+      const previous = merged[merged.length - 1];
+      if (previous && interval.startUs <= previous.endUs + releaseUs) previous.endUs = Math.max(previous.endUs, interval.endUs);
+      else merged.push({ ...interval });
+    }
+    if (JSON.stringify([this.duckingIntervals, this.duckingConfig]) === JSON.stringify([merged, nextConfig])) return;
+    const wasPlaying = this.state === 'playing';
+    const position = this.positionUs;
+    this.duckingIntervals = merged;
+    this.duckingConfig = nextConfig;
+    if (wasPlaying) void this.play(position);
   }
 
   private updateMusicGain(): void {
@@ -282,15 +385,18 @@ export class PlaybackEngine {
       source.disconnect();
     }
     for (const gain of this.cueGainNodes) gain.disconnect();
+    for (const gain of this.cueDuckGainNodes) gain.disconnect();
     this.cueSources = [];
     this.cueGainNodes = [];
+    this.cueDuckGainNodes = [];
   }
 
-  private startAudioCueSources(positionUs: number): void {
+  private startAudioCueSources(positionUs: number, scheduledWhen?: number): void {
     const context = this.context;
     if (!context) return;
     this.stopCueSources();
-    const when = context.currentTime + 0.015;
+    const when = scheduledWhen ?? context.currentTime + 0.015;
+    const cueMaster = this.ensureCueMasterGain(context);
     for (const { cue, buffer } of this.audioCues) {
       if (!cue.enabled || cue.durationUs <= 0) continue;
       const cueEndUs = cue.startUs + cue.durationUs;
@@ -311,9 +417,18 @@ export class PlaybackEngine {
       const offset = source.loop ? trimIn + (elapsedSourceSeconds % (trimOut - trimIn)) : trimIn + elapsedSourceSeconds;
       if (offset >= trimOut) { source.disconnect(); gain.disconnect(); continue; }
       source.connect(gain);
-      gain.connect(this.ensureCueMasterGain(context));
       const startsInFuture = cue.startUs > positionUs;
       const startAt = startsInFuture ? when + (cue.startUs - positionUs) / (1_000_000 * this.rate) : when;
+      const duckedRole = cue.role === 'music' || cue.role === 'ambience';
+      if (duckedRole) {
+        const duckGain = context.createGain();
+        gain.connect(duckGain);
+        duckGain.connect(cueMaster);
+        this.scheduleDuckingGain(duckGain.gain, startsInFuture ? cue.startUs : positionUs, startAt);
+        this.cueDuckGainNodes.push(duckGain);
+      } else {
+        gain.connect(cueMaster);
+      }
       const fadeElapsed = startsInFuture ? 0 : elapsedUs;
       const fadeInRemaining = Math.max(0, cue.fadeInUs - fadeElapsed);
       const startGain = cue.fadeInUs > 0 ? Math.min(1, fadeElapsed / cue.fadeInUs) * cue.gain : cue.gain;
@@ -332,7 +447,7 @@ export class PlaybackEngine {
     }
   }
 
-  private startVoiceoverSource(positionUs: Microseconds): void {
+  private startVoiceoverSource(positionUs: Microseconds, baseWhen?: number): void {
     if (!this.context || !this.voiceGain || !this.voiceBuffer || this.speechMixGain <= 0) return;
     const voiceTimeUs = positionUs - this.voiceTimelineOffsetUs;
     const voiceDurationUs = usFromSeconds(this.voiceBuffer.duration);
@@ -344,7 +459,7 @@ export class PlaybackEngine {
     source.connect(this.voiceGain);
     const delaySeconds = voiceTimeUs < 0 ? -voiceTimeUs / (1_000_000 * this.rate) : 0;
     const offsetSeconds = Math.max(0, voiceTimeUs / 1_000_000);
-    source.start(this.context.currentTime + delaySeconds, offsetSeconds);
+    source.start((baseWhen ?? this.context.currentTime + 0.015) + delaySeconds, offsetSeconds);
     this.voiceSource = source;
   }
 
@@ -382,6 +497,8 @@ export class PlaybackEngine {
       this.setState('blocked');
       return false;
     }
+    const when = this.context.currentTime + 0.015;
+    if (this.musicDuckGain) this.scheduleDuckingGain(this.musicDuckGain.gain, clamped, when);
 
     if (hasMusic && this.buffer && this.gain) {
       const musicDurUs = usFromSeconds(this.buffer.duration);
@@ -402,15 +519,15 @@ export class PlaybackEngine {
             this.events.onEnded?.();
           }
         };
-        source.start(0, usToSeconds(clamped));
+        source.start(when, usToSeconds(clamped));
         this.source = source;
       }
     }
 
-    this.startVoiceoverSource(clamped);
-    this.startAudioCueSources(clamped);
+    this.startVoiceoverSource(clamped, when);
+    this.startAudioCueSources(clamped, when);
     this.clockKind = 'audio';
-    this.startedAt = this.context.currentTime;
+    this.startedAt = when;
     this.setState('playing');
     this.startTicker();
     return true;
@@ -538,5 +655,8 @@ export class PlaybackEngine {
     this.voiceBuffer = null;
     this.gain = null;
     this.voiceGain = null;
+    this.musicDuckGain = null;
+    this.musicGainConnected = false;
+    this.cueMasterGain = null;
   }
 }

@@ -1,13 +1,13 @@
 {
   "kind": "vidlyrics.project",
-  "formatVersion": 8,
+  "formatVersion": 9,
   "app": {
     "name": "Lyrics Video Studio",
     "version": "1.0.0"
   },
   "exportedAt": 1700000000000,
   "project": {
-    "formatVersion": 8,
+    "formatVersion": 9,
     "id": "prj_moonbot_sample",
     "createdAt": 1700000000000,
     "updatedAt": 1700000000000,
@@ -552,7 +552,13 @@
       "music": {
         "gain": 1,
         "muted": false,
-        "solo": false
+        "solo": false,
+        "ducking": {
+          "enabled": true,
+          "amount": 0.35,
+          "attackUs": 120000,
+          "releaseUs": 300000
+        }
       },
       "ambience": {
         "gain": 1,

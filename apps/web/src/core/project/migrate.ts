@@ -92,7 +92,31 @@ export const MIGRATIONS: Migration[] = [
           audioBuses[role] = { ...audioBuses[role], ...(candidate as Partial<AudioBusMap[typeof role]>) };
         }
       }
+      audioBuses.music = {
+        ...audioBuses.music,
+        ducking: audioBuses.music.ducking ?? createDefaultAudioBuses().music.ducking
+      };
       return { ...project, audioBuses };
+    }
+  },
+  {
+    from: 8,
+    name: 'v8 -> v9: add dialogue-triggered music ducking controls',
+    apply: (project) => {
+      const audioBuses = project.audioBuses && typeof project.audioBuses === 'object'
+        ? project.audioBuses as Record<string, unknown>
+        : {};
+      const defaults = createDefaultAudioBuses();
+      const music = audioBuses.music && typeof audioBuses.music === 'object'
+        ? audioBuses.music as Record<string, unknown>
+        : {};
+      return {
+        ...project,
+        audioBuses: {
+          ...audioBuses,
+          music: { ...defaults.music, ...music, ducking: music.ducking ?? defaults.music.ducking }
+        }
+      };
     }
   }
 ];

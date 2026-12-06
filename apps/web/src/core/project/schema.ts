@@ -245,10 +245,18 @@ const audioCueSchema = z.object({
   }
 });
 
+const audioDuckingSchema = z.object({
+  enabled: z.boolean(),
+  amount: z.number().finite().min(0).max(1),
+  attackUs: microseconds.max(5_000_000),
+  releaseUs: microseconds.max(10_000_000)
+});
+
 const audioBusSchema = z.object({
   gain: z.number().finite().min(0).max(2),
   muted: z.boolean(),
-  solo: z.boolean()
+  solo: z.boolean(),
+  ducking: audioDuckingSchema.optional()
 });
 
 const audioBusesSchema = z.object({

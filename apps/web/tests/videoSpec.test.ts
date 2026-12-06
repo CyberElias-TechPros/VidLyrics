@@ -404,7 +404,7 @@ describe('multi-scene deterministic renderer & project migrations', () => {
     expect(calls.drawImage).toBe(1);
   });
 
-  it('migrates v2 projects cleanly to v8 while keeping legacy lyric rendering untouched', () => {
+  it('migrates v2 projects cleanly to v9 while keeping legacy lyric rendering untouched', () => {
     const v2 = {
       ...createProject({ title: 'Legacy Song' }),
       formatVersion: 2,
@@ -416,15 +416,16 @@ describe('multi-scene deterministic renderer & project migrations', () => {
     Reflect.deleteProperty(v2, 'audioBuses');
     Reflect.deleteProperty(v2, 'audioCues');
     const { project, report } = loadProjectJson(v2);
-    expect(project.formatVersion).toBe(8);
+    expect(project.formatVersion).toBe(9);
     expect(report.fromVersion).toBe(2);
-    expect(report.toVersion).toBe(8);
+    expect(report.toVersion).toBe(9);
     expect(report.steps.some((s) => s.includes('v2 -> v3'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v3 -> v4'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v4 -> v5'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v5 -> v6'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v6 -> v7'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v7 -> v8'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v8 -> v9'))).toBe(true);
     expect(project.characters).toEqual([]);
     expect(project.audioCues).toEqual([]);
     expect(project.audioBuses.music).toMatchObject({ gain: 1, muted: false, solo: false });
