@@ -5,7 +5,7 @@ import { getSceneStarter, type SceneStarterId } from '../core/lyrics/sceneStarte
 import { importLines } from '../core/lyrics/importLines';
 import { create } from 'zustand';
 import type {
-  AppError, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
+  AppError, AudioCue, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
 } from '../core/types';
 import type { TranscriptCue } from '../core/lyrics/transcript';
 import { splitScriptToTimedScenes, timeScenesSequentially, type ScriptSplitOptions } from '../core/lyrics/script';
@@ -124,6 +124,9 @@ export interface EditorState {
   newProject: (options?: { title?: string; artist?: string }) => void;
   replaceProject: (project: Project, options?: { audioMissing?: boolean }) => void;
   setMeta: (patch: Partial<Project['meta']>) => void;
+  addAudioCue: (cue: AudioCue) => void;
+  updateAudioCue: (cueId: string, patch: Partial<Omit<AudioCue, 'id' | 'assetId'>>) => void;
+  removeAudioCue: (cueId: string) => void;
 
   /* lyrics & programmatic scenes */
   setLyricsFromText: (text: string, source: Project['lyrics']['source'], fileName?: string | null) => boolean;
@@ -305,6 +308,19 @@ export const useEditor = create<EditorState>((set, get) => ({
     };
     const result = applyCommand(project, history, command);
     set({ project: result.state, history: result.history, dirty: true });
+  },
+
+  addAudioCue: (cue) => {
+    get().commit('Add audio cue', project => ({ ...project, audioCues: [...project.audioCues, cue] }));
+  },
+  updateAudioCue: (cueId, patch) => {
+    get().commit('Edit audio cue', project => ({
+      ...project,
+      audioCues: project.audioCues.map(cue => cue.id === cueId ? { ...cue, ...patch } : cue)
+    }), { coalesceKey: `audio-cue:${cueId}` });
+  },
+  removeAudioCue: (cueId) => {
+    get().commit('Remove audio cue', project => ({ ...project, audioCues: project.audioCues.filter(cue => cue.id !== cueId) }));
   },
 
   setLyricsFromText: (text, source, fileName = null) => {

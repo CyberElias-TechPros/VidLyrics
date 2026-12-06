@@ -71,6 +71,11 @@ export const MIGRATIONS: Migration[] = [
     from: 5,
     name: 'v5 -> v6: add deterministic whole-image character actions',
     apply: (project) => ({ ...project })
+  },
+  {
+    from: 6,
+    name: 'v6 -> v7: add independent composition audio cues',
+    apply: (project) => ({ ...project, audioCues: Array.isArray(project.audioCues) ? project.audioCues : [] })
   }
 ];
 
@@ -167,6 +172,7 @@ function fillDefaults(project: Record<string, unknown>): string[] {
   set('sections', project, 'sections', []);
   set('audio', project, 'audio', null);
   set('voiceover', project, 'voiceover', null);
+  set('audioCues', project, 'audioCues', []);
   set('characters', project, 'characters', []);
 
   set('lyrics', project, 'lyrics', { source: 'empty', originalText: '', originalFileName: null, lines: [] });

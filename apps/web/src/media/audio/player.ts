@@ -1,4 +1,4 @@
-import type { Microseconds } from '../../core/types';
+import type { AudioCue, Microseconds } from '../../core/types';
 import { usFromSeconds, usToSeconds } from '../../core/time';
 
 /**
@@ -36,6 +36,13 @@ export interface PlayerEvents {
   onEnded?: () => void;
 }
 
+export interface AudioCuePlaybackInput {
+  cue: AudioCue;
+  interleaved: Float32Array;
+  sampleRate: number;
+  channels: number;
+}
+
 function createAudioContext(): AudioContext {
   const Ctor: typeof AudioContext | undefined =
     (globalThis as { AudioContext?: typeof AudioContext }).AudioContext ??
@@ -48,10 +55,15 @@ export class PlaybackEngine {
   private context: AudioContext | null = null;
   private source: AudioBufferSourceNode | null = null;
   private voiceSource: AudioBufferSourceNode | null = null;
+  private cueSources: AudioBufferSourceNode[] = [];
+  private cueGainNodes: GainNode[] = [];
+  private cueBuffers = new Map<string, AudioBuffer>();
+  private audioCues: { cue: AudioCue; buffer: AudioBuffer }[] = [];
   private buffer: AudioBuffer | null = null;
   private voiceBuffer: AudioBuffer | null = null;
   private gain: GainNode | null = null;
   private voiceGain: GainNode | null = null;
+  private cueMasterGain: GainNode | null = null;
   private voiceTimelineOffsetUs = 0;
   private musicMixGain = 1;
   private speechMixGain = 0;
@@ -74,7 +86,8 @@ export class PlaybackEngine {
       this.voiceBuffer && this.speechMixGain > 0
         ? Math.max(0, this.voiceTimelineOffsetUs) + usFromSeconds(this.voiceBuffer.duration)
         : 0;
-    return Math.max(musicUs, voiceUs, this.virtualDurationUs);
+    const cueUs = this.audioCues.reduce((end, { cue }) => cue.enabled ? Math.max(end, cue.startUs + cue.durationUs) : end, 0);
+    return Math.max(musicUs, voiceUs, cueUs, this.virtualDurationUs);
   }
 
   /** Set composition timeline length for script-only / silent / intro+outro playback. */
@@ -169,6 +182,43 @@ export class PlaybackEngine {
     if (wasPlaying) this.startVoiceoverSource(position);
   }
 
+  private ensureCueMasterGain(context: AudioContext): GainNode {
+    if (!this.cueMasterGain) {
+      this.cueMasterGain = context.createGain();
+      this.cueMasterGain.gain.value = this.volume;
+      this.cueMasterGain.connect(context.destination);
+    }
+    return this.cueMasterGain;
+  }
+
+  /** Install local cue buffers and scheduling metadata for preview playback. */
+  setAudioCueBuffers(cues: AudioCuePlaybackInput[]): void {
+    const context = this.context ?? createAudioContext();
+    this.context = context;
+    this.ensureCueMasterGain(context);
+    const wasPlaying = this.state === 'playing';
+    const position = this.positionUs;
+    this.stopCueSources();
+    const usedAssets = new Set<string>();
+    this.audioCues = cues.map(({ cue, interleaved, sampleRate, channels }) => {
+      usedAssets.add(cue.assetId);
+      let buffer = this.cueBuffers.get(cue.assetId);
+      if (!buffer || buffer.sampleRate !== sampleRate || buffer.numberOfChannels !== channels) {
+        const safeChannels = Math.max(1, Math.min(8, Math.floor(channels)));
+        const frames = Math.floor(interleaved.length / safeChannels);
+        buffer = context.createBuffer(safeChannels, frames, sampleRate);
+        for (let channel = 0; channel < safeChannels; channel += 1) {
+          const samples = buffer.getChannelData(channel);
+          for (let frame = 0; frame < frames; frame += 1) samples[frame] = interleaved[frame * safeChannels + channel] ?? 0;
+        }
+        this.cueBuffers.set(cue.assetId, buffer);
+      }
+      return { cue, buffer };
+    });
+    for (const assetId of this.cueBuffers.keys()) if (!usedAssets.has(assetId)) this.cueBuffers.delete(assetId);
+    if (wasPlaying) this.startAudioCueSources(position);
+  }
+
   /** Update playback-only ducking and timeline placement without rebuilding PCM. */
   setVoiceoverMix(options: { enabled: boolean; timelineOffsetUs: number; musicGain: number; speechGain: number }): void {
     const offsetChanged = this.voiceTimelineOffsetUs !== options.timelineOffsetUs;
@@ -210,6 +260,64 @@ export class PlaybackEngine {
       this.voiceSource.disconnect();
       this.voiceSource = null;
     }
+    this.stopCueSources();
+  }
+
+  private stopCueSources(): void {
+    for (const source of this.cueSources) {
+      source.onended = null;
+      try { source.stop(); } catch { /* already stopped */ }
+      source.disconnect();
+    }
+    for (const gain of this.cueGainNodes) gain.disconnect();
+    this.cueSources = [];
+    this.cueGainNodes = [];
+  }
+
+  private startAudioCueSources(positionUs: number): void {
+    const context = this.context;
+    if (!context) return;
+    this.stopCueSources();
+    const when = context.currentTime + 0.015;
+    for (const { cue, buffer } of this.audioCues) {
+      if (!cue.enabled || cue.durationUs <= 0) continue;
+      const cueEndUs = cue.startUs + cue.durationUs;
+      if (positionUs >= cueEndUs) continue;
+      const elapsedUs = Math.max(0, positionUs - cue.startUs);
+      const remainingUs = cue.durationUs - elapsedUs;
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = buffer;
+      source.loop = cue.loop;
+      const trimIn = Math.max(0, Math.min(buffer.duration, cue.sourceInUs / 1_000_000));
+      const trimOut = Math.max(trimIn, Math.min(buffer.duration, cue.sourceOutUs / 1_000_000));
+      if (trimOut <= trimIn) { source.disconnect(); gain.disconnect(); continue; }
+      source.loopStart = trimIn;
+      source.loopEnd = trimOut;
+      source.playbackRate.value = this.rate;
+      const elapsedSourceSeconds = elapsedUs * this.rate / 1_000_000;
+      const offset = source.loop ? trimIn + (elapsedSourceSeconds % (trimOut - trimIn)) : trimIn + elapsedSourceSeconds;
+      if (offset >= trimOut) { source.disconnect(); gain.disconnect(); continue; }
+      source.connect(gain);
+      gain.connect(this.ensureCueMasterGain(context));
+      const startsInFuture = cue.startUs > positionUs;
+      const startAt = startsInFuture ? when + (cue.startUs - positionUs) / (1_000_000 * this.rate) : when;
+      const fadeElapsed = startsInFuture ? 0 : elapsedUs;
+      const fadeInRemaining = Math.max(0, cue.fadeInUs - fadeElapsed);
+      const startGain = cue.fadeInUs > 0 ? Math.min(1, fadeElapsed / cue.fadeInUs) * cue.gain : cue.gain;
+      gain.gain.setValueAtTime(startGain, startAt);
+      if (fadeInRemaining > 0) gain.gain.linearRampToValueAtTime(cue.gain, startAt + fadeInRemaining / (1_000_000 * this.rate));
+      if (cue.fadeOutUs > 0) {
+        const fadeStartUs = Math.max(0, remainingUs - cue.fadeOutUs);
+        gain.gain.setValueAtTime(cue.gain, startAt + fadeStartUs / (1_000_000 * this.rate));
+        gain.gain.linearRampToValueAtTime(0, startAt + remainingUs / (1_000_000 * this.rate));
+      }
+      const sourceDuration = Math.min(remainingUs / (1_000_000 * this.rate), source.loop ? Number.POSITIVE_INFINITY : (trimOut - offset) / this.rate);
+      if (sourceDuration <= 0) { source.disconnect(); gain.disconnect(); continue; }
+      source.start(startAt, offset, sourceDuration);
+      this.cueSources.push(source);
+      this.cueGainNodes.push(gain);
+    }
   }
 
   private startVoiceoverSource(positionUs: Microseconds): void {
@@ -232,6 +340,7 @@ export class PlaybackEngine {
   async play(fromUs?: Microseconds): Promise<boolean> {
     const hasMusic = this.buffer !== null;
     const hasVoice = this.voiceBuffer !== null && this.speechMixGain > 0;
+    const hasCues = this.audioCues.some(({ cue }) => cue.enabled);
     const totalUs = this.durationUs;
     if (totalUs <= 0) return false;
 
@@ -243,7 +352,7 @@ export class PlaybackEngine {
     this.seekOffsetUs = clamped;
 
     // Silent timeline playback: script/code scenes with no audio buffer yet.
-    if (!hasMusic && !hasVoice) {
+    if (!hasMusic && !hasVoice && !hasCues) {
       this.clockKind = 'wall';
       this.wallStartedMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
       this.setState('playing');
@@ -287,6 +396,7 @@ export class PlaybackEngine {
     }
 
     this.startVoiceoverSource(clamped);
+    this.startAudioCueSources(clamped);
     this.clockKind = 'audio';
     this.startedAt = this.context.currentTime;
     this.setState('playing');
@@ -334,14 +444,21 @@ export class PlaybackEngine {
   }
 
   setRate(rate: number): void {
+    const wasPlaying = this.state === 'playing';
+    const position = this.positionUs;
     this.rate = Math.max(0.25, Math.min(2, rate));
-    if (this.source) this.source.playbackRate.value = this.rate;
-    if (this.voiceSource) this.voiceSource.playbackRate.value = this.rate;
+    if (wasPlaying) void this.play(position);
+    else {
+      if (this.source) this.source.playbackRate.value = this.rate;
+      if (this.voiceSource) this.voiceSource.playbackRate.value = this.rate;
+      for (const source of this.cueSources) source.playbackRate.value = this.rate;
+    }
   }
 
   setVolume(value: number): void {
     this.volume = Math.max(0, Math.min(1, value));
     if (this.gain) this.gain.gain.value = this.volume * this.musicMixGain;
+    if (this.cueMasterGain) this.cueMasterGain.gain.value = this.volume;
   }
 
   /**

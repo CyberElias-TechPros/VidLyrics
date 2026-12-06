@@ -319,6 +319,25 @@ export interface AssetRecord {
 export type VoiceoverMode = 'timed' | 'sequential';
 
 /** Local, generated voiceover audio and its reproducible mix settings. */
+export type AudioCueRole = 'dialogue' | 'music' | 'ambience' | 'sfx';
+
+/** Local PCM source placed on the project composition clock; media bytes remain in IndexedDB. */
+export interface AudioCue {
+  id: Id;
+  assetId: Id;
+  fileName: string;
+  role: AudioCueRole;
+  startUs: Microseconds;
+  durationUs: Microseconds;
+  sourceInUs: Microseconds;
+  sourceOutUs: Microseconds;
+  gain: number;
+  fadeInUs: Microseconds;
+  fadeOutUs: Microseconds;
+  loop: boolean;
+  enabled: boolean;
+}
+
 export interface VoiceoverMeta {
   assetId: Id;
   fileName: string;
@@ -393,6 +412,8 @@ export interface Project {
   };
   audio: AudioMeta | null;
   voiceover: VoiceoverMeta | null;
+  /** Independently timed local source clips layered over the composition. */
+  audioCues: AudioCue[];
   /** Reusable whole-image character/prop presets owned by this project. */
   characters: CharacterDefinition[];
   lyrics: LyricsState;

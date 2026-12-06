@@ -10,7 +10,7 @@ import { tapProgress } from '../../core/timing/tap';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { VIDEO_TEMPLATES } from '../../core/spec/templates';
 import {
-  cancelExport, importAudioFile, relinkAudioFile, importProjectFile, importVideoSpecText, importImageAsset,
+  cancelExport, importAudioFile, importAudioCueFile, relinkAudioFile, importProjectFile, importVideoSpecText, importImageAsset,
   loadStoredProject, persist, runExport, seekTo, togglePlayback, nudgePlayhead, disposeSession,
   setLoopRegion, clearLoopRegion, projectTimelineDurationUs
 } from '../../media/session';
@@ -81,6 +81,7 @@ export function Editor() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const audioCueInputRef = useRef<HTMLInputElement | null>(null);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const lyricInputRef = useRef<HTMLInputElement | null>(null);
   const autosaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -207,6 +208,12 @@ export function Editor() {
     await importAudioFile(file);
   };
 
+  const onAudioCueFiles = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    await importAudioCueFile(file);
+  };
+
   const onProjectFiles = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
@@ -298,6 +305,7 @@ export function Editor() {
       onDrop={onDrop}
     >
       <input ref={audioInputRef} type="file" accept="audio/*,video/*,application/octet-stream,.mp3,.mp2,.wav,.flac,.m4a,.m4b,.aac,.ogg,.opus,.aiff,.aif,.aifc,.caf,.amr,.gsm,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it,.mpa,.m1a,.m2a,.mkv,.mka,.avi,.mov,.m4v,.3gp,.3g2" className="sr-only" onChange={(e) => { void onAudioFiles(e.target.files); e.currentTarget.value = ''; }} />
+      <input ref={audioCueInputRef} type="file" accept="audio/*,application/octet-stream,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff,.caf,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it" className="sr-only" onChange={(e) => { void onAudioCueFiles(e.target.files); e.currentTarget.value = ''; }} />
       <input ref={projectInputRef} type="file" accept=".vidlyricsproject,.vlsp,.json" className="sr-only" onChange={(e) => void onProjectFiles(e.target.files)} />
       <input ref={lyricInputRef} type="file" accept=".lrc,.srt,.vtt,.ass,.ssa,.txt,.json" className="sr-only" onChange={(e) => void onLyricFiles(e.target.files)} />
 
@@ -362,6 +370,9 @@ export function Editor() {
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => audioInputRef.current?.click()}>
             Audio
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => { store.setPanel('design'); setPanelOpen(true); audioCueInputRef.current?.click(); }}>
+            Audio layer
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => lyricInputRef.current?.click()}>
             Lyrics
@@ -500,7 +511,7 @@ export function Editor() {
         <div id="editor-tabpanel" className="ed-panel-body" role="tabpanel" aria-labelledby={`editor-tab-${panel}`} tabIndex={0}>
           {panel === 'lyrics' ? <LyricsPanel /> : null}
           {panel === 'code' ? <CodePanel /> : null}
-          {panel === 'design' ? <DesignPanel /> : null}
+          {panel === 'design' ? <DesignPanel onAddAudioCue={() => audioCueInputRef.current?.click()} /> : null}
           {panel === 'export' ? <ExportPanel support={exportSupport} /> : null}
         </div>
       </aside>

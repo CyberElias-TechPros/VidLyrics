@@ -110,6 +110,31 @@ describe('project schema', () => {
     expect(restored.data?.assets.map(asset => asset.id)).toContain('img_moonbot');
   });
 
+  it('migrates v6 projects and carries bounded audio cues through project manifests', () => {
+    const raw = JSON.parse(JSON.stringify(createProject({ title: 'Cue migration' })) as string) as Record<string, unknown>;
+    raw.formatVersion = 6;
+    delete raw.audioCues;
+    const migrated = loadProjectJson(raw);
+    expect(migrated.project.formatVersion).toBe(PROJECT_FORMAT_VERSION);
+    expect(migrated.project.audioCues).toEqual([]);
+    expect(migrated.report.steps).toContain('v6 -> v7: add independent composition audio cues');
+
+    migrated.project.audioCues.push({
+      id: 'cue-whoosh', assetId: 'aud_whoosh', fileName: 'whoosh.wav', role: 'sfx',
+      startUs: usFromSeconds(3), durationUs: usFromSeconds(1), sourceInUs: 0, sourceOutUs: usFromSeconds(1),
+      gain: 0.7, fadeInUs: usFromMs(100), fadeOutUs: usFromMs(200), loop: false, enabled: true
+    });
+    expect(collectProjectAssetIds(migrated.project)).toContain('aud_whoosh');
+    const file = buildProjectFile(migrated.project, [{
+      id: 'aud_whoosh', kind: 'audio', fileName: 'whoosh.wav', mimeType: 'audio/wav',
+      bytes: 256, contentHash: 'whoosh-hash', createdAt: Date.now()
+    }]);
+    const restored = validateProjectFile(JSON.parse(JSON.stringify(file)));
+    expect(restored.ok).toBe(true);
+    expect(restored.data?.project.audioCues[0]).toMatchObject({ id: 'cue-whoosh', startUs: usFromSeconds(3), role: 'sfx' });
+    expect(restored.data?.assets.map(asset => asset.id)).toContain('aud_whoosh');
+  });
+
   it('collects sprite images for hydration, export manifests and garbage collection', () => {
     const project = projectWithLines();
     project.lyrics.lines[0]!.scene = { sprites: [{

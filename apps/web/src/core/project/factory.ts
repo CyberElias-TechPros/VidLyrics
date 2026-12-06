@@ -5,7 +5,7 @@ import { normalizeDisplay, normalizeForMatch } from '../lyrics/normalize';
 import { highlightTokens } from '../lyrics/segment';
 
 /** Current on-disk project format version. Bump only alongside a migration. */
-export const PROJECT_FORMAT_VERSION = 6;
+export const PROJECT_FORMAT_VERSION = 7;
 
 export const APP_NAME = 'Lyrics Video Studio';
 export const APP_VERSION = '1.0.0';
@@ -79,6 +79,7 @@ export function createProject(options: { title?: string; artist?: string; themeI
     },
     audio: null,
     voiceover: null,
+    audioCues: [],
     characters: [],
     lyrics: { source: 'empty', originalText: '', originalFileName: null, lines: [] },
     sections: [],

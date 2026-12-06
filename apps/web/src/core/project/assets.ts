@@ -8,6 +8,7 @@ export function collectProjectAssetIds(project: Project): Set<string> {
     ids.add(project.audio.peaksAssetId);
   }
   if (project.voiceover) ids.add(project.voiceover.assetId);
+  for (const cue of project.audioCues ?? []) ids.add(cue.assetId);
   for (const character of project.characters ?? []) ids.add(character.assetId);
   for (const id of [project.design.background.assetId, project.design.brand.logoAssetId]) {
     if (id) ids.add(id);

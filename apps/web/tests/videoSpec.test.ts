@@ -404,7 +404,7 @@ describe('multi-scene deterministic renderer & project migrations', () => {
     expect(calls.drawImage).toBe(1);
   });
 
-  it('migrates v2 projects cleanly to v6 while keeping legacy lyric rendering untouched', () => {
+  it('migrates v2 projects cleanly to v7 while keeping legacy lyric rendering untouched', () => {
     const v2 = {
       ...createProject({ title: 'Legacy Song' }),
       formatVersion: 2,
@@ -414,14 +414,16 @@ describe('multi-scene deterministic renderer & project migrations', () => {
       }
     };
     const { project, report } = loadProjectJson(v2);
-    expect(project.formatVersion).toBe(6);
+    expect(project.formatVersion).toBe(7);
     expect(report.fromVersion).toBe(2);
-    expect(report.toVersion).toBe(6);
+    expect(report.toVersion).toBe(7);
     expect(report.steps.some((s) => s.includes('v2 -> v3'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v3 -> v4'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v4 -> v5'))).toBe(true);
     expect(report.steps.some((s) => s.includes('v5 -> v6'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v6 -> v7'))).toBe(true);
     expect(project.characters).toEqual([]);
+    expect(project.audioCues).toEqual([]);
     expect(project.lyrics.lines[0]?.scene).toBeUndefined();
 
     const scene = buildScene(project, { pixelRatio: 1 });

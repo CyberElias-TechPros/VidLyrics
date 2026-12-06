@@ -470,6 +470,8 @@
   scrollbar-width: thin;
 }
 .ed-panel-section { display: grid; gap: var(--sp-2); }
+.ed-cue-card { min-width: 0; display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); }
+.ed-cue-card legend { max-width: 100%; overflow-wrap: anywhere; color: var(--text); font-size: var(--step--1); }
 .ed-panel-label {
   font-family: var(--font-mono);
   font-size: 0.68rem;

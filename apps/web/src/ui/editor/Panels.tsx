@@ -5,7 +5,7 @@ import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { AssetRecord, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, AudioCueRole, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
 import type { ScriptSplitMode } from '../../core/lyrics/script';
@@ -1239,8 +1239,9 @@ export function LyricsPanel() {
 
 /* ------------------------------ Design ------------------------------ */
 
-export function DesignPanel() {
+export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = {}) {
   const design = useEditor((s) => s.project.design);
+  const audioCues = useEditor((s) => s.project.audioCues);
   const store = useEditor();
   const theme = getTheme(design.themeId);
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -1440,6 +1441,50 @@ export function DesignPanel() {
             <input className="ed-input" value={design.outro.subtitle} placeholder="Outro subtitle" onChange={(e) => store.setDesign({ outro: { ...design.outro, subtitle: e.target.value } })} aria-label="Outro subtitle" />
           </>
         ) : null}
+      </div>
+
+      <div className="ed-panel-section" aria-label="Audio layers">
+        <span className="ed-panel-label">Audio layers</span>
+        <p className="ed-hint">Independent cues are placed at the playhead when imported. They preview locally and are mixed into audio exports.</p>
+        {onAddAudioCue ? <button className="btn btn-sm btn-ghost" type="button" onClick={onAddAudioCue}>Add audio layer</button> : null}
+        {audioCues.length === 0 ? <p className="ed-hint">No independent audio layers yet.</p> : audioCues.map(cue => {
+          const update = (patch: Partial<Omit<typeof cue, 'id' | 'assetId'>>) => store.updateAudioCue(cue.id, patch);
+          const seconds = (value: number) => Number.isFinite(value) ? Math.max(0, Math.round(value * 1_000_000)) : 0;
+          return (
+            <fieldset key={cue.id} className="ed-cue-card">
+              <legend>{cue.fileName}</legend>
+              <label className="ed-field">Role
+                <select className="ed-select" value={cue.role} onChange={event => update({ role: event.target.value as AudioCueRole })}>
+                  {(['dialogue', 'music', 'ambience', 'sfx'] as const).map(role => <option key={role} value={role}>{role}</option>)}
+                </select>
+              </label>
+              <label className="ed-field">Start (seconds)
+                <input className="ed-input" type="number" min="0" max="3600" step="0.1" value={cue.startUs / 1_000_000} onChange={event => update({ startUs: seconds(Number(event.target.value)) })} />
+              </label>
+              <label className="ed-field">Duration (seconds)
+                <input className="ed-input" type="number" min="0.01" max="1200" step="0.1" value={cue.durationUs / 1_000_000} onChange={event => update({ durationUs: Math.max(10_000, seconds(Number(event.target.value))) })} />
+              </label>
+              <label className="ed-field">Source in / out (seconds)
+                <span className="ed-row">
+                  <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.sourceInUs / 1_000_000} onChange={event => update({ sourceInUs: Math.min(seconds(Number(event.target.value)), Math.max(0, cue.sourceOutUs - 10_000)) })} aria-label={`${cue.fileName} source in`} />
+                  <input className="ed-input" type="number" min="0.01" max="1200" step="0.1" value={cue.sourceOutUs / 1_000_000} onChange={event => update({ sourceOutUs: Math.max(seconds(Number(event.target.value)), cue.sourceInUs + 10_000) })} aria-label={`${cue.fileName} source out`} />
+                </span>
+              </label>
+              <label className="ed-field">Gain {cue.gain.toFixed(2)}
+                <input type="range" min="0" max="2" step="0.05" value={cue.gain} onChange={event => update({ gain: Number(event.target.value) })} aria-label={`${cue.fileName} gain`} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Fade in (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.fadeInUs / 1_000_000} onChange={event => update({ fadeInUs: seconds(Number(event.target.value)) })} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Fade out (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.fadeOutUs / 1_000_000} onChange={event => update({ fadeOutUs: seconds(Number(event.target.value)) })} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Loop</span><input type="checkbox" checked={cue.loop} onChange={event => update({ loop: event.target.checked })} /></label>
+              <label className="ed-row"><span className="ed-hint">Enabled</span><input type="checkbox" checked={cue.enabled} onChange={event => update({ enabled: event.target.checked })} /></label>
+              <button className="btn btn-sm btn-ghost" type="button" onClick={() => store.removeAudioCue(cue.id)}>Remove layer</button>
+            </fieldset>
+          );
+        })}
       </div>
 
       <div className="ed-panel-section">

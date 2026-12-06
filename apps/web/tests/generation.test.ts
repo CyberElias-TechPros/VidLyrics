@@ -80,6 +80,11 @@ describe('browser-side generation helpers', () => {
       layers: [{ samples: new Float32Array([0.25, 0.5]), sampleRate: 4, channels: 1, timelineStartUs: 0, gain: 1, loop: true }]
     });
     expect([...looped]).toEqual([0.25, 0.5, 0.25, 0.5]);
+    const boundedLoop = mixAudioLayers({
+      sampleRate: 4, channels: 1, rangeStartUs: 0, rangeEndUs: 1_000_000,
+      layers: [{ samples: new Float32Array([0.25, 0.5]), sampleRate: 4, channels: 1, timelineStartUs: 0, durationUs: 500_000, gain: 1, loop: true }]
+    });
+    expect([...boundedLoop]).toEqual([0.25, 0.5, 0, 0]);
     expect(() => mixAudioLayers({ sampleRate: 4, channels: 2, rangeStartUs: 0, rangeEndUs: 1_000_000, layers: [], maxOutputSamples: 4 })).toThrow(/memory limit/);
   });
 

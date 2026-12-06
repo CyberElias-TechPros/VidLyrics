@@ -1,13 +1,13 @@
 {
   "kind": "vidlyrics.project",
-  "formatVersion": 6,
+  "formatVersion": 7,
   "app": {
     "name": "Lyrics Video Studio",
     "version": "1.0.0"
   },
   "exportedAt": 1700000000000,
   "project": {
-    "formatVersion": 6,
+    "formatVersion": 7,
     "id": "prj_moonbot_sample",
     "createdAt": 1700000000000,
     "updatedAt": 1700000000000,
@@ -541,7 +541,8 @@
       "selection": null,
       "lastPlayheadUs": 0
     },
-    "characters": []
+    "characters": [],
+    "audioCues": []
   },
   "assets": [
     {

@@ -223,6 +223,26 @@ const audioSchema = z.object({
   contentHash: z.string().max(128)
 });
 
+const audioCueSchema = z.object({
+  id: z.string().min(1).max(128),
+  assetId: z.string().min(1).max(128),
+  fileName: z.string().min(1).max(512),
+  role: z.enum(['dialogue', 'music', 'ambience', 'sfx']),
+  startUs: microseconds.max(3_600_000_000),
+  durationUs: microseconds.min(1).max(1_200_000_000),
+  sourceInUs: microseconds.max(1_200_000_000),
+  sourceOutUs: microseconds.max(1_200_000_000),
+  gain: z.number().finite().min(0).max(2),
+  fadeInUs: microseconds.max(1_200_000_000),
+  fadeOutUs: microseconds.max(1_200_000_000),
+  loop: z.boolean(),
+  enabled: z.boolean()
+}).superRefine((cue, ctx) => {
+  if (cue.sourceOutUs <= cue.sourceInUs) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sourceOutUs'], message: 'Source out must be greater than source in.' });
+  }
+});
+
 const voiceoverSchema = z.object({
   assetId: z.string().min(1).max(128),
   fileName: z.string().max(512),
@@ -271,6 +291,7 @@ export const projectSchema = z.object({
   }),
   audio: audioSchema.nullable(),
   voiceover: voiceoverSchema.nullable(),
+  audioCues: z.array(audioCueSchema).max(256),
   characters: z.array(characterDefinitionSchema).max(64),
   lyrics: z.object({
     source: z.enum(['user', 'file', 'asr', 'script', 'spec', 'empty']),

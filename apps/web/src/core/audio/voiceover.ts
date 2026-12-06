@@ -174,6 +174,8 @@ export interface AudioLayerInput {
   channels: number;
   /** Absolute composition time at which the source begins. */
   timelineStartUs: Microseconds;
+  /** Optional placement duration; bounds looped clips and can shorten non-looped ones. */
+  durationUs?: Microseconds;
   gain: number;
   sourceInUs?: Microseconds;
   sourceOutUs?: Microseconds;
@@ -219,7 +221,7 @@ export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
       throw new RangeError('Audio layer has invalid sample-rate or channel metadata.');
     }
     if (!Number.isFinite(layer.timelineStartUs) || !Number.isFinite(layer.gain)) throw new RangeError('Audio layer timing and gain must be finite.');
-    for (const value of [layer.sourceInUs, layer.sourceOutUs, layer.fadeInUs, layer.fadeOutUs]) {
+    for (const value of [layer.durationUs, layer.sourceInUs, layer.sourceOutUs, layer.fadeInUs, layer.fadeOutUs]) {
       if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw new RangeError('Audio source trims and fades must be finite and non-negative.');
     }
     const sourceFrames = Math.floor(layer.samples.length / inputChannels);
@@ -230,13 +232,16 @@ export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
     const clipDurationUs = sourceOutUs - sourceInUs;
     if (clipDurationUs <= 0) continue;
     const safeGain = Math.max(0, Math.min(2, layer.gain));
-    const fadeInUs = Math.max(0, Math.min(clipDurationUs, layer.fadeInUs ?? 0));
-    const fadeOutUs = Math.max(0, Math.min(clipDurationUs, layer.fadeOutUs ?? 0));
+    const placementDurationUs = Math.max(0, layer.durationUs ?? (layer.loop ? rangeEndUs - layer.timelineStartUs : clipDurationUs));
+    const playbackDurationUs = layer.loop ? placementDurationUs : Math.min(clipDurationUs, placementDurationUs);
+    if (playbackDurationUs <= 0) continue;
+    const fadeInUs = Math.max(0, Math.min(playbackDurationUs, layer.fadeInUs ?? 0));
+    const fadeOutUs = Math.max(0, Math.min(playbackDurationUs, layer.fadeOutUs ?? 0));
 
     for (let frame = 0; frame < frames; frame += 1) {
       const compositionUs = (startFrame + frame) * 1_000_000 / outputRate;
       const elapsedUs = compositionUs - layer.timelineStartUs;
-      if (elapsedUs < 0 || (!layer.loop && elapsedUs >= clipDurationUs)) continue;
+      if (elapsedUs < 0 || elapsedUs >= playbackDurationUs) continue;
       const clipElapsedUs = layer.loop ? elapsedUs % clipDurationUs : elapsedUs;
       const sourcePosition = (sourceInUs + clipElapsedUs) * inputRate / 1_000_000;
       if (sourcePosition >= sourceFrames) continue;
@@ -244,8 +249,8 @@ export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
       const after = Math.min(sourceFrames - 1, before + 1);
       const fraction = sourcePosition - before;
       let envelope = safeGain;
-      if (fadeInUs > 0) envelope *= Math.min(1, clipElapsedUs / fadeInUs);
-      if (fadeOutUs > 0) envelope *= Math.min(1, (clipDurationUs - clipElapsedUs) / fadeOutUs);
+      if (fadeInUs > 0) envelope *= Math.min(1, elapsedUs / fadeInUs);
+      if (fadeOutUs > 0) envelope *= Math.min(1, (playbackDurationUs - elapsedUs) / fadeOutUs);
       if (envelope <= 0) continue;
 
       for (let channel = 0; channel < outputChannels; channel += 1) {
