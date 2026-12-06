@@ -145,6 +145,23 @@ test.describe('phone creation paths', () => {
     await expect(page.getByRole('button', { name: 'Export project', exact: true })).toBeVisible();
   });
 
+  test('staging guides toggle independently from export-safe guides', async ({ page }) => {
+    await page.goto('/app');
+    await page.getByRole('button', { name: 'Start a storyboard', exact: true }).tap();
+    await page.getByRole('button', { name: 'Actions', exact: true }).tap();
+    const staging = page.getByRole('button', { name: 'Staging guides', exact: true });
+    const safe = page.getByRole('button', { name: 'Safe areas', exact: true });
+    await expect(staging).toHaveAttribute('aria-pressed', 'false');
+    await staging.tap();
+    await page.getByRole('button', { name: 'Actions', exact: true }).tap();
+    await expect(staging).toHaveAttribute('aria-pressed', 'true');
+    await expect(safe).toHaveAttribute('aria-pressed', 'false');
+    await safe.tap();
+    await page.getByRole('button', { name: 'Actions', exact: true }).tap();
+    await expect(safe).toHaveAttribute('aria-pressed', 'true');
+    await expect(staging).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('song starts from a touch file picker without entering script mode', async ({ page }) => {
     await page.goto('/app');
     const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Song to lyric video' }).tap()]);

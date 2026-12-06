@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildScene, contentBox, activeLineIndex, toMusicTime } from '../src/core/render/scene';
 import { resolveSceneBackground } from '../src/core/render/blocks';
 import { reorderTimedLines } from '../src/core/lyrics/reorder';
-import { computeFrameState } from '../src/core/render/frame';
+import { computeFrameState, stagingGuideGeometry } from '../src/core/render/frame';
 import { approximateMeasurer, layoutWords, blockAnchorY } from '../src/core/render/layout';
 import { createProject, createLine } from '../src/core/project/factory';
 import { designFromTheme } from '../src/core/design/tokens';
@@ -65,6 +65,13 @@ describe('scene construction', () => {
 });
 
 describe('frame computation', () => {
+  it('places staging thirds, center and ground guides in normalized composition space', () => {
+    expect(stagingGuideGeometry(1200, 800)).toEqual({
+      vertical: [400, 600, 800], horizontal: [800 / 3, 400, 1600 / 3], groundY: 656
+    });
+    expect(stagingGuideGeometry(1080, 1920).groundY).toBeCloseTo(1574.4);
+  });
+
   it('resolves sprite placements and motion deterministically from scene time', () => {
     const project = makeProject();
     project.lyrics.lines = [createLine('A little adventure', {

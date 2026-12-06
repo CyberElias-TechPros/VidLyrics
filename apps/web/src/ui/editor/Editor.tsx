@@ -49,7 +49,7 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl/⌘ + Shift + Z', 'Redo']
 ];
 
-type RailIconName = 'script' | 'code' | 'design' | 'export' | 'safe' | 'confidence' | 'sync' | 'help';
+type RailIconName = 'script' | 'code' | 'design' | 'export' | 'safe' | 'staging' | 'confidence' | 'sync' | 'help';
 
 function RailIcon({ name }: { name: RailIconName }) {
   return (
@@ -59,6 +59,7 @@ function RailIcon({ name }: { name: RailIconName }) {
       {name === 'design' ? <><circle cx="12" cy="12" r="8.5" /><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5Z" /></> : null}
       {name === 'export' ? <><path d="M12 3v12m-4-4 4 4 4-4M5 17v3h14v-3" /></> : null}
       {name === 'safe' ? <><rect x="3.5" y="3.5" width="17" height="17" rx="1" /><rect x="7" y="7" width="10" height="10" rx=".5" strokeDasharray="2 2" /></> : null}
+      {name === 'staging' ? <><path d="M8 3v18M16 3v18M3 8h18M3 16h18" strokeDasharray="2 2" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /></> : null}
       {name === 'confidence' ? <><circle cx="12" cy="12" r="8.5" /><path d="M12 3.5v8.5h8.5A8.5 8.5 0 0 1 12 20.5Z" /></> : null}
       {name === 'sync' ? <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.2" fill="currentColor" /></> : null}
       {name === 'help' ? <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.6 2.6 0 1 1 4.8 1.4c-.8 1.1-2.3 1.4-2.3 3M12 17.4v.1" /></> : null}
@@ -350,6 +351,7 @@ export function Editor() {
             <input className="ed-input" value={project.meta.artist} onChange={e => store.setMeta({ artist: e.target.value })} />
           </label>
           <button className="ed-mobile-action btn btn-sm btn-ghost" aria-pressed={store.showGuides} onClick={() => store.setShowGuides(!store.showGuides)}>Safe areas</button>
+          <button className="ed-mobile-action btn btn-sm btn-ghost" aria-pressed={store.showStageGuides} onClick={() => store.setShowStageGuides(!store.showStageGuides)}>Staging guides</button>
           <button className="ed-mobile-action btn btn-sm btn-ghost" aria-pressed={store.showHeat} onClick={() => store.setShowHeat(!store.showHeat)}>Timing confidence</button>
           <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => tapActive ? store.stopTapSync() : store.startTapSync()}>Tap-sync</button>
           <button className="btn btn-sm btn-ghost" onClick={() => store.undo()} disabled={!store.canUndo()} title={store.undoLabel() ?? 'Nothing to undo'}>
@@ -387,6 +389,7 @@ export function Editor() {
         <button className="ed-rail-btn" aria-label="Export" aria-pressed={panel === 'export'} title="Export" onClick={() => { store.setPanel('export'); setPanelOpen(true); }}><RailIcon name="export" /></button>
         <span className="ed-rail-sep" />
         <button className="ed-rail-btn" aria-label="Safe-area guides" aria-pressed={store.showGuides} title="Safe-area guides (G)" onClick={() => store.setShowGuides(!store.showGuides)}><RailIcon name="safe" /></button>
+        <button className="ed-rail-btn" aria-label="Staging guides" aria-pressed={store.showStageGuides} title="Staging guides: thirds, center and ground line" onClick={() => store.setShowStageGuides(!store.showStageGuides)}><RailIcon name="staging" /></button>
         <button className="ed-rail-btn" aria-label="Timing confidence heat" aria-pressed={store.showHeat} title="Confidence heat (H)" onClick={() => store.setShowHeat(!store.showHeat)}><RailIcon name="confidence" /></button>
         <button className="ed-rail-btn" aria-label="Tap-sync" aria-pressed={tapActive} title="Tap-sync (T)" onClick={() => (tapActive ? store.stopTapSync() : store.startTapSync())}><RailIcon name="sync" /></button>
         <span className="ed-rail-sep" />

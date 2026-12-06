@@ -103,6 +103,7 @@ export interface EditorState {
   loop: { startUs: Microseconds; endUs: Microseconds } | null;
   panel: 'lyrics' | 'code' | 'design' | 'export';
   showGuides: boolean;
+  showStageGuides: boolean;
   showHeat: boolean;
   imageAssetsVersion: number;
   dirty: boolean;
@@ -169,6 +170,7 @@ export interface EditorState {
   toggleLineSelection: (lineId: string, additive: boolean) => void;
   setPanel: (panel: EditorState['panel']) => void;
   setShowGuides: (show: boolean) => void;
+  setShowStageGuides: (show: boolean) => void;
   setShowHeat: (show: boolean) => void;
   bumpImageAssets: () => void;
   setUiMode: (mode: 'simple' | 'advanced') => void;
@@ -211,6 +213,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   loop: null,
   panel: 'lyrics',
   showGuides: false,
+  showStageGuides: false,
   showHeat: true,
   imageAssetsVersion: 0,
   dirty: false,
@@ -942,6 +945,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     }),
   setPanel: (panel) => set({ panel }),
   setShowGuides: (show) => set({ showGuides: show }),
+  setShowStageGuides: (show) => set({ showStageGuides: show }),
   setShowHeat: (show) => set({ showHeat: show }),
   bumpImageAssets: () => set((s) => ({ imageAssetsVersion: s.imageAssetsVersion + 1 })),
   setUiMode: (mode) => {

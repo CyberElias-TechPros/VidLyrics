@@ -115,7 +115,8 @@ const SECTIONS = [
         <p>
           Vertical presets reserve the space platform UI covers — TikTok’s right-hand rail, Instagram’s
           caption area — so lyrics stay clear of them. Turn on safe-area guides with <code>G</code> to see
-          the boundary.
+          the boundary. The editor’s Actions menu also has staging guides for thirds, center lines and a
+          ground baseline; these are temporary preview overlays and never appear in exported video.
         </p>
       </>
     )

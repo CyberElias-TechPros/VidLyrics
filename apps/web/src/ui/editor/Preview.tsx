@@ -144,6 +144,7 @@ export function Preview() {
   const playheadUs = useEditor((s) => s.playheadUs);
   const playing = useEditor((s) => s.playing);
   const showGuides = useEditor((s) => s.showGuides);
+  const showStageGuides = useEditor((s) => s.showStageGuides);
   const showHeat = useEditor((s) => s.showHeat);
   const imageAssetsVersion = useEditor((s) => s.imageAssetsVersion);
   const [cropReviewTimeUs, setCropReviewTimeUs] = useState<number | null>(null);
@@ -174,15 +175,15 @@ export function Preview() {
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
-    renderFrame(ctx, scene, playheadUs, { measure, showGuides, showHeat });
-  }, [scene, measure, showGuides, showHeat, width, height, playheadUs, playing]);
+    renderFrame(ctx, scene, playheadUs, { measure, showGuides, showStageGuides, showHeat });
+  }, [scene, measure, showGuides, showStageGuides, showHeat, width, height, playheadUs, playing]);
 
   useRafLoop(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
-    renderFrame(ctx, scene, playheadRef.current, { measure, showGuides, showHeat });
+    renderFrame(ctx, scene, playheadRef.current, { measure, showGuides, showStageGuides, showHeat });
   }, playing);
 
   return (

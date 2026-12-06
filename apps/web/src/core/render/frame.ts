@@ -611,6 +611,8 @@ function computeCard(scene: Scene, timeUs: Microseconds): CardFrame | null {
 
 export interface RenderOptions extends ComputeOptions {
   measure: MeasureFn;
+  /** Editor-only staging overlay; omitted from exports and crop comparisons. */
+  showStageGuides?: boolean;
 }
 
 /**
@@ -637,6 +639,7 @@ export function renderFrame(
   for (const line of state.lines) paintLine(ctx, scene, line, state);
   if (state.card) paintCard(ctx, scene, state.card, options.measure);
   paintBrand(ctx, scene, state);
+  if (options.showStageGuides) paintStageGuides(ctx, scene);
   if (options.showGuides) paintGuides(ctx, state);
   ctx.restore();
 
@@ -975,6 +978,39 @@ function paintBrand(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingCont
   ctx.textAlign = align;
   ctx.fillText(brand.text, x, y);
   void metrics;
+  ctx.restore();
+}
+
+export function stagingGuideGeometry(width: number, height: number) {
+  return {
+    vertical: [width / 3, width / 2, width * 2 / 3],
+    horizontal: [height / 3, height / 2, height * 2 / 3],
+    groundY: height * 0.82
+  };
+}
+
+function paintStageGuides(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, scene: Scene): void {
+  const { width, height } = scene;
+  const guides = stagingGuideGeometry(width, height);
+  ctx.save();
+  ctx.lineWidth = Math.max(1, width / 1600);
+  ctx.strokeStyle = 'rgba(114, 224, 255, 0.3)';
+  ctx.setLineDash([width / 100, width / 180]);
+  for (const x of guides.vertical) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+  }
+  for (const y of guides.horizontal) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255, 214, 102, 0.75)';
+  ctx.setLineDash([width / 70, width / 180]);
+  ctx.beginPath(); ctx.moveTo(0, guides.groundY); ctx.lineTo(width, guides.groundY); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(255, 214, 102, 0.9)';
+  ctx.font = `600 ${Math.max(12, Math.round(height * 0.018))}px sans-serif`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('GROUND', width - width * 0.025, guides.groundY - height * 0.012);
   ctx.restore();
 }
 

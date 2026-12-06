@@ -51,7 +51,7 @@ export interface ExportRequest {
   rangeEndUs: Microseconds;
   /** Absolute music time represented by sample 0 in interleaved PCM. */
   audioStartUs?: Microseconds;
-  renderOptions: Omit<RenderOptions, 'showGuides'>;
+  renderOptions: Omit<RenderOptions, 'showGuides' | 'showStageGuides'>;
   onProgress?: (progress: ExportProgress) => void;
   onCodecFallback?: (actual: ExportRequest['codec']) => void;
   signal?: AbortSignal;
