@@ -26,7 +26,7 @@ function walk(suites, parentTitles = []) {
         failures.push({
           file: spec.file ?? suite.file ?? '',
           title: [...titles, spec.title].filter(Boolean).join(' › '),
-          message: finalResult.error?.message ?? finalResult.error?.stack ?? `Expected ${expected}, got ${finalResult.status}.`
+          message: [finalResult.error?.message, finalResult.error?.stack].filter(Boolean).join('\n') || `Expected ${expected}, got ${finalResult.status}.`
         });
       }
     }
@@ -42,6 +42,7 @@ if (failures.length === 0) {
 
 for (const failure of failures) {
   const message = `${failure.title}: ${failure.message}`
+    .replace(/\u001b\[[0-9;]*m/g, '')
     .replaceAll('%', '%25')
     .replaceAll('\r', '%0D')
     .replaceAll('\n', '%0A');

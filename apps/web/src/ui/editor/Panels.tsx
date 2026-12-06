@@ -21,7 +21,7 @@ import { buildScene } from '../../core/render/scene';
 import { listAssets } from '../../storage/projectRepo';
 import { detectInstrumentalRegions } from '../../core/timing/postprocess';
 import {
-  importVideoSpecText, timelineDurationUs, exportSubtitle, exportProjectFile, exportVideoSpecFile, importImageAsset,
+  importVideoSpecText, timelineDurationUs, exportSubtitle, exportProjectFile, exportVideoSpecFile, importImageAsset, runExport,
   transcribeAudio, cancelTranscription, applyGeneratedTranscript, dismissGeneratedTranscript,
   generateVoiceover, cancelVoiceoverGeneration, downloadGeneratedVoiceover, removeGeneratedVoiceover,
   isVoiceoverCurrent, seekTo, hydrateImagesFromStorage, getSceneImages
@@ -112,7 +112,7 @@ function StoryboardCardControls({ line, onSetEnd, onSetTransition }: {
   );
 }
 
-export function LyricsPanel() {
+export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftChange: (draft: string) => void }) {
   const lines = useEditor((s) => s.project.lyrics.lines);
   const lyricsSource = useEditor((s) => s.project.lyrics.source);
   const projectId = useEditor((s) => s.project.id);
@@ -133,7 +133,6 @@ export function LyricsPanel() {
   const composeMode = chosenMode ?? (store.project.audio ? 'lyrics' : 'script');
   const [splitMode, setSplitMode] = useState<ScriptSplitMode>('sentences');
   const [scriptWpm, setScriptWpm] = useState(155);
-  const [draft, setDraft] = useState('');
   const isSpec = useMemo(() => isVideoSpecJson(draft), [draft]);
   const [whisperModel, setWhisperModel] = useState<'tiny' | 'base'>('tiny');
   const [centre, setCentre] = useState(false);
@@ -363,7 +362,7 @@ export function LyricsPanel() {
     } else {
       if (!store.setLyricsFromText(draft, 'user')) return;
     }
-    setDraft('');
+    onDraftChange('');
     setPasteOpen(false);
   }
 
@@ -444,7 +443,7 @@ export function LyricsPanel() {
             id="lyric-paste"
             className="ed-textarea"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => onDraftChange(e.target.value)}
             placeholder={
               composeMode === 'script'
                 ? '# Video Title\nOptional subtitle\n\nEach sentence becomes its own timed scene. Supports - bullet lists, > quotes, ```code``` fences, [Stat: 10x] callouts, and A: / B: dialogue.'
@@ -1582,6 +1581,8 @@ export function ExportPanel({ support }: { support: SupportSummary | null }) {
   );
 
   const busy = render.state === 'PREPARING' || render.state === 'RENDERING' || render.state === 'ENCODING' || render.state === 'MUXING' || render.state === 'QUEUED' || render.state === 'VALIDATING';
+  const exportBlocked = project.lyrics.lines.length === 0 || Boolean(project.audio && store.audioMissing) || errors.length > 0;
+  const canRender = !busy && !exportBlocked && support?.canExportMp4 === true;
 
   return (
     <>
@@ -1596,6 +1597,12 @@ export function ExportPanel({ support }: { support: SupportSummary | null }) {
           <p>Subtitle and project files remain exportable. Try a current Chrome or Edge browser on a secure connection, then check the <a href="/support">live browser support report</a>.</p>
         </div>
       )}
+      <div className="ed-panel-section">
+        <button className="btn btn-primary" type="button" onClick={() => void runExport()} disabled={!canRender}>
+          {busy ? 'Rendering…' : 'Render video'}
+        </button>
+        {exportBlocked ? <p className="ed-hint" role="status">Add valid scenes and resolve the export settings above before rendering.</p> : null}
+      </div>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Preset</span>
         <select

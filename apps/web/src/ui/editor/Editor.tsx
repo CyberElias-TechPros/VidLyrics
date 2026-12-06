@@ -76,6 +76,10 @@ export function Editor() {
   const [showProjects, setShowProjects] = useState(false);
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
   const [exportSupport, setExportSupport] = useState<SupportSummary | null>(null);
+  const [composerDraftState, setComposerDraftState] = useState({ projectId: project.id, value: '' });
+  const composerDraft = composerDraftState.projectId === project.id ? composerDraftState.value : '';
+  const [codeDraftState, setCodeDraftState] = useState<{ projectId: string; value: string } | null>(null);
+  const codeDraft = codeDraftState?.projectId === project.id ? codeDraftState.value : undefined;
   const shortcutsDialogRef = useDialogFocus(showShortcuts, () => setShowShortcuts(false));
   const projectsDialogRef = useDialogFocus(showProjects, () => setShowProjects(false));
   const [projects, setProjects] = useState<Awaited<ReturnType<typeof listProjects>>>([]);
@@ -518,8 +522,8 @@ export function Editor() {
           <button className="ed-panel-close" type="button" onClick={() => setPanelOpen(false)} aria-label="Close panel">✕</button>
         </div>
         <div id="editor-tabpanel" className="ed-panel-body" role="tabpanel" aria-labelledby={`editor-tab-${panel}`} tabIndex={0}>
-          {panel === 'lyrics' ? <LyricsPanel /> : null}
-          {panel === 'code' ? <CodePanel /> : null}
+          {panel === 'lyrics' ? <LyricsPanel draft={composerDraft} onDraftChange={value => setComposerDraftState({ projectId: project.id, value })} /> : null}
+          {panel === 'code' ? <CodePanel key={project.id} draft={codeDraft} onDraftChange={value => setCodeDraftState({ projectId: project.id, value })} /> : null}
           {panel === 'design' ? <DesignPanel onAddAudioCue={() => audioCueInputRef.current?.click()} /> : null}
           {panel === 'export' ? <ExportPanel support={exportSupport} /> : null}
         </div>

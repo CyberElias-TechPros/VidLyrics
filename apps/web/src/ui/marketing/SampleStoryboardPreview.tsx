@@ -51,11 +51,16 @@ export function SampleStoryboardPreview() {
 
   return (
     <div className="pipeline-sample-art">
-      {ready ? (
-        <canvas ref={canvasRef} role="img" aria-label="Moonbot sample scene frame rendered by the shared VidLyrics renderer" />
-      ) : (
+      <canvas
+        ref={canvasRef}
+        role={ready ? 'img' : undefined}
+        aria-label={ready ? 'Moonbot sample scene frame rendered by the shared VidLyrics renderer' : undefined}
+        aria-hidden={!ready}
+        style={{ display: ready ? 'block' : 'none' }}
+      />
+      {!ready ? (
         <img src={moonbotAssetUrl} width="96" height="120" alt="Moonbot, original transparent CC0 character artwork included with the sample project" loading="lazy" />
-      )}
+      ) : null}
       {failed ? <span className="sr-only">The sample preview could not be rendered; the downloadable artwork remains available.</span> : null}
     </div>
   );

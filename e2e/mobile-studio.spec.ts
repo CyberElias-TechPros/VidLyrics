@@ -47,7 +47,7 @@ test.describe('product documentation', () => {
   test('guide distinguishes implemented storyboard features from future character systems', async ({ page }) => {
     await page.goto('/guide');
     await expect(page.getByRole('heading', { name: 'Build a storyboard or cartoon explainer', exact: true })).toBeVisible();
-    await expect(page.getByText(/this is whole-image sprite animation/)).toBeVisible();
+    await expect(page.getByText(/whole-image sprites have simple deterministic idle-bob/)).toBeVisible();
     await expect(page.getByText(/First use may download the selected voice model/)).toBeVisible();
     await expect(page.getByRole('cell', { name: 'Trim focused scene start by one export frame' })).toBeVisible();
   });
@@ -139,9 +139,12 @@ test.describe('phone creation paths', () => {
   test('artwork-first storyboard starts with an editable scene and no audio requirement', async ({ page }) => {
     await page.goto('/app');
     await page.getByRole('button', { name: 'Start a storyboard', exact: true }).tap();
+    await page.getByRole('button', { name: 'Preview & timeline', exact: true }).tap();
     await expect(page.getByRole('group', { name: 'Timeline' })).toBeVisible();
     await expect(page.getByRole('img', { name: /Composition preview/ })).toBeVisible();
     await expect(page.locator('.ed-transport')).toContainText('1 scene');
+    await page.getByRole('button', { name: 'Edit project', exact: true }).tap();
+    await page.getByRole('tab', { name: 'export', exact: true }).tap();
     await expect(page.getByRole('button', { name: 'Export project', exact: true })).toBeVisible();
   });
 
@@ -208,7 +211,7 @@ test.describe('phone creation paths', () => {
     const supported = page.getByText('Local MP4 export is available in this browser.', { exact: true });
     const unsupported = page.getByRole('heading', { name: 'MP4 export is unavailable here', exact: true });
     await expect.poll(async () => (await supported.isVisible()) || (await unsupported.isVisible())).toBe(true);
-    const exportButton = page.getByRole('button', { name: 'Export video', exact: true });
+    const exportButton = page.getByRole('button', { name: 'Render video', exact: true });
     if (await unsupported.isVisible()) {
       await expect(exportButton).toBeDisabled();
       await expect(page.getByRole('link', { name: 'live browser support report' })).toBeVisible();

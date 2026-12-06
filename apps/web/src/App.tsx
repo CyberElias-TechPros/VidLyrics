@@ -66,9 +66,9 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, RouteErrorBo
   override render() {
     if (!this.state.error) return this.props.children;
     return (
-      <main ref={this.errorRegionRef} className="route-error" role="alert" tabIndex={-1}>
+      <main ref={this.errorRegionRef} className="route-error" tabIndex={-1} aria-live="assertive" aria-labelledby="route-error-heading">
         <p className="eyebrow">This page hit a problem</p>
-        <h1>The page could not be loaded.</h1>
+        <h1 id="route-error-heading">The page could not be loaded.</h1>
         <p>Previously saved projects remain in this browser. Unsaved edits since the last save may not be recoverable. You can retry this route or return to the studio.</p>
         <div className="route-error-actions">
           <button className="btn btn-primary" type="button" onClick={() => window.location.reload()}>Reload and retry</button>
