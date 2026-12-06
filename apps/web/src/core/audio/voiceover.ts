@@ -167,6 +167,114 @@ export interface MixVoiceoverOptions {
   extendToRangeEnd?: boolean;
 }
 
+export interface AudioLayerInput {
+  /** Interleaved PCM samples. A mono source is duplicated to each output channel. */
+  samples: Float32Array;
+  sampleRate: number;
+  channels: number;
+  /** Absolute composition time at which the source begins. */
+  timelineStartUs: Microseconds;
+  gain: number;
+  sourceInUs?: Microseconds;
+  sourceOutUs?: Microseconds;
+  fadeInUs?: Microseconds;
+  fadeOutUs?: Microseconds;
+  loop?: boolean;
+}
+
+export interface MixAudioLayersOptions {
+  layers: AudioLayerInput[];
+  sampleRate: number;
+  channels: number;
+  rangeStartUs: Microseconds;
+  rangeEndUs: Microseconds;
+  /** Hard upper bound: 64 million float samples (256 MiB). */
+  maxOutputSamples?: number;
+}
+
+/** Deterministically mix arbitrary PCM clips on an absolute composition clock. */
+export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
+  const outputRate = Math.round(options.sampleRate);
+  const outputChannels = Math.floor(options.channels);
+  const rangeStartUs = Math.max(0, options.rangeStartUs);
+  const rangeEndUs = Math.max(rangeStartUs, options.rangeEndUs);
+  if (!Number.isFinite(outputRate) || outputRate <= 0 || outputRate > 192_000) throw new RangeError('Output sample rate must be between 1 and 192000 Hz.');
+  if (!Number.isFinite(outputChannels) || outputChannels < 1 || outputChannels > 8) throw new RangeError('Output channel count must be between 1 and 8.');
+  if (!Number.isFinite(rangeStartUs) || !Number.isFinite(rangeEndUs)) throw new RangeError('Mix range must be finite.');
+
+  const startFrame = Math.floor(rangeStartUs * outputRate / 1_000_000);
+  const endFrame = Math.ceil(rangeEndUs * outputRate / 1_000_000);
+  const frames = Math.max(0, endFrame - startFrame);
+  const sampleCount = frames * outputChannels;
+  const requestedMaxSamples = options.maxOutputSamples ?? 64_000_000;
+  if (!Number.isFinite(requestedMaxSamples) || requestedMaxSamples < 0) throw new RangeError('Audio mix memory limit must be finite and non-negative.');
+  const maxSamples = Math.floor(requestedMaxSamples);
+  if (sampleCount > maxSamples) throw new RangeError('Audio mix exceeds the configured output-memory limit. Render a shorter range.');
+  const output = new Float32Array(sampleCount);
+
+  for (const layer of options.layers) {
+    const inputRate = Math.round(layer.sampleRate);
+    const inputChannels = Math.floor(layer.channels);
+    if (!Number.isFinite(inputRate) || inputRate <= 0 || inputRate > 192_000 || !Number.isFinite(inputChannels) || inputChannels < 1 || inputChannels > 8) {
+      throw new RangeError('Audio layer has invalid sample-rate or channel metadata.');
+    }
+    if (!Number.isFinite(layer.timelineStartUs) || !Number.isFinite(layer.gain)) throw new RangeError('Audio layer timing and gain must be finite.');
+    for (const value of [layer.sourceInUs, layer.sourceOutUs, layer.fadeInUs, layer.fadeOutUs]) {
+      if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw new RangeError('Audio source trims and fades must be finite and non-negative.');
+    }
+    const sourceFrames = Math.floor(layer.samples.length / inputChannels);
+    if (sourceFrames === 0) continue;
+    const sourceDurationUs = sourceFrames * 1_000_000 / inputRate;
+    const sourceInUs = Math.max(0, Math.min(sourceDurationUs, layer.sourceInUs ?? 0));
+    const sourceOutUs = Math.max(sourceInUs, Math.min(sourceDurationUs, layer.sourceOutUs ?? sourceDurationUs));
+    const clipDurationUs = sourceOutUs - sourceInUs;
+    if (clipDurationUs <= 0) continue;
+    const safeGain = Math.max(0, Math.min(2, layer.gain));
+    const fadeInUs = Math.max(0, Math.min(clipDurationUs, layer.fadeInUs ?? 0));
+    const fadeOutUs = Math.max(0, Math.min(clipDurationUs, layer.fadeOutUs ?? 0));
+
+    for (let frame = 0; frame < frames; frame += 1) {
+      const compositionUs = (startFrame + frame) * 1_000_000 / outputRate;
+      const elapsedUs = compositionUs - layer.timelineStartUs;
+      if (elapsedUs < 0 || (!layer.loop && elapsedUs >= clipDurationUs)) continue;
+      const clipElapsedUs = layer.loop ? elapsedUs % clipDurationUs : elapsedUs;
+      const sourcePosition = (sourceInUs + clipElapsedUs) * inputRate / 1_000_000;
+      if (sourcePosition >= sourceFrames) continue;
+      const before = Math.floor(sourcePosition);
+      const after = Math.min(sourceFrames - 1, before + 1);
+      const fraction = sourcePosition - before;
+      let envelope = safeGain;
+      if (fadeInUs > 0) envelope *= Math.min(1, clipElapsedUs / fadeInUs);
+      if (fadeOutUs > 0) envelope *= Math.min(1, (clipDurationUs - clipElapsedUs) / fadeOutUs);
+      if (envelope <= 0) continue;
+
+      for (let channel = 0; channel < outputChannels; channel += 1) {
+        let sample = 0;
+        if (inputChannels === 1) {
+          const a = layer.samples[before] ?? 0;
+          const b = layer.samples[after] ?? 0;
+          sample = a * (1 - fraction) + b * fraction;
+        } else if (outputChannels === 1) {
+          for (let inputChannel = 0; inputChannel < inputChannels; inputChannel += 1) {
+            const a = layer.samples[before * inputChannels + inputChannel] ?? 0;
+            const b = layer.samples[after * inputChannels + inputChannel] ?? 0;
+            sample += (a * (1 - fraction) + b * fraction) / inputChannels;
+          }
+        } else {
+          const sourceChannel = Math.min(channel, inputChannels - 1);
+          const a = layer.samples[before * inputChannels + sourceChannel] ?? 0;
+          const b = layer.samples[after * inputChannels + sourceChannel] ?? 0;
+          sample = a * (1 - fraction) + b * fraction;
+        }
+        const index = frame * outputChannels + channel;
+        output[index] = (output[index] ?? 0) + (Number.isFinite(sample) ? sample : 0) * envelope;
+      }
+    }
+  }
+  for (let index = 0; index < output.length; index += 1) output[index] = Math.max(-1, Math.min(1, output[index] ?? 0));
+  return output;
+}
+
 /** Mix a mono voice track over interleaved music, preserving the music's rate. */
 export function mixVoiceover(options: MixVoiceoverOptions): Float32Array {
   const {
@@ -183,34 +291,16 @@ export function mixVoiceover(options: MixVoiceoverOptions): Float32Array {
     maxFrames,
     Math.max(startFrame, rangeEndUs === undefined ? musicFrames : Math.ceil((rangeEndUs / 1_000_000) * musicSampleRate))
   );
-  const frames = endFrame - startFrame;
-  const output = new Float32Array(frames * safeChannels);
-  const safeMusicGain = Math.max(0, Math.min(2, musicGain));
-  const safeVoiceGain = Math.max(0, Math.min(2, voiceGain));
-  const offsetSeconds = voiceTimelineOffsetUs / 1_000_000;
-
-  for (let frame = 0; frame < frames; frame += 1) {
-    const absoluteFrame = startFrame + frame;
-    const timeSeconds = absoluteFrame / musicSampleRate - offsetSeconds;
-    const voicePosition = timeSeconds * voiceSampleRate;
-    let speech = 0;
-    if (voicePosition >= 0 && voicePosition < voice.length) {
-      const before = Math.floor(voicePosition);
-      const after = Math.min(voice.length - 1, before + 1);
-      const fraction = voicePosition - before;
-      speech = (voice[before] ?? 0) * (1 - fraction) + (voice[after] ?? 0) * fraction;
-    }
-
-    for (let channel = 0; channel < safeChannels; channel += 1) {
-      const hasMusic = absoluteFrame < musicFrames;
-      const index = absoluteFrame * safeChannels + channel;
-      const outputIndex = frame * safeChannels + channel;
-      const bg = hasMusic ? (music[index] ?? 0) * safeMusicGain : 0;
-      const mixed = bg + speech * safeVoiceGain;
-      // Avoid hard wrap/clipping in the final AAC/WAV encode. The default mix
-      // ducks music, so this clamp should only touch unusually hot overlaps.
-      output[outputIndex] = Math.max(-1, Math.min(1, mixed));
-    }
-  }
-  return output;
+  const mixStartUs = startFrame * 1_000_000 / musicSampleRate;
+  const mixEndUs = endFrame * 1_000_000 / musicSampleRate;
+  return mixAudioLayers({
+    sampleRate: musicSampleRate,
+    channels: safeChannels,
+    rangeStartUs: mixStartUs,
+    rangeEndUs: mixEndUs,
+    layers: [
+      { samples: music, sampleRate: musicSampleRate, channels: safeChannels, timelineStartUs: 0, gain: musicGain },
+      { samples: voice, sampleRate: voiceSampleRate, channels: 1, timelineStartUs: voiceTimelineOffsetUs, gain: voiceGain }
+    ]
+  });
 }

@@ -50,6 +50,8 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 
 **Implementation continuation 4 (2026-12-05):** Added whole-image idle-bob, walk-in-place and single-jump actions to the sprite inspector and reusable presets. Their motion is a pure function of normalized scene progress; project format v6 and spec v3 carry the optional action, and v1/v2 specs remain readable while actions are restricted to v3. Added transform and project/spec round-trip coverage and expanded the authored preset browser flow for direct library creation, rename, provenance, reuse, jump selection, and removal confirmation with retained placements. `npm run verify` passes (245 tests / 17 files); Playwright discovers 33 tests; `git diff --check` passes. E2E execution remains blocked by missing `libnspr4.so`. This delivers only whole-image motion—not named clips, limb articulation, lip sync, or rigging.
 
+**Implementation continuation 5 (2026-12-05):** Added a deterministic PCM layer mixer on the absolute composition clock, including sample-rate conversion, channel mapping, source in/out, gain, linear fades, looping, final clipping protection and a configurable output-memory ceiling. Existing music-plus-voiceover mixing now uses this utility, so it is exercised by the production path rather than being a disconnected helper. Added tests for overlapping layers, timing, fades, trim, loop and allocation limits. Track/cue project data, editor controls and imported dialogue/music/SFX integration remain unimplemented. `npm run verify` passes (247 tests across 17 files); 33 Playwright tests are discoverable; Chromium runtime remains blocked by missing `libnspr4.so`.
+
 ## 0. Repository baseline and technical decisions
 
 ### 0.1 Verified baseline
@@ -248,6 +250,8 @@ Users can build a multi-scene story without manually editing JSON, undo/reorder 
 ### Mixer
 
 1. Introduce an audio cue/track model with source asset, start time, source in/out, gain, fade-in/out and looping policy.
+   - [x] Add a deterministic PCM-layer mixer utility on the absolute composition clock with sample-rate/channel mapping, source trims, gain, linear fades, looping, a final clip limiter and output-memory ceiling; adapt existing music-plus-voiceover export mixing to use it.
+   - [ ] Persist project audio tracks/cues and connect imported assets, playback, editor controls and export to this utility.
 2. Support dialogue, narration, music, ambience and SFX track roles without assuming one file per role.
 3. Mix deterministically offline at a chosen sample rate; document clipping/limiting policy and channel layout.
 4. Duck music under dialogue with attack/release and user override; test crossfades and overlapping cues.
