@@ -64,6 +64,8 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 
 **Implementation continuation 11 (2026-12-05):** Factored live-preview envelope evaluation and release-tail interval merging into deterministic helpers used by Web Audio scheduling. Added numerical tests for absolute-time seek points through attack/sustain/release, merging dialogue intervals across release tails, and disabled ducking. `npm run verify` passes 253 tests across 17 files, lint, web/worker typechecks and production build; Playwright discovers 34 tests. Browser listening acceptance remains outstanding.
 
+**Implementation continuation 12 (2026-12-05):** Serialized project persistence requests in invocation order so asynchronous asset checks cannot let an older snapshot overwrite a newer edit. The queue recovers after failed writes; save completion only clears dirty state when the saved snapshot is still current. Added FIFO/failure-recovery tests. `npm run verify` passes 254 tests across 17 files, lint, web/worker typechecks and production build; the existing large-chunk warning remains.
+
 ## 0. Repository baseline and technical decisions
 
 ### 0.1 Verified baseline

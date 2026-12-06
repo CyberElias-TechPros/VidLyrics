@@ -23,7 +23,7 @@ import { loadProjectJson, ProjectFormatError } from '../core/project/migrate';
 import { isVideoSpecJson, parseVideoSpecJson } from '../core/spec/schema';
 import { serialiseVideoSpec } from '../core/spec/compiler';
 import { buildProjectFile, serialiseProjectFile, suggestedFileName, serialiseSubtitle, type SubtitleFormat } from '../core/export/subtitles';
-import { saveProject, saveAsset, getAssetPayload, loadProject, listAssets } from '../storage/projectRepo';
+import { createSerialExecutor, saveProject, saveAsset, getAssetPayload, loadProject, listAssets } from '../storage/projectRepo';
 import { estimateStorage, StorageQuotaError } from '../storage/idb';
 import { useEditor, type GenerationState } from '../state/store';
 import { getEdgeClient } from '../backend/edge';
@@ -53,6 +53,7 @@ let generationWorker: Worker | null = null;
 let activeGenerationId: string | null = null;
 let activeGenerationKind: 'transcription' | 'voiceover' | null = null;
 let generationStartToken: symbol | null = null;
+const enqueueProjectPersistence = createSerialExecutor();
 
 function reserveGenerationStart(): symbol | null {
   if (generationWorker || generationStartToken) return null;
@@ -1715,26 +1716,31 @@ export async function importProjectFile(file: File): Promise<void> {
 
 /* ------------------------------ persistence ----------------------------- */
 
-export async function persist(): Promise<void> {
-  const store = useEditor.getState();
-  try {
-    await saveProject(store.project);
-    if (useEditor.getState().project === store.project) store.markSaved();
-  } catch (error) {
-    if (error instanceof StorageQuotaError) {
-      const estimate = await estimateStorage();
-      store.notify({
-        kind: 'error',
-        title: 'Storage is full',
-        detail: estimate
-          ? `Using ${(estimate.usageBytes / 1_048_576).toFixed(0)} MB of ${(estimate.quotaBytes / 1_048_576).toFixed(0)} MB. Remove old projects to free space.`
-          : 'Remove old projects to free space.'
-      });
-      store.setMedia({ ...store.media, error: appError('STORAGE_QUOTA') });
-      return;
+export function persist(): Promise<void> {
+  const snapshot = useEditor.getState();
+  const project = snapshot.project;
+  return enqueueProjectPersistence(async () => {
+    try {
+      await saveProject(project);
+      const current = useEditor.getState();
+      if (current.project === project) current.markSaved();
+    } catch (error) {
+      const current = useEditor.getState();
+      if (error instanceof StorageQuotaError) {
+        const estimate = await estimateStorage();
+        current.notify({
+          kind: 'error',
+          title: 'Storage is full',
+          detail: estimate
+            ? `Using ${(estimate.usageBytes / 1_048_576).toFixed(0)} MB of ${(estimate.quotaBytes / 1_048_576).toFixed(0)} MB. Remove old projects to free space.`
+            : 'Remove old projects to free space.'
+        });
+        current.setMedia({ ...current.media, error: appError('STORAGE_QUOTA') });
+        return;
+      }
+      current.notify({ kind: 'error', title: 'Could not save', detail: error instanceof Error ? error.message : String(error) });
     }
-    store.notify({ kind: 'error', title: 'Could not save', detail: error instanceof Error ? error.message : String(error) });
-  }
+  });
 }
 
 export async function loadStoredProject(id: string): Promise<boolean> {

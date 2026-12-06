@@ -12,6 +12,7 @@ import { buildProjectFile, serialiseProjectFile, suggestedFileName, serialiseSub
 import { reorderTimedLines } from '../src/core/lyrics/reorder';
 import { parseLyrics } from '../src/core/lyrics/parse';
 import { usFromMs, usFromSeconds } from '../src/core/time';
+import { createSerialExecutor } from '../src/storage/projectRepo';
 
 function projectWithLines() {
   const project = createProject({ title: 'Test Song', artist: 'Tester' });
@@ -25,6 +26,30 @@ function projectWithLines() {
   ];
   return project;
 }
+
+describe('serialized project persistence', () => {
+  it('preserves enqueue order and continues after a failed write', async () => {
+    const enqueue = createSerialExecutor();
+    const events: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const first = enqueue(async () => {
+      events.push('first:start');
+      await firstGate;
+      events.push('first:end');
+    });
+    const second = enqueue(async () => { events.push('second'); });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual(['first:start']);
+    releaseFirst();
+    await Promise.all([first, second]);
+    expect(events).toEqual(['first:start', 'first:end', 'second']);
+
+    await expect(enqueue(async () => { throw new Error('write failed'); })).rejects.toThrow('write failed');
+    await expect(enqueue(async () => 'saved')).resolves.toBe('saved');
+  });
+});
 
 describe('project schema', () => {
   it('accepts a freshly created project', () => {
