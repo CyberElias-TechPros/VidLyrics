@@ -38,7 +38,42 @@ export interface ChartDatum {
  * script-to-video projects drive multi-scene layouts, data charts, code cards,
  * per-scene backgrounds and transitions on the exact same timeline.
  */
+export type SpriteMotion = 'none' | 'fade' | 'float' | 'bounce' | 'slide-left' | 'slide-right';
+
+/** A whole-image character/prop layer. Coordinates and width are normalized to the composition. */
+export interface SpritePlacement {
+  id: Id;
+  assetId: Id;
+  /** Local display label only; asset payload remains in IndexedDB. */
+  assetName?: string;
+  /** Center point in normalized composition coordinates (0..1). */
+  x: number;
+  y: number;
+  /** Rendered width as a fraction of composition width; height follows source aspect ratio. */
+  width: number;
+  rotation: number;
+  opacity: number;
+  zIndex: number;
+  motion: SpriteMotion;
+}
+
+/** Reusable project-local whole-image character/prop preset; placements copy these defaults. */
+export interface CharacterDefinition {
+  id: Id;
+  name: string;
+  assetId: Id;
+  assetName: string;
+  defaultX: number;
+  defaultY: number;
+  defaultWidth: number;
+  defaultMotion: SpriteMotion;
+  /** Optional user-entered provenance/licensing reminder; never interpreted as executable data. */
+  provenance?: string;
+}
+
 export interface SceneVisual {
+  /** Ordered at paint time by zIndex; image assets are local IndexedDB records. */
+  sprites?: SpritePlacement[];
   layout?: SceneLayout;
   /** Eyebrow label above the headline, or filename/language tag for `code`. */
   kicker?: string;
@@ -352,6 +387,8 @@ export interface Project {
   };
   audio: AudioMeta | null;
   voiceover: VoiceoverMeta | null;
+  /** Reusable whole-image character/prop presets owned by this project. */
+  characters: CharacterDefinition[];
   lyrics: LyricsState;
   sections: Section[];
   design: Design;

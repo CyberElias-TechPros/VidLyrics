@@ -234,6 +234,9 @@ export function Timeline() {
           </>
         ) : null}
       </div>
+      <p className="ed-timeline-help" id="ed-timeline-keyboard-help">
+        Keyboard edit: focus a scene, <kbd>Alt+←/→</kbd> trims its start; <kbd>Alt+Shift+←/→</kbd> trims its end by one frame. Changes are undoable; scene length stays above 50 ms.
+      </p>
 
       <div
         ref={scrollRef}
@@ -297,6 +300,8 @@ export function Timeline() {
                   tabIndex={0}
                   role="button"
                   aria-label={`${line.text || 'empty scene'}, ${formatClock(line.start)} to ${formatClock(line.end)}`}
+                  aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
+                  aria-describedby="ed-timeline-keyboard-help"
                   style={{
                     left,
                     width,
@@ -307,6 +312,21 @@ export function Timeline() {
                   onPointerDown={(e) => startLineDrag(e, line)}
                   onFocus={() => toggleLineSelection(line.id, false)}
                   onKeyDown={(e) => {
+                    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!Number.isFinite(line.start) || !Number.isFinite(line.end) || line.end - line.start <= 50_001) return;
+                      const edge = e.shiftKey ? 'end' : 'start';
+                      const direction = e.key === 'ArrowRight' ? 1 : -1;
+                      const frameUs = Math.max(1, Math.round(1_000_000 / project.export.fps));
+                      const current = edge === 'start' ? line.start : line.end;
+                      const requested = current + direction * frameUs;
+                      const adjusted = edge === 'start'
+                        ? Math.max(0, Math.min(line.end - 50_001, requested))
+                        : Math.max(line.start + 50_001, requested);
+                      setLineTime(line.id, edge, adjusted);
+                      return;
+                    }
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       seekTo(introOffset + line.start);

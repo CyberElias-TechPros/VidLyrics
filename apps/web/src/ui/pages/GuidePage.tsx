@@ -29,11 +29,26 @@ const SECTIONS = [
     )
   },
   {
+    id: 'storyboard',
+    title: 'Build a storyboard or cartoon explainer',
+    body: (
+      <>
+        <ol>
+          <li>From an empty project, choose <strong>Start a storyboard</strong> to create a timed title scene without importing audio. Use the scene list/storyboard to add, duplicate, reorder and delete scenes, then set their duration, transition and per-scene background.</li>
+          <li>Select a scene, open its layout controls, then use <strong>Characters &amp; props → Add image</strong> to import transparent PNG/WebP artwork. Use <strong>Use existing art</strong> to reuse images already in this browser. Adjust the image layer’s position, size, opacity, rotation, z-order and available simple motion with numeric/accessibility-labelled controls.</li>
+          <li>Use the safe-area comparison to check common output crops, then preview and export if this browser reports a supported MP4 codec. Project and artwork data stay local; export a project file for a separate backup.</li>
+        </ol>
+        <p><strong>Current limits:</strong> this is whole-image sprite animation. It does not provide skeletal rigging, body-part animation, phoneme lip-sync, independent dialogue tracks or AI artwork generation.</p>
+        <p><strong>Sample:</strong> download the CC0 Moonbot artwork and sample project from the <Link to="/">landing page</Link>. Import the artwork into the local image library before opening the content-addressed project.</p>
+      </>
+    )
+  },
+  {
     id: 'video-script',
-    title: 'Turn an AI script into a narrated video',
+    title: 'Turn a script into a narrated video',
     body: (
       <ol>
-        <li>Choose <strong>Script to video</strong> in the studio. Paste a complete VidLyrics JSON spec and choose <strong>Apply &amp; narrate</strong>, or paste plain prose and choose <strong>Build &amp; narrate</strong>. VidLyrics generates speech locally and times each scene to it. No microphone or audio file is needed.</li>
+        <li>Choose <strong>Script to video</strong> in the studio. Paste a complete VidLyrics JSON spec and choose <strong>Apply &amp; narrate</strong>, or paste plain prose and choose <strong>Build &amp; narrate</strong>. VidLyrics generates speech locally and times each scene to it. First use may download the selected voice model, with progress/cancel shown; the script and media are not uploaded. No microphone or audio file is needed.</li>
         <li>Check the scene count and click scenes on the timeline to preview them. The headline, kicker, subtext, bullets and chart labels are visual; <code>narration</code> is the spoken script. To edit it without JSON, expand the selected scene’s layout controls.</li>
         <li>If you applied scenes without narration, choose <strong>Auto-time scenes to speech</strong> and <strong>Generate &amp; sync speech</strong>. Before synthesis, automatic timings are estimates. Without a song or generated speech, the video is silent.</li>
         <li>Preview the outro, then export. Use <strong>Projects</strong> to reopen local work or export the project to keep a backup. If a spec fails validation, correct the reported field and try again; the previous timeline stays intact.</li>
@@ -143,6 +158,8 @@ const SECTIONS = [
               ['← / →', 'Nudge playhead 100 ms'],
               ['Shift + ← / →', 'Nudge 1 second'],
               ['[ / ]', 'Nudge selected line start / end by 50 ms'],
+              ['Alt + ← / →', 'Trim focused scene start by one export frame'],
+              ['Alt + Shift + ← / →', 'Trim focused scene end by one export frame'],
               ['I / O', 'Set loop in / out at the playhead'],
               ['L', 'Clear loop'],
               ['+ / −', 'Zoom timeline'],

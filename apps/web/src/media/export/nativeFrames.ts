@@ -1,5 +1,6 @@
 /** Headless adapter for tools/native-render. Not imported into the studio bundle. */
 import { loadProjectJson } from '../../core/project/migrate';
+import { collectProjectImageAssetIds } from '../../core/project/assets';
 import { compileVideoSpec } from '../../core/spec/compiler';
 import { isVideoSpecJson, parseVideoSpecJson } from '../../core/spec/schema';
 import { buildScene, totalDuration } from '../../core/render/scene';
@@ -27,8 +28,8 @@ export async function prepare(source: string, hashes: string[], files: Blob[]) {
     return f;
   };
   const images = new Map<string, CanvasImageSource>();
-  const imageIds = new Set([p.design.background.assetId, p.design.brand.logoAssetId, ...p.lyrics.lines.map(l => l.scene?.background?.assetId)]);
-  for (const id of imageIds) if (id) {
+  const imageIds = collectProjectImageAssetIds(p);
+  for (const id of imageIds) {
     const record = Array.isArray(raw.assets) && raw.assets.find((r: {id?: string}) => r?.id === id);
     images.set(id, await createImageBitmap(file(record?.contentHash, `image ${id}`)));
   }

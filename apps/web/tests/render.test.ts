@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildScene, contentBox, activeLineIndex, toMusicTime } from '../src/core/render/scene';
+import { resolveSceneBackground } from '../src/core/render/blocks';
+import { reorderTimedLines } from '../src/core/lyrics/reorder';
 import { computeFrameState } from '../src/core/render/frame';
 import { approximateMeasurer, layoutWords, blockAnchorY } from '../src/core/render/layout';
 import { createProject, createLine } from '../src/core/project/factory';
@@ -63,11 +65,92 @@ describe('scene construction', () => {
 });
 
 describe('frame computation', () => {
+  it('resolves sprite placements and motion deterministically from scene time', () => {
+    const project = makeProject();
+    project.lyrics.lines = [createLine('A little adventure', {
+      start: usFromSeconds(1), end: usFromSeconds(5), source: 'human',
+      scene: { sprites: [
+        { id: 'hero', assetId: 'img-hero', x: 0.25, y: 0.7, width: 0.2, rotation: 0, opacity: 1, zIndex: 2, motion: 'slide-left' },
+        { id: 'tree', assetId: 'img-tree', x: 0.8, y: 0.6, width: 0.3, rotation: -4, opacity: 0.8, zIndex: 1, motion: 'float' }
+      ] }
+    })];
+    const scene = buildScene(project, { assets: { images: new Map() } });
+    const frame = computeFrameState(scene, usFromSeconds(1), measure);
+    expect(frame.sprites.map(sprite => sprite.id)).toEqual(['tree', 'hero']);
+    expect(frame.sprites[0]?.centerX).toBeCloseTo(scene.width * 0.8);
+    expect(frame.sprites[1]?.centerX).toBeGreaterThan(scene.width * 0.25);
+    expect(JSON.stringify(frame.sprites)).toBe(JSON.stringify(computeFrameState(scene, usFromSeconds(1), measure).sprites));
+  });
+
+  it('keeps sprite opacity in sync with scene entrance and exit transitions', () => {
+    const project = makeProject();
+    project.design.motion = { ...project.design.motion, enter: 'fade', exit: 'fade', enterUs: usFromMs(500), exitUs: usFromMs(500) };
+    project.lyrics.lines = [createLine('Scene transition', {
+      start: usFromSeconds(1), end: usFromSeconds(5), source: 'human',
+      scene: { sprites: [{ id: 'actor', assetId: 'actor-image', x: 0.5, y: 0.7, width: 0.2, rotation: 0, opacity: 1, zIndex: 0, motion: 'none' }] }
+    })];
+    const scene = buildScene(project);
+    const entering = computeFrameState(scene, usFromMs(750), measure).sprites[0]?.frameOpacity ?? 0;
+    const active = computeFrameState(scene, usFromSeconds(2), measure).sprites[0]?.frameOpacity ?? 0;
+    const exiting = computeFrameState(scene, usFromMs(5250), measure).sprites[0]?.frameOpacity ?? 0;
+    expect(entering).toBeGreaterThan(0);
+    expect(entering).toBeLessThan(active);
+    expect(exiting).toBeLessThan(active);
+  });
+
   it('is deterministic: the same time always yields the same frame', () => {
     const scene = buildScene(makeProject());
     const a = computeFrameState(scene, usFromSeconds(2.5), measure);
     const b = computeFrameState(scene, usFromSeconds(2.5), measure);
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
+  it('keeps per-scene background transition timing deterministic when reordered scenes move', () => {
+    const project = makeProject();
+    project.design.motion = { ...project.design.motion, enterUs: usFromMs(500), exitUs: 0 };
+    const first = createLine('Blue opening', {
+      start: 0, end: usFromSeconds(2), source: 'human',
+      scene: { background: { kind: 'solid', colors: ['#112233'], motion: 0, scrim: 0 }, transition: 'none' }
+    });
+    const second = createLine('Amber scene', {
+      start: usFromSeconds(3), end: usFromSeconds(5), source: 'human',
+      scene: { background: { kind: 'solid', colors: ['#445566'], motion: 0, scrim: 0 }, transition: 'fade' }
+    });
+    const third = createLine('Violet scene', {
+      start: usFromSeconds(6), end: usFromSeconds(8), source: 'human',
+      scene: { background: { kind: 'solid', colors: ['#778899'], motion: 0, scrim: 0 }, transition: 'wipe' }
+    });
+    project.lyrics.lines = reorderTimedLines([first, second, third], third.id, -1);
+
+    const reordered = [...project.lyrics.lines].sort((a, b) => a.start - b.start);
+    expect(reordered.map(line => [line.text, line.start, line.end])).toEqual([
+      ['Blue opening', 0, usFromSeconds(2)],
+      ['Violet scene', usFromSeconds(3), usFromSeconds(5)],
+      ['Amber scene', usFromSeconds(6), usFromSeconds(8)]
+    ]);
+    const scene = buildScene(project);
+
+    for (const [line, expectedColor, expectedTransition, previousColor] of [
+      [reordered[1]!, '#778899', 'wipe', '#112233'],
+      [reordered[2]!, '#445566', 'fade', '#778899']
+    ] as const) {
+      const before = resolveSceneBackground(scene, line.start - usFromMs(250));
+      expect(before.overlay).toBeNull();
+      expect(before.base.colors).toContain(previousColor);
+
+      const mid = resolveSceneBackground(scene, line.start + usFromMs(100));
+      expect(mid.overlay?.transition).toBe(expectedTransition);
+      expect(mid.overlay?.spec.colors).toContain(expectedColor);
+      expect(mid.overlay?.progress).toBeCloseTo(0.5, 5);
+      expect(mid.base.colors).toContain(previousColor);
+      const frame = computeFrameState(scene, line.start + usFromMs(100), measure);
+      expect(frame.backgroundOverlay?.transition).toBe(expectedTransition);
+      expect(frame.backgroundOverlay?.progress).toBeCloseTo(0.5, 5);
+
+      const settled = resolveSceneBackground(scene, line.start + usFromMs(800));
+      expect(settled.overlay).toBeNull();
+      expect(settled.base.colors).toContain(expectedColor);
+    }
   });
 
   it('shows nothing during a long instrumental instead of a stale lyric', () => {

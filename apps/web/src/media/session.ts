@@ -17,6 +17,7 @@ import { detectBeatGrid } from '../core/audio/beats';
 import { computePeaks, serialisePeaks, deserialisePeaks, type PeakData } from '../core/audio/peaks';
 import { computeSpectrum } from '../core/audio/spectrum';
 import { newId } from '../core/project/factory';
+import { collectProjectAssetIds, collectProjectImageAssetIds } from '../core/project/assets';
 import { loadProjectJson, ProjectFormatError } from '../core/project/migrate';
 import { isVideoSpecJson, parseVideoSpecJson } from '../core/spec/schema';
 import { serialiseVideoSpec } from '../core/spec/compiler';
@@ -216,39 +217,40 @@ function disposeSceneImages(): void {
   sceneImages.clear();
 }
 
-function collectProjectImageIds(project: Project): string[] {
-  const ids = new Set<string>();
-  if (project.design.background.assetId) ids.add(project.design.background.assetId);
-  if (project.design.brand.logoAssetId) ids.add(project.design.brand.logoAssetId);
-  for (const line of project.lyrics.lines) {
-    if (line.scene?.background?.assetId) ids.add(line.scene.background.assetId);
-  }
-  return [...ids];
-}
-
 export async function hydrateImagesFromStorage(): Promise<void> {
   const store = useEditor.getState();
   const projectId = store.project.id;
   const epoch = projectEpoch;
-  const needed = collectProjectImageIds(store.project).filter((id) => !sceneImages.has(id));
+  const needed = collectProjectImageAssetIds(store.project).filter((id) => !sceneImages.has(id));
   if (needed.length === 0) return;
 
   let loadedAny = false;
+  const missingIds: string[] = [];
   for (const id of needed) {
     try {
       const payload = await getAssetPayload(id);
       if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
-      if (!payload) continue;
+      if (!payload) {
+        missingIds.push(id);
+        continue;
+      }
       const blob = payload instanceof Blob ? payload : new Blob([payload]);
       const source = await decodeImageBlob(blob);
       if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
       sceneImages.set(id, source);
       loadedAny = true;
     } catch {
-      /* missing/corrupt image falls back cleanly to gradient in renderer */
+      missingIds.push(id);
     }
   }
   if (loadedAny) useEditor.getState().bumpImageAssets();
+  if (missingIds.length > 0 && epoch === projectEpoch && useEditor.getState().project.id === projectId) {
+    useEditor.getState().notify({
+      kind: 'warning',
+      title: 'Some artwork is unavailable',
+      detail: `${missingIds.length} image asset${missingIds.length === 1 ? '' : 's'} could not be loaded in this browser. The affected sprites or backgrounds will be omitted until the images are imported again.`
+    });
+  }
 }
 
 /** Import a local background image (global or per-scene) into IndexedDB and the renderer cache. */
@@ -1538,14 +1540,8 @@ export function importVideoSpecText(text: string, label = 'Import video spec', n
 export async function exportProjectFile(): Promise<void> {
   const store = useEditor.getState();
   const assets = await listAssets();
-  const imageIds = new Set(collectProjectImageIds(store.project));
-  const referenced = assets.filter(
-    (a) =>
-      a.id === store.project.audio?.assetId ||
-      a.id === store.project.audio?.peaksAssetId ||
-      a.id === store.project.voiceover?.assetId ||
-      imageIds.has(a.id)
-  );
+  const referencedIds = collectProjectAssetIds(store.project);
+  const referenced = assets.filter((asset) => referencedIds.has(asset.id));
   const file = buildProjectFile(store.project, referenced);
   downloadText(serialiseProjectFile(file), suggestedFileName(store.project, '.vidlyricsproject'), 'application/json');
   store.notify({

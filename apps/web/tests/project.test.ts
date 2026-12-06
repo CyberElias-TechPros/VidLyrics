@@ -1,11 +1,15 @@
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createProject, createLine, splitLine, mergeLines, linesFromText, PROJECT_FORMAT_VERSION } from '../src/core/project/factory';
 import { validateProject, validateProjectFile, projectSchema } from '../src/core/project/schema';
 import { loadProjectJson, ProjectFormatError } from '../src/core/project/migrate';
+import { collectProjectAssetIds, collectProjectImageAssetIds } from '../src/core/project/assets';
 import {
   createHistory, applyCommand, applyBatch, undo, redo, canUndo, canRedo, undoLabel, nudgeCommand
 } from '../src/core/project/history';
-import { buildProjectFile, suggestedFileName, serialiseSubtitle, toLrc, toSrt, toVtt, toAss, toPlainText } from '../src/core/export/subtitles';
+import { buildProjectFile, serialiseProjectFile, suggestedFileName, serialiseSubtitle, toLrc, toSrt, toVtt, toAss, toPlainText } from '../src/core/export/subtitles';
+import { reorderTimedLines } from '../src/core/lyrics/reorder';
 import { parseLyrics } from '../src/core/lyrics/parse';
 import { usFromMs, usFromSeconds } from '../src/core/time';
 
@@ -78,6 +82,105 @@ describe('project schema', () => {
   it('rejects a file that is not a project at all', () => {
     expect(() => loadProjectJson({ hello: 'world' })).toThrowError(ProjectFormatError);
     expect(() => loadProjectJson(null)).toThrowError(ProjectFormatError);
+  });
+
+  it('migrates v4 projects and preserves reusable character presets and their image assets', () => {
+    const raw = JSON.parse(JSON.stringify(createProject({ title: 'Reusable cast' })) as string) as Record<string, unknown>;
+    raw.formatVersion = 4;
+    delete raw.characters;
+    const migrated = loadProjectJson(raw);
+    expect(migrated.project.formatVersion).toBe(PROJECT_FORMAT_VERSION);
+    expect(migrated.project.characters).toEqual([]);
+    expect(migrated.report.steps).toContain('v4 -> v5: add reusable project-local character presets');
+
+    migrated.project.characters.push({
+      id: 'character-moonbot', name: 'Moonbot', assetId: 'img_moonbot', assetName: 'moonbot.png',
+      defaultX: 0.5, defaultY: 0.7, defaultWidth: 0.3, defaultMotion: 'float', provenance: 'CC0 sample art'
+    });
+    expect(collectProjectImageAssetIds(migrated.project)).toContain('img_moonbot');
+    expect(collectProjectAssetIds(migrated.project)).toContain('img_moonbot');
+    const file = buildProjectFile(migrated.project, [{
+      id: 'img_moonbot', kind: 'image', fileName: 'moonbot.png', mimeType: 'image/png',
+      bytes: 256, contentHash: 'moonbot-hash', createdAt: Date.now()
+    }]);
+    const restored = validateProjectFile(JSON.parse(JSON.stringify(file)));
+    expect(restored.ok).toBe(true);
+    expect(restored.data?.project.characters[0]).toMatchObject({ id: 'character-moonbot', name: 'Moonbot' });
+    expect(restored.data?.assets.map(asset => asset.id)).toContain('img_moonbot');
+  });
+
+  it('collects sprite images for hydration, export manifests and garbage collection', () => {
+    const project = projectWithLines();
+    project.lyrics.lines[0]!.scene = { sprites: [{
+      id: 'hero-instance', assetId: 'img_hero', x: 0.5, y: 0.7, width: 0.25,
+      rotation: 0, opacity: 1, zIndex: 0, motion: 'float'
+    }] };
+    expect(collectProjectImageAssetIds(project)).toContain('img_hero');
+    expect(collectProjectAssetIds(project)).toEqual(new Set(['a', 'p', 'img_hero']));
+  });
+
+  it('preserves sprite placements and image manifests in project export files', () => {
+    const project = projectWithLines();
+    project.lyrics.lines[0]!.scene = { sprites: [{
+      id: 'hero-instance', assetId: 'img_hero', assetName: 'hero.webp', x: 0.5, y: 0.7,
+      width: 0.25, rotation: 0, opacity: 1, zIndex: 0, motion: 'float'
+    }] };
+    const image = { id: 'img_hero', kind: 'image' as const, fileName: 'hero.webp', mimeType: 'image/webp', bytes: 1024, contentHash: 'sha256', createdAt: Date.now() };
+    const file = buildProjectFile(project, [image]);
+    const restored = validateProjectFile(JSON.parse(JSON.stringify(file)));
+    expect(restored.ok).toBe(true);
+    expect(restored.data?.project.lyrics.lines[0]?.scene?.sprites?.[0]?.assetId).toBe('img_hero');
+    expect(restored.data?.assets.map(asset => asset.id)).toContain('img_hero');
+  });
+
+  it('preserves reordered storyboard IDs, timeline sequence, gaps, and scene visuals in project JSON', () => {
+    const project = createProject({ title: 'Ordered storyboard' });
+    const first = createLine('Opening', { start: 0, end: usFromSeconds(2), source: 'human' });
+    const second = createLine('Middle', {
+      start: usFromMs(2_500), end: usFromSeconds(4), source: 'human',
+      scene: { transition: 'fade', background: { kind: 'solid', colors: ['#123456'], motion: 0, scrim: 0 } }
+    });
+    const third = createLine('Closing', {
+      start: usFromSeconds(5), end: usFromSeconds(6), source: 'human',
+      scene: { transition: 'wipe', background: { kind: 'horizon', colors: ['#654321'], motion: 0.2, scrim: 0.1 } }
+    });
+    const originalStorageOrder = [first, second, third];
+    project.lyrics.lines = reorderTimedLines(originalStorageOrder, third.id, -1);
+
+    const file = buildProjectFile(project, []);
+    const { project: restored } = loadProjectJson(JSON.parse(serialiseProjectFile(file)));
+    expect(restored.lyrics.lines.map(line => line.id)).toEqual(originalStorageOrder.map(line => line.id));
+    const restoredTimeline = [...restored.lyrics.lines].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+    expect(restoredTimeline.map(line => line.id)).toEqual([first.id, third.id, second.id]);
+    expect(restoredTimeline.map(line => [line.start, line.end])).toEqual([
+      [0, usFromSeconds(2)],
+      [usFromMs(2_500), usFromMs(3_500)],
+      [usFromMs(4_500), usFromSeconds(6)]
+    ]);
+    expect(restored.lyrics.lines.find(line => line.id === second.id)?.scene).toEqual(second.scene);
+    expect(restored.lyrics.lines.find(line => line.id === third.id)?.scene).toEqual(third.scene);
+  });
+
+  it('validates the original Moonbot sample and its licensed content-addressed artwork', () => {
+    const sampleFile = JSON.parse(readFileSync(new URL('../../../examples/moonbot-explainer.vidlyricsproject', import.meta.url), 'utf8')) as unknown;
+    const validation = validateProjectFile(sampleFile);
+    expect(validation.ok).toBe(true);
+    const loaded = loadProjectJson(sampleFile).project;
+    const timeline = [...loaded.lyrics.lines].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+    expect(timeline.map(line => line.id)).toEqual(['moonbot_intro', 'moonbot_discovery', 'moonbot_outro']);
+    expect(timeline).toHaveLength(3);
+    const artwork = readFileSync(new URL('../../../examples/assets/moonbot.png', import.meta.url));
+    const contentHash = createHash('sha256').update(artwork).digest('hex');
+    expect(validation.data?.assets).toHaveLength(1);
+    expect(validation.data?.assets[0]).toMatchObject({
+      id: `img_${contentHash.slice(0, 24)}`,
+      fileName: 'moonbot.png',
+      mimeType: 'image/png',
+      bytes: artwork.byteLength,
+      contentHash
+    });
+    expect(loaded.lyrics.lines.flatMap(line => line.scene?.sprites ?? []).map(sprite => sprite.assetId))
+      .toEqual(Array(3).fill(`img_${contentHash.slice(0, 24)}`));
   });
 
   it('validates a project-file envelope with a generated voiceover asset manifest', () => {

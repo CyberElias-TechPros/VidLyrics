@@ -24,7 +24,8 @@
 
   --text: #eceef4;
   --text-dim: #a7adbf;
-  --text-faint: #6d7488;
+  /* Kept above AA contrast on the editor's darkest surfaces for small utility labels. */
+  --text-faint: #8a91a4;
 
   --amber: #ffb454;
   --amber-soft: rgba(255, 180, 84, 0.14);
@@ -115,7 +116,7 @@
   --line-strong: rgba(10, 12, 20, 0.2);
   --text: #10131b;
   --text-dim: #4a5163;
-  --text-faint: #767d90;
+  --text-faint: #667085;
   --sh-1: 0 1px 2px rgba(16, 19, 27, 0.08);
   --sh-2: 0 4px 16px rgba(16, 19, 27, 0.1);
   --sh-3: 0 18px 48px rgba(16, 19, 27, 0.14);

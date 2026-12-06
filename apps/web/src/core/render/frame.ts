@@ -1,4 +1,4 @@
-import type { BackgroundSpec, Microseconds, SceneTransition } from '../types';
+import type { BackgroundSpec, Microseconds, SceneTransition, SpritePlacement } from '../types';
 import type { CompositionBox, Scene } from './scene';
 import { activeLineIndex, toMusicTime, totalDuration } from './scene';
 import { layoutWords, rowOriginX, blockAnchorY, type Measurer } from './layout';
@@ -126,7 +126,15 @@ export interface BackgroundOverlayFrame {
   progress: number;
 }
 
+export interface SpriteFrame extends SpritePlacement {
+  centerX: number;
+  centerY: number;
+  drawWidth: number;
+  frameOpacity: number;
+}
+
 export interface FrameState {
+  sprites: SpriteFrame[];
   timeUs: Microseconds;
   musicTimeUs: Microseconds;
   width: number;
@@ -250,7 +258,43 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
   // outgoing one sits above the incoming one rather than on top of it.
   separateOverlapping(lines);
 
+  const sprites: SpriteFrame[] = [];
+  for (const entry of visible) {
+    const line = scene.lines[entry.index];
+    if (!line?.scene?.sprites?.length) continue;
+    const progress = clamp01((musicTimeUs - line.start) / Math.max(1, line.end - line.start));
+    const motion = scene.design.motion;
+    const enterProgress = motion.enterUs > 0 ? clamp01((musicTimeUs - (line.start - motion.enterUs)) / motion.enterUs) : 1;
+    const exitProgress = motion.exitUs > 0 ? clamp01((musicTimeUs - line.end) / motion.exitUs) : 0;
+    const lineOpacity = transitionTransform(
+      line.scene.enter ?? motion.enter,
+      line.scene.exit ?? motion.exit,
+      enterProgress,
+      exitProgress,
+      scene.height * 0.08,
+      motion.intensity
+    ).opacity;
+    for (const sprite of line.scene.sprites) {
+      const entrance = sprite.motion === 'fade' ? clamp01(progress / 0.18) : 1;
+      let centerX = sprite.x * scene.width;
+      let centerY = sprite.y * scene.height;
+      if (sprite.motion === 'float') centerY += Math.sin(progress * Math.PI * 2) * scene.height * 0.012;
+      if (sprite.motion === 'bounce') centerY -= Math.abs(Math.sin(progress * Math.PI * 3)) * scene.height * 0.025;
+      if (sprite.motion === 'slide-left') centerX += (1 - clamp01(progress / 0.2)) * scene.width * 0.18;
+      if (sprite.motion === 'slide-right') centerX -= (1 - clamp01(progress / 0.2)) * scene.width * 0.18;
+      sprites.push({
+        ...sprite,
+        centerX,
+        centerY,
+        drawWidth: sprite.width * scene.width,
+        frameOpacity: sprite.opacity * entrance * lineOpacity
+      });
+    }
+  }
+  sprites.sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id));
+
   return {
+    sprites,
     timeUs,
     musicTimeUs,
     width: scene.width,
@@ -588,6 +632,7 @@ export function renderFrame(
   ctx.clearRect(0, 0, width, height);
 
   paintBackground(ctx, scene, state);
+  paintSpriteLayers(ctx, scene, state.sprites);
   for (const block of state.blocks) paintBlock(ctx, scene, block);
   for (const line of state.lines) paintLine(ctx, scene, line, state);
   if (state.card) paintCard(ctx, scene, state.card, options.measure);
@@ -596,6 +641,26 @@ export function renderFrame(
   ctx.restore();
 
   return state;
+}
+
+function paintSpriteLayers(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  scene: Scene,
+  sprites: SpriteFrame[]
+): void {
+  for (const sprite of sprites) {
+    const image = scene.assets.images.get(sprite.assetId);
+    if (!image || sprite.frameOpacity <= 0.001 || sprite.drawWidth <= 0) continue;
+    const dimensions = sourceDimensions(image);
+    if (!dimensions) continue;
+    const drawHeight = sprite.drawWidth * dimensions.height / dimensions.width;
+    ctx.save();
+    ctx.globalAlpha = clamp01(sprite.frameOpacity);
+    ctx.translate(sprite.centerX, sprite.centerY);
+    ctx.rotate(sprite.rotation * Math.PI / 180);
+    ctx.drawImage(image, -sprite.drawWidth / 2, -drawHeight / 2, sprite.drawWidth, drawHeight);
+    ctx.restore();
+  }
 }
 
 function sourceDimensions(image: CanvasImageSource): { width: number; height: number } | null {

@@ -33,8 +33,34 @@ const sceneBackgroundOverrideSchema = z
   })
   .partial();
 
+const characterDefinitionSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  assetId: z.string().min(1).max(128),
+  assetName: z.string().max(512),
+  defaultX: z.number().finite().min(0).max(1),
+  defaultY: z.number().finite().min(0).max(1),
+  defaultWidth: z.number().finite().min(0.01).max(1.5),
+  defaultMotion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right']),
+  provenance: z.string().max(1000).optional()
+});
+
+const spritePlacementSchema = z.object({
+  id: z.string().min(1).max(128),
+  assetId: z.string().min(1).max(128),
+  assetName: z.string().max(512).optional(),
+  x: z.number().finite().min(0).max(1),
+  y: z.number().finite().min(0).max(1),
+  width: z.number().finite().min(0.01).max(1.5),
+  rotation: z.number().finite().min(-360).max(360),
+  opacity: z.number().finite().min(0).max(1),
+  zIndex: z.number().int().min(-1000).max(1000),
+  motion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right'])
+});
+
 export const sceneVisualSchema = z
   .object({
+    sprites: z.array(spritePlacementSchema).max(32).optional(),
     layout: z.enum(['caption', 'title', 'stat', 'bullets', 'quote', 'code', 'chart']).optional(),
     kicker: z.string().max(160).optional(),
     subtext: z.string().max(600).optional(),
@@ -49,7 +75,16 @@ export const sceneVisualSchema = z
     language: z.string().max(48).optional(),
     accent: colorOrEmpty.optional()
   })
-  .partial();
+  .partial()
+  .superRefine((visual, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, sprite] of (visual.sprites ?? []).entries()) {
+      if (seen.has(sprite.id)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sprites', index, 'id'], message: 'Sprite IDs must be unique within a scene.' });
+      }
+      seen.add(sprite.id);
+    }
+  });
 
 const wordSchema = z.object({
   id: z.string().min(1).max(128),
@@ -234,6 +269,7 @@ export const projectSchema = z.object({
   }),
   audio: audioSchema.nullable(),
   voiceover: voiceoverSchema.nullable(),
+  characters: z.array(characterDefinitionSchema).max(64),
   lyrics: z.object({
     source: z.enum(['user', 'file', 'asr', 'script', 'spec', 'empty']),
     originalText: z.string().max(200_000),

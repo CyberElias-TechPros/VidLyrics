@@ -16,9 +16,11 @@ import {
 } from '../../media/session';
 import { listProjects, deleteProject, garbageCollectAssets } from '../../storage/projectRepo';
 import { useHotkeys, useModifierHotkeys } from '../../lib/hooks';
+import { useDialogFocus } from './dialogFocus';
 import { RECOVERY_LABELS } from '../../core/errors';
 import { classifyFile, validateLyricsText } from '../../core/validation/files';
 import { parseLyrics } from '../../core/lyrics/parse';
+import { detectCapabilities, probeCodecs, summariseSupport, type SupportSummary } from '../../media/capability';
 
 /**
  * The editor shell.
@@ -47,12 +49,33 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl/⌘ + Shift + Z', 'Redo']
 ];
 
+type RailIconName = 'script' | 'code' | 'design' | 'export' | 'safe' | 'confidence' | 'sync' | 'help';
+
+function RailIcon({ name }: { name: RailIconName }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      {name === 'script' ? <><path d="M5 6h14M5 12h14M5 18h9" /></> : null}
+      {name === 'code' ? <><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></> : null}
+      {name === 'design' ? <><circle cx="12" cy="12" r="8.5" /><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5Z" /></> : null}
+      {name === 'export' ? <><path d="M12 3v12m-4-4 4 4 4-4M5 17v3h14v-3" /></> : null}
+      {name === 'safe' ? <><rect x="3.5" y="3.5" width="17" height="17" rx="1" /><rect x="7" y="7" width="10" height="10" rx=".5" strokeDasharray="2 2" /></> : null}
+      {name === 'confidence' ? <><circle cx="12" cy="12" r="8.5" /><path d="M12 3.5v8.5h8.5A8.5 8.5 0 0 1 12 20.5Z" /></> : null}
+      {name === 'sync' ? <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.2" fill="currentColor" /></> : null}
+      {name === 'help' ? <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.6 2.6 0 1 1 4.8 1.4c-.8 1.1-2.3 1.4-2.3 3M12 17.4v.1" /></> : null}
+    </svg>
+  );
+}
+
 export function Editor() {
   const store = useEditor();
   const { project, media, render, tap, tapActive, playheadUs, playing, panel, dirty, notices } = store;
   const [searchParams, setSearchParams] = useSearchParams();
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
+  const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
+  const [exportSupport, setExportSupport] = useState<SupportSummary | null>(null);
+  const shortcutsDialogRef = useDialogFocus(showShortcuts, () => setShowShortcuts(false));
+  const projectsDialogRef = useDialogFocus(showProjects, () => setShowProjects(false));
   const [projects, setProjects] = useState<Awaited<ReturnType<typeof listProjects>>>([]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -60,6 +83,15 @@ export function Editor() {
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const lyricInputRef = useRef<HTMLInputElement | null>(null);
   const autosaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const capabilities = detectCapabilities();
+    void probeCodecs().then(codecs => {
+      if (active) setExportSupport(summariseSupport(capabilities, codecs));
+    });
+    return () => { active = false; };
+  }, []);
 
   // Success/info are transient; warnings and recovery errors stay dismissible.
   useEffect(() => {
@@ -300,9 +332,16 @@ export function Editor() {
             aria-label="Artist"
           />
         </div>
-        <span className="ed-save" data-dirty={dirty ? 'true' : 'false'} role="status">
+        <span className="ed-save" data-dirty={dirty ? 'true' : 'false'} role="status" aria-label={dirty ? 'Project saving to this browser' : 'Project saved in this browser only; not backed up'}>
           {dirty ? 'Saving…' : 'Saved locally'}
         </span>
+        <details className="ed-backup-reminder">
+          <summary aria-label="Project backup information">Backup</summary>
+          <div className="ed-backup-popover">
+            <p>Projects are saved in this browser, not in a cloud backup. Browser storage can be cleared; export a project file to keep a separate copy.</p>
+            <button className="btn btn-sm btn-primary" type="button" onClick={() => { store.setPanel('export'); setPanelOpen(true); }}>Open export options</button>
+          </div>
+        </details>
         <button className="ed-mobile-action btn btn-sm btn-ghost" aria-expanded={actionsOpen} aria-controls="studio-actions" onClick={() => setActionsOpen(!actionsOpen)}>Actions</button>
         <div className="ed-top-actions" id="studio-actions" onClick={event => {
           if (event.target instanceof Element && event.target.closest('button')) setActionsOpen(false);
@@ -334,7 +373,7 @@ export function Editor() {
           <button className="btn btn-sm btn-ghost" onClick={async () => { setShowProjects(true); setProjects(await listProjects()); }}>
             Projects
           </button>
-          <button className="btn btn-sm btn-primary" onClick={() => void runExport()} disabled={busy || hasExportBlockers(project, store.audioMissing)}>
+          <button className="btn btn-sm btn-primary" onClick={() => void runExport()} disabled={busy || hasExportBlockers(project, store.audioMissing) || exportSupport?.canExportMp4 === false} title={exportSupport?.canExportMp4 === false ? exportSupport.blockers.find(message => message.includes('WebCodecs') || message.includes('codec')) : undefined}>
             {busy ? 'Rendering…' : 'Export video'}
           </button>
         </div>
@@ -342,16 +381,16 @@ export function Editor() {
 
       {/* ---------------- rail ---------------- */}
       <nav className="ed-rail" aria-label="Tools">
-        <button className="ed-rail-btn" aria-pressed={panel === 'lyrics'} title="Script & lyrics" onClick={() => { store.setPanel('lyrics'); setPanelOpen(true); }}>≡</button>
-        <button className="ed-rail-btn mono" style={{ fontSize: 11, fontWeight: 700 }} aria-pressed={panel === 'code'} title="Video as code (C)" onClick={() => { store.setPanel('code'); setPanelOpen(true); }}>{'{}'}</button>
-        <button className="ed-rail-btn" aria-pressed={panel === 'design'} title="Design" onClick={() => { store.setPanel('design'); setPanelOpen(true); }}>◐</button>
-        <button className="ed-rail-btn" aria-pressed={panel === 'export'} title="Export" onClick={() => { store.setPanel('export'); setPanelOpen(true); }}>↧</button>
+        <button className="ed-rail-btn" aria-label="Script and lyrics" aria-pressed={panel === 'lyrics'} title="Script & lyrics" onClick={() => { store.setPanel('lyrics'); setPanelOpen(true); }}><RailIcon name="script" /></button>
+        <button className="ed-rail-btn" aria-label="Video as code" aria-pressed={panel === 'code'} title="Video as code (C)" onClick={() => { store.setPanel('code'); setPanelOpen(true); }}><RailIcon name="code" /></button>
+        <button className="ed-rail-btn" aria-label="Design" aria-pressed={panel === 'design'} title="Design" onClick={() => { store.setPanel('design'); setPanelOpen(true); }}><RailIcon name="design" /></button>
+        <button className="ed-rail-btn" aria-label="Export" aria-pressed={panel === 'export'} title="Export" onClick={() => { store.setPanel('export'); setPanelOpen(true); }}><RailIcon name="export" /></button>
         <span className="ed-rail-sep" />
-        <button className="ed-rail-btn" aria-pressed={store.showGuides} title="Safe-area guides (G)" onClick={() => store.setShowGuides(!store.showGuides)}>▣</button>
-        <button className="ed-rail-btn" aria-pressed={store.showHeat} title="Confidence heat (H)" onClick={() => store.setShowHeat(!store.showHeat)}>◔</button>
-        <button className="ed-rail-btn" aria-pressed={tapActive} title="Tap-sync (T)" onClick={() => (tapActive ? store.stopTapSync() : store.startTapSync())}>⏺</button>
+        <button className="ed-rail-btn" aria-label="Safe-area guides" aria-pressed={store.showGuides} title="Safe-area guides (G)" onClick={() => store.setShowGuides(!store.showGuides)}><RailIcon name="safe" /></button>
+        <button className="ed-rail-btn" aria-label="Timing confidence heat" aria-pressed={store.showHeat} title="Confidence heat (H)" onClick={() => store.setShowHeat(!store.showHeat)}><RailIcon name="confidence" /></button>
+        <button className="ed-rail-btn" aria-label="Tap-sync" aria-pressed={tapActive} title="Tap-sync (T)" onClick={() => (tapActive ? store.stopTapSync() : store.startTapSync())}><RailIcon name="sync" /></button>
         <span className="ed-rail-sep" />
-        <button className="ed-rail-btn" title="Keyboard shortcuts (?)" onClick={() => setShowShortcuts(true)}>?</button>
+        <button className="ed-rail-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={() => setShowShortcuts(true)}><RailIcon name="help" /></button>
       </nav>
 
       {/* ---------------- stage ---------------- */}
@@ -382,10 +421,11 @@ export function Editor() {
             <h2>Choose your starting point</h2>
             <p>
               Drop an audio track, paste a script for local voiceover, or author scenes in declarative JSON.
-              Every step — decode, TTS, render, MP4 encode — runs privately on this device.
+              Have artwork but no song? Start a storyboard and add timed scenes without audio. Audio analysis, speech synthesis, rendering and encoding run locally. First-use TTS may download its selected voice model; your script and media are not uploaded.
             </p>
             <div className="ed-start-paths">
               <button className="btn btn-ghost" onClick={() => { store.setPanel('lyrics'); setPanelOpen(true); }}>Script to video</button>
+              <button className="btn btn-ghost" onClick={() => { store.addScene('title'); store.setPanel('lyrics'); setPanelOpen(true); }}>Start a storyboard</button>
               <button className="btn btn-ghost" onClick={() => audioInputRef.current?.click()}>Song to lyric video</button>
               <button className="btn btn-ghost" onClick={startWithCodeTemplate}>Video as code</button>
             </div>
@@ -422,19 +462,43 @@ export function Editor() {
 
       {/* ---------------- panel ---------------- */}
       <aside className="ed-panel" aria-label="Inspector">
-        <div className="ed-tabs" role="tablist">
-          {(['lyrics', 'code', 'design', 'export'] as const).map((tab) => (
-            <button key={tab} className="ed-tab" role="tab" aria-selected={panel === tab} onClick={() => store.setPanel(tab)}>
-              {tab === 'lyrics' ? 'script' : tab}
-            </button>
-          ))}
-          <button className="ed-tab" style={{ flex: 'none', paddingInline: 10 }} onClick={() => setPanelOpen(false)} aria-label="Close panel">✕</button>
+        <div className="ed-tabs">
+          <div className="ed-tab-list" role="tablist" aria-label="Editor panels">
+            {(['lyrics', 'code', 'design', 'export'] as const).map((tab, index, tabs) => (
+              <button
+                key={tab}
+                id={`editor-tab-${tab}`}
+                className="ed-tab"
+                type="button"
+                role="tab"
+                aria-selected={panel === tab}
+                aria-controls="editor-tabpanel"
+                tabIndex={panel === tab ? 0 : -1}
+                onClick={() => store.setPanel(tab)}
+                onKeyDown={(event) => {
+                  let nextIndex: number | null = null;
+                  if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+                  else if (event.key === 'ArrowLeft') nextIndex = (index + tabs.length - 1) % tabs.length;
+                  else if (event.key === 'Home') nextIndex = 0;
+                  else if (event.key === 'End') nextIndex = tabs.length - 1;
+                  if (nextIndex === null) return;
+                  event.preventDefault();
+                  const next = tabs[nextIndex]!;
+                  store.setPanel(next);
+                  document.getElementById(`editor-tab-${next}`)?.focus();
+                }}
+              >
+                {tab === 'lyrics' ? 'script' : tab}
+              </button>
+            ))}
+          </div>
+          <button className="ed-panel-close" type="button" onClick={() => setPanelOpen(false)} aria-label="Close panel">✕</button>
         </div>
-        <div className="ed-panel-body">
+        <div id="editor-tabpanel" className="ed-panel-body" role="tabpanel" aria-labelledby={`editor-tab-${panel}`} tabIndex={0}>
           {panel === 'lyrics' ? <LyricsPanel /> : null}
           {panel === 'code' ? <CodePanel /> : null}
           {panel === 'design' ? <DesignPanel /> : null}
-          {panel === 'export' ? <ExportPanel /> : null}
+          {panel === 'export' ? <ExportPanel support={exportSupport} /> : null}
         </div>
       </aside>
 
@@ -507,19 +571,23 @@ export function Editor() {
 
       {/* ---------------- toasts ---------------- */}
       <div className="ed-toasts" role="status" aria-live="polite">
-        {notices.map((notice) => (
-          <div key={notice.id} className="ed-toast" data-kind={notice.kind}>
-            <strong>{notice.title}</strong>
-            {notice.detail ? <p>{notice.detail}</p> : null}
-            <button className="ed-icon-btn" style={{ justifySelf: 'end' }} onClick={() => store.dismissNotice(notice.id)} aria-label="Dismiss">✕</button>
-          </div>
-        ))}
+        {notices.map((notice) => {
+          const canUndoNotice = Boolean(notice.undoCommand && useEditor.getState().history.past.at(-1) === notice.undoCommand);
+          return (
+            <div key={notice.id} className="ed-toast" data-kind={notice.kind}>
+              <strong>{notice.title}</strong>
+              {notice.detail ? <p>{notice.detail}</p> : null}
+              {notice.undoCommand ? <button className="btn btn-sm btn-ghost" type="button" disabled={!canUndoNotice} onClick={() => { store.undoIfCurrentCommand(notice.undoCommand!); store.dismissNotice(notice.id); }}>Undo</button> : null}
+              <button className="ed-icon-btn" style={{ justifySelf: 'end' }} onClick={() => store.dismissNotice(notice.id)} aria-label="Dismiss">✕</button>
+            </div>
+          );
+        })}
       </div>
 
       {/* ---------------- shortcuts ---------------- */}
       {showShortcuts ? (
         <div className="ed-modal-backdrop" onClick={() => setShowShortcuts(false)}>
-          <div className="ed-modal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>
+          <div ref={shortcutsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             <h2>Keyboard shortcuts</h2>
             <p className="ed-hint">A full sync can be completed without touching the mouse. Shortcuts are ignored while a text field has focus, so editing lyrics is safe.</p>
             <table className="compare">
@@ -540,7 +608,7 @@ export function Editor() {
       {/* ---------------- projects ---------------- */}
       {showProjects ? (
         <div className="ed-modal-backdrop" onClick={() => setShowProjects(false)}>
-          <div className="ed-modal" role="dialog" aria-modal="true" aria-label="Projects" onClick={(e) => e.stopPropagation()}>
+          <div ref={projectsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label="Projects" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             <h2>Projects</h2>
             <p className="ed-hint">Stored in this browser. Nothing is uploaded. Export a project file to keep a copy elsewhere.</p>
             <div style={{ display: 'grid', gap: 6, maxHeight: '40svh', overflowY: 'auto' }}>
@@ -554,18 +622,34 @@ export function Editor() {
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button className="btn btn-sm btn-ghost" onClick={async () => { await loadStoredProject(p.id); setShowProjects(false); }}>Open</button>
-                    <button
-                      className="btn btn-sm btn-ghost"
-                      onClick={async () => {
-                        await deleteProject(p.id);
-                        await garbageCollectAssets();
-                        setProjects(await listProjects());
-                      }}
-                    >
-                      Delete
+                    <button className="btn btn-sm btn-ghost" onClick={async () => { await loadStoredProject(p.id); setPendingProjectDeleteId(null); setShowProjects(false); }}>Open</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => setPendingProjectDeleteId(current => current === p.id ? null : p.id)}>
+                      {pendingProjectDeleteId === p.id ? 'Cancel delete' : 'Delete'}
                     </button>
                   </div>
+                  {pendingProjectDeleteId === p.id ? (
+                    <div className="ed-banner" data-kind="warning" role="alert" style={{ gridColumn: '1 / -1', textAlign: 'left' }}>
+                      <strong>Delete “{p.title}” from this browser?</strong>
+                      <p>This removes its saved project. If it is open now, the editing session will be replaced with a blank project. Images used only by this project may also be removed. Export a project backup first if you need a copy.</p>
+                      <div className="ed-row">
+                        <button className="btn btn-sm ed-btn-danger" type="button" onClick={async () => {
+                          try {
+                            const deletingActiveProject = useEditor.getState().project.id === p.id;
+                            await deleteProject(p.id);
+                            if (deletingActiveProject) store.newProject();
+                            await garbageCollectAssets();
+                            setPendingProjectDeleteId(null);
+                            setProjects(await listProjects());
+                          } catch (error) {
+                            store.notify({ kind: 'error', title: 'Project deletion failed', detail: error instanceof Error ? error.message : String(error) });
+                          }
+                        }}>
+                          Delete permanently
+                        </button>
+                        <button className="btn btn-sm btn-ghost" type="button" onClick={() => setPendingProjectDeleteId(null)}>Keep project</button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

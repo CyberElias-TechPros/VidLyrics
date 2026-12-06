@@ -56,6 +56,16 @@ export const MIGRATIONS: Migration[] = [
           : project.voiceover ?? null;
       return { ...project, voiceover };
     }
+  },
+  {
+    from: 3,
+    name: 'v3 -> v4: add deterministic local sprite placements',
+    apply: (project) => ({ ...project })
+  },
+  {
+    from: 4,
+    name: 'v4 -> v5: add reusable project-local character presets',
+    apply: (project) => ({ ...project, characters: Array.isArray(project.characters) ? project.characters : [] })
   }
 ];
 
@@ -152,6 +162,7 @@ function fillDefaults(project: Record<string, unknown>): string[] {
   set('sections', project, 'sections', []);
   set('audio', project, 'audio', null);
   set('voiceover', project, 'voiceover', null);
+  set('characters', project, 'characters', []);
 
   set('lyrics', project, 'lyrics', { source: 'empty', originalText: '', originalFileName: null, lines: [] });
   const lyrics = project.lyrics as Record<string, unknown>;

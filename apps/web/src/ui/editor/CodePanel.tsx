@@ -23,7 +23,7 @@ function isGenerationBusy(state: string): boolean {
  * Video-as-Code inspector panel.
  *
  * Lets users author, tweak and version-control complete multi-scene videos as
- * declarative JSON (`vidlyrics.spec` v1). Syncs bidirectionally with the visual
+ * declarative JSON (`vidlyrics.spec` v2; v1 remains compatible). Syncs bidirectionally with the visual
  * editor: code edits update the preview canvas and timeline in real time, and
  * timeline drags, theme edits or local TTS runs keep the JSON current.
  */
