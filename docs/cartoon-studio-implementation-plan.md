@@ -62,6 +62,8 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 
 **Implementation continuation 10 (2026-12-05):** Added dialogue-triggered ducking to offline mixing and live Web Audio preview. Dialogue-role cues and generated voiceover lower music/ambience using persisted attenuation, attack and release controls in the music-bus panel; Web Audio gain automation is recalculated on seek, pause/resume, rate changes and cue/bus edits. Project format v9 adds the v8→v9 migration. Added numerical envelope tests for onset, sustain and release plus an authored browser assertion for the ducking controls. Latest `npm run verify` passes 251 tests across 17 files; Playwright discovers 34 tests. Browser runtime and audible acceptance remain blocked by missing `libnspr4.so`.
 
+**Implementation continuation 11 (2026-12-05):** Factored live-preview envelope evaluation and release-tail interval merging into deterministic helpers used by Web Audio scheduling. Added numerical tests for absolute-time seek points through attack/sustain/release, merging dialogue intervals across release tails, and disabled ducking. `npm run verify` passes 253 tests across 17 files, lint, web/worker typechecks and production build; Playwright discovers 34 tests. Browser listening acceptance remains outstanding.
+
 ## 0. Repository baseline and technical decisions
 
 ### 0.1 Verified baseline

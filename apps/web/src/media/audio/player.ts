@@ -48,6 +48,57 @@ export interface AudioDuckingInterval {
   endUs: Microseconds;
 }
 
+/** Evaluate the preview side-chain envelope at an absolute composition time. */
+export function audioDuckGainAt(
+  timeUs: number,
+  intervals: readonly AudioDuckingInterval[],
+  config: AudioDuckingConfig | null
+): number {
+  if (!config?.enabled || config.amount <= 0 || !Number.isFinite(timeUs)) return 1;
+  const amount = Number.isFinite(config.amount) ? Math.max(0, Math.min(1, config.amount)) : 0;
+  const attackUs = Number.isFinite(config.attackUs) ? Math.max(0, config.attackUs) : 0;
+  const releaseUs = Number.isFinite(config.releaseUs) ? Math.max(0, config.releaseUs) : 0;
+  if (amount <= 0) return 1;
+  let gain = 1;
+  for (const interval of intervals) {
+    if (timeUs < interval.startUs) break;
+    let intervalGain = 1;
+    if (timeUs < interval.endUs) {
+      const attackEndUs = Math.min(interval.endUs, interval.startUs + attackUs);
+      intervalGain = attackUs > 0 && timeUs < attackEndUs
+        ? 1 - amount * (timeUs - interval.startUs) / attackUs
+        : 1 - amount;
+    } else if (timeUs < interval.endUs + releaseUs && releaseUs > 0) {
+      const endGain = attackUs > 0
+        ? 1 - amount * Math.min(1, (interval.endUs - interval.startUs) / attackUs)
+        : 1 - amount;
+      intervalGain = endGain + (1 - endGain) * (timeUs - interval.endUs) / releaseUs;
+    }
+    gain = Math.min(gain, intervalGain);
+  }
+  return Math.max(0, Math.min(1, gain));
+}
+
+/** Join dialogue intervals whose release tails overlap, avoiding a gain jump between speakers. */
+export function mergeAudioDuckingIntervals(
+  intervals: readonly AudioDuckingInterval[],
+  releaseUs: number
+): AudioDuckingInterval[] {
+  const safeReleaseUs = Number.isFinite(releaseUs) ? Math.max(0, releaseUs) : 0;
+  const sorted = intervals
+    .filter(interval => Number.isFinite(interval.startUs) && Number.isFinite(interval.endUs) && interval.endUs > interval.startUs)
+    .map(interval => ({ startUs: Math.max(0, interval.startUs), endUs: Math.max(0, interval.endUs) }))
+    .filter(interval => interval.endUs > interval.startUs)
+    .sort((a, b) => a.startUs - b.startUs);
+  const merged: AudioDuckingInterval[] = [];
+  for (const interval of sorted) {
+    const previous = merged[merged.length - 1];
+    if (previous && interval.startUs <= previous.endUs + safeReleaseUs) previous.endUs = Math.max(previous.endUs, interval.endUs);
+    else merged.push({ ...interval });
+  }
+  return merged;
+}
+
 function createAudioContext(): AudioContext {
   const Ctor: typeof AudioContext | undefined =
     (globalThis as { AudioContext?: typeof AudioContext }).AudioContext ??
@@ -240,27 +291,7 @@ export class PlaybackEngine {
   }
 
   private duckGainAt(timeUs: number): number {
-    const config = this.duckingConfig;
-    if (!config?.enabled || config.amount <= 0) return 1;
-    const target = 1 - config.amount;
-    let gain = 1;
-    for (const interval of this.duckingIntervals) {
-      if (timeUs < interval.startUs) break;
-      let intervalGain = 1;
-      if (timeUs < interval.endUs) {
-        const attackEndUs = Math.min(interval.endUs, interval.startUs + config.attackUs);
-        intervalGain = config.attackUs > 0 && timeUs < attackEndUs
-          ? 1 - config.amount * (timeUs - interval.startUs) / config.attackUs
-          : target;
-      } else if (timeUs < interval.endUs + config.releaseUs && config.releaseUs > 0) {
-        const endGain = config.attackUs > 0
-          ? 1 - config.amount * Math.min(1, (interval.endUs - interval.startUs) / config.attackUs)
-          : target;
-        intervalGain = endGain + (1 - endGain) * (timeUs - interval.endUs) / config.releaseUs;
-      }
-      gain = Math.min(gain, intervalGain);
-    }
-    return Math.max(0, Math.min(1, gain));
+    return audioDuckGainAt(timeUs, this.duckingIntervals, this.duckingConfig);
   }
 
   private scheduleDuckingGain(param: AudioParam, timelineStartUs: number, when: number): void {
@@ -305,17 +336,7 @@ export class PlaybackEngine {
       attackUs: Number.isFinite(config.attackUs) ? Math.max(0, Math.min(5_000_000, config.attackUs)) : 0,
       releaseUs: Number.isFinite(config.releaseUs) ? Math.max(0, Math.min(10_000_000, config.releaseUs)) : 0
     } : null;
-    const sorted = intervals
-      .filter(interval => Number.isFinite(interval.startUs) && Number.isFinite(interval.endUs) && interval.endUs > interval.startUs)
-      .map(interval => ({ startUs: Math.max(0, interval.startUs), endUs: Math.max(0, interval.endUs) }))
-      .sort((a, b) => a.startUs - b.startUs);
-    const releaseUs = nextConfig?.releaseUs ?? 0;
-    const merged: AudioDuckingInterval[] = [];
-    for (const interval of sorted) {
-      const previous = merged[merged.length - 1];
-      if (previous && interval.startUs <= previous.endUs + releaseUs) previous.endUs = Math.max(previous.endUs, interval.endUs);
-      else merged.push({ ...interval });
-    }
+    const merged = mergeAudioDuckingIntervals(intervals, nextConfig?.releaseUs ?? 0);
     if (JSON.stringify([this.duckingIntervals, this.duckingConfig]) === JSON.stringify([merged, nextConfig])) return;
     const wasPlaying = this.state === 'playing';
     const position = this.positionUs;

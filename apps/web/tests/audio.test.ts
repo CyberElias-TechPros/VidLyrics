@@ -6,6 +6,7 @@ import { detectBeatGrid, onsetEnvelope, nearestBeat, beatStrength } from '../src
 import { usFromSeconds } from '../src/core/time';
 import { createDefaultAudioBuses } from '../src/core/types';
 import { effectiveAudioBusGain, isAudioBusAudible } from '../src/core/audio/buses';
+import { audioDuckGainAt, mergeAudioDuckingIntervals } from '../src/media/audio/player';
 
 function sine(seconds: number, sampleRate: number, frequency: number, amplitude = 0.5): Float32Array {
   const length = Math.floor(seconds * sampleRate);
@@ -31,6 +32,30 @@ function clickTrack(bpm: number, seconds: number, sampleRate = 22050): Float32Ar
   }
   return out;
 }
+
+describe('live-preview ducking envelope', () => {
+  const config = { enabled: true, amount: 0.5, attackUs: 1_000_000, releaseUs: 1_000_000 };
+
+  it('evaluates attack, sustain and release at an absolute seek position', () => {
+    const intervals = [{ startUs: 1_000_000, endUs: 3_000_000 }];
+    expect(audioDuckGainAt(999_999, intervals, config)).toBe(1);
+    expect(audioDuckGainAt(1_500_000, intervals, config)).toBeCloseTo(0.75);
+    expect(audioDuckGainAt(2_000_000, intervals, config)).toBeCloseTo(0.5);
+    expect(audioDuckGainAt(3_500_000, intervals, config)).toBeCloseTo(0.75);
+    expect(audioDuckGainAt(4_000_000, intervals, config)).toBe(1);
+  });
+
+  it('merges overlapping dialogue release tails and ignores disabled ducking', () => {
+    const intervals = mergeAudioDuckingIntervals([
+      { startUs: 0, endUs: 1_000_000 },
+      { startUs: 1_500_000, endUs: 2_500_000 }
+    ], config.releaseUs);
+    expect(intervals).toEqual([{ startUs: 0, endUs: 2_500_000 }]);
+    expect(audioDuckGainAt(1_250_000, intervals, config)).toBeCloseTo(0.5);
+    expect(audioDuckGainAt(3_000_000, intervals, config)).toBeCloseTo(0.75);
+    expect(audioDuckGainAt(3_500_000, intervals, { ...config, enabled: false })).toBe(1);
+  });
+});
 
 describe('audio buses', () => {
   it('applies mute, role solo isolation and bounded track-to-bus gain', () => {
