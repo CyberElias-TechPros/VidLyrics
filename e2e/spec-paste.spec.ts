@@ -506,7 +506,7 @@ test('imported audio cues appear as timeline clips with keyboard move and trim e
 
 test('an imported track and its waveform are saved separately and reopen without relinking', async ({ page }) => {
   await page.goto('/app');
-  await page.locator('input[type=file][accept^="audio/"]').setInputFiles('apps/web/tests/fixtures/audio/alac24-mono.m4a');
+  await page.locator('input[type=file][accept^="audio/*,video/*"]').setInputFiles('apps/web/tests/fixtures/audio/alac24-mono.m4a');
   await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
   const records = await page.evaluate(() => new Promise<string[]>((resolve, reject) => {

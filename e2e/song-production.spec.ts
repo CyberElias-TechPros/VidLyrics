@@ -12,7 +12,7 @@ function track() {
 test('song → corrected repeated lyric → directed scenes → reopen → narrated-free MP4 with original track', async({page},info)=>{
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await page.goto('/app');const buffer=track();
-  await page.locator('input[type=file][accept^="audio/"]').setInputFiles({name:'melody.wav',mimeType:'audio/wav',buffer});
+  await page.locator('input[type=file][accept^="audio/*,video/*"]').setInputFiles({name:'melody.wav',mimeType:'audio/wav',buffer});
   await expect(page.getByText('Audio ready',{exact:true})).toBeVisible();
   await page.locator('input[type=file][accept^=".lrc"]').setInputFiles({name:'chorus.srt',mimeType:'text/plain',buffer:Buffer.from('1\n00:00:00,250 --> 00:00:01,150\nGo again\n\n2\n00:00:01,400 --> 00:00:02,500\nGo again')});
   await button('Review uncertain timings').click();await page.getByLabel('Word end (s)').fill('0.55');await button('Confirm word timing').click();
