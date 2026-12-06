@@ -236,7 +236,9 @@ const audioCueSchema = z.object({
   fadeInUs: microseconds.max(1_200_000_000),
   fadeOutUs: microseconds.max(1_200_000_000),
   loop: z.boolean(),
-  enabled: z.boolean()
+  enabled: z.boolean(),
+  waveform: z.array(z.number().finite().min(0).max(1)).max(256).optional(),
+  waveformDurationUs: microseconds.min(1).max(1_200_000_000).optional()
 }).superRefine((cue, ctx) => {
   if (cue.sourceOutUs <= cue.sourceInUs) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sourceOutUs'], message: 'Source out must be greater than source in.' });

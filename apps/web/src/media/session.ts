@@ -376,6 +376,22 @@ useEditor.subscribe((state, previous) => {
   if (state.project !== previous.project && engine) syncVoiceoverPlayback();
 });
 
+function compactAudioWaveform(peaks: PeakData, bucketCount = 192): number[] {
+  const count = Math.max(1, Math.min(256, Math.floor(bucketCount)));
+  const output: number[] = [];
+  for (let bucket = 0; bucket < count; bucket += 1) {
+    const first = Math.floor(bucket * peaks.buckets / count);
+    const last = Math.max(first + 1, Math.floor((bucket + 1) * peaks.buckets / count));
+    let amplitude = 0;
+    for (let index = first; index < Math.min(last, peaks.buckets); index += 1) {
+      const offset = index * 3;
+      amplitude = Math.max(amplitude, Math.abs(peaks.data[offset] ?? 0), Math.abs(peaks.data[offset + 1] ?? 0));
+    }
+    output.push(Math.max(0, Math.min(1, amplitude / Math.max(peaks.peakAmplitude, 0.001))));
+  }
+  return output;
+}
+
 export async function importAudioCueFile(file: File, role: AudioCueRole = 'sfx'): Promise<void> {
   const store = useEditor.getState();
   const projectId = store.project.id;
@@ -403,7 +419,7 @@ export async function importAudioCueFile(file: File, role: AudioCueRole = 'sfx')
       id: newId('cue'), assetId, fileName: sanitizeFileName(file.name), role,
       startUs: Math.max(0, useEditor.getState().playheadUs), durationUs,
       sourceInUs: 0, sourceOutUs: durationUs, gain: 1, fadeInUs: 0, fadeOutUs: 0,
-      loop: false, enabled: true
+      loop: false, enabled: true, waveform: compactAudioWaveform(decodedCue.peaks), waveformDurationUs: durationUs
     });
     await persist();
     if (durationCheck.warning) store.notify({ kind: 'warning', title: 'Long audio cue', detail: durationCheck.warning });

@@ -122,7 +122,8 @@ describe('project schema', () => {
     migrated.project.audioCues.push({
       id: 'cue-whoosh', assetId: 'aud_whoosh', fileName: 'whoosh.wav', role: 'sfx',
       startUs: usFromSeconds(3), durationUs: usFromSeconds(1), sourceInUs: 0, sourceOutUs: usFromSeconds(1),
-      gain: 0.7, fadeInUs: usFromMs(100), fadeOutUs: usFromMs(200), loop: false, enabled: true
+      gain: 0.7, fadeInUs: usFromMs(100), fadeOutUs: usFromMs(200), loop: false, enabled: true,
+      waveform: [0, 0.2, 1], waveformDurationUs: usFromSeconds(1)
     });
     expect(collectProjectAssetIds(migrated.project)).toContain('aud_whoosh');
     const file = buildProjectFile(migrated.project, [{
@@ -131,7 +132,7 @@ describe('project schema', () => {
     }]);
     const restored = validateProjectFile(JSON.parse(JSON.stringify(file)));
     expect(restored.ok).toBe(true);
-    expect(restored.data?.project.audioCues[0]).toMatchObject({ id: 'cue-whoosh', startUs: usFromSeconds(3), role: 'sfx' });
+    expect(restored.data?.project.audioCues[0]).toMatchObject({ id: 'cue-whoosh', startUs: usFromSeconds(3), role: 'sfx', waveform: [0, 0.2, 1], waveformDurationUs: usFromSeconds(1) });
     expect(restored.data?.assets.map(asset => asset.id)).toContain('aud_whoosh');
   });
 

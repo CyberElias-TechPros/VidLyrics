@@ -16,6 +16,27 @@ import { parseVideoSpecJson } from '../src/core/spec/schema';
 import { toEnhancedLrc } from '../src/core/export/subtitles';
 
 describe('timed media production', () => {
+  it('adds, edits and removes independent audio cues through undoable commands', () => {
+    useEditor.getState().newProject();
+    const cue = {
+      id: 'cue-flow', assetId: 'aud-flow', fileName: 'bell.wav', role: 'sfx' as const,
+      startUs: 2_000_000, durationUs: 1_000_000, sourceInUs: 0, sourceOutUs: 1_000_000,
+      gain: 1, fadeInUs: 0, fadeOutUs: 0, loop: false, enabled: true
+    };
+    useEditor.getState().addAudioCue(cue);
+    expect(useEditor.getState().project.audioCues).toEqual([cue]);
+    useEditor.getState().updateAudioCue(cue.id, { startUs: 3_000_000, gain: 0.5 });
+    expect(useEditor.getState().project.audioCues[0]).toMatchObject({ startUs: 3_000_000, gain: 0.5 });
+    useEditor.getState().undo();
+    expect(useEditor.getState().project.audioCues[0]).toEqual(cue);
+    useEditor.getState().redo();
+    expect(useEditor.getState().project.audioCues[0]).toMatchObject({ startUs: 3_000_000, gain: 0.5 });
+    useEditor.getState().removeAudioCue(cue.id);
+    expect(useEditor.getState().project.audioCues).toEqual([]);
+    useEditor.getState().undo();
+    expect(useEditor.getState().project.audioCues[0]).toMatchObject({ id: cue.id, assetId: cue.assetId });
+  });
+
   it('offers a deletion-specific undo action that cannot undo a newer edit', () => {
     const store = useEditor.getState();
     store.newProject();

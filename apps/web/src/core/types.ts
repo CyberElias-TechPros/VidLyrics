@@ -336,6 +336,9 @@ export interface AudioCue {
   fadeOutUs: Microseconds;
   loop: boolean;
   enabled: boolean;
+  /** Compact normalized peak envelope for fast editor timeline rendering. */
+  waveform?: number[];
+  waveformDurationUs?: Microseconds;
 }
 
 export interface VoiceoverMeta {

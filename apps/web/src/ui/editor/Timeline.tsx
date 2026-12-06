@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
 import { decimate } from '../../core/audio/peaks';
 import { formatClock, usFromMs, usToMs, type Microseconds } from '../../core/time';
-import type { Line } from '../../core/types';
+import type { AudioCue, Line } from '../../core/types';
 import { moveLineBlock, setLineTime } from './commands';
 
 /**
@@ -19,10 +19,36 @@ import { moveLineBlock, setLineTime } from './commands';
  * direct manipulations, and adding a transition would make the tool feel slow.
  */
 
-type DragMode = { kind: 'none' } | { kind: 'scrub' } | { kind: 'move'; lineId: string; grabOffsetUs: Microseconds } | { kind: 'trim'; lineId: string; edge: 'start' | 'end' };
+type DragMode =
+  | { kind: 'none' }
+  | { kind: 'scrub' }
+  | { kind: 'move'; lineId: string; grabOffsetUs: Microseconds }
+  | { kind: 'trim'; lineId: string; edge: 'start' | 'end' }
+  | { kind: 'audio-move'; cueId: string; grabOffsetUs: Microseconds }
+  | { kind: 'audio-trim'; cueId: string; edge: 'start' | 'end' };
 
 const TRACK_HEIGHT = 34;
 const TRACK_GAP = 4;
+const MAX_AUDIO_CUE_START_US = 3_600_000_000;
+const MAX_AUDIO_CUE_DURATION_US = 1_200_000_000;
+
+function cueWaveformPath(cue: AudioCue): string {
+  const waveform = cue.waveform;
+  if (!waveform?.length) return '';
+  const sourceDurationUs = cue.waveformDurationUs ?? cue.sourceOutUs;
+  const first = Math.max(0, Math.min(waveform.length - 1, Math.floor(cue.sourceInUs / sourceDurationUs * waveform.length)));
+  const last = Math.max(first + 1, Math.min(waveform.length, Math.ceil(cue.sourceOutUs / sourceDurationUs * waveform.length)));
+  const count = Math.min(80, last - first);
+  const path: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const sampleIndex = Math.min(last - 1, first + Math.floor(index * (last - first) / count));
+    const amplitude = waveform[sampleIndex] ?? 0;
+    const height = 2 + Math.max(0, Math.min(1, amplitude)) * 20;
+    const x = ((index + 0.5) / count * 100).toFixed(2);
+    path.push(`M${x} 14v-${(height / 2).toFixed(2)}v${height.toFixed(2)}`);
+  }
+  return path.join(' ');
+}
 
 export function Timeline() {
   const peaks = useEditor((s) => s.peaks);
@@ -33,6 +59,7 @@ export function Timeline() {
   const playheadUs = useEditor((s) => s.playheadUs);
   const selectedIds = useEditor((s) => s.selectedIds);
   const toggleLineSelection = useEditor((s) => s.toggleLineSelection);
+  const updateAudioCue = useEditor((s) => s.updateAudioCue);
   const showHeat = useEditor((s) => s.showHeat);
   const loop = useEditor((s) => s.loop);
   const setLoop = useEditor((s) => s.setLoop);
@@ -147,6 +174,29 @@ export function Timeline() {
     }
     if (mode.kind === 'trim') {
       setLineTime(mode.lineId, mode.edge, Math.max(0, timeUs - introOffset));
+      return;
+    }
+    const cue = project.audioCues.find(item => item.id === mode.cueId);
+    if (!cue) return;
+    if (mode.kind === 'audio-move') {
+      updateAudioCue(cue.id, { startUs: Math.max(0, Math.min(MAX_AUDIO_CUE_START_US, timeUs - mode.grabOffsetUs)) });
+      return;
+    }
+    if (mode.edge === 'start') {
+      const requestedDelta = Math.max(-cue.sourceInUs, Math.min(cue.durationUs - 10_000, cue.sourceOutUs - cue.sourceInUs - 10_000, timeUs - cue.startUs));
+      const newStartUs = Math.max(0, Math.min(MAX_AUDIO_CUE_START_US, cue.startUs + requestedDelta));
+      const delta = newStartUs - cue.startUs;
+      updateAudioCue(cue.id, {
+        startUs: newStartUs, sourceInUs: cue.sourceInUs + delta,
+        durationUs: Math.min(MAX_AUDIO_CUE_DURATION_US, Math.max(10_000, cue.durationUs - delta))
+      });
+    } else {
+      const durationUs = Math.max(10_000, Math.min(MAX_AUDIO_CUE_DURATION_US, timeUs - cue.startUs));
+      const sourceDelta = durationUs - cue.durationUs;
+      updateAudioCue(cue.id, {
+        durationUs,
+        ...(!cue.loop ? { sourceOutUs: Math.max(cue.sourceInUs + 10_000, Math.min(1_200_000_000, cue.sourceOutUs + sourceDelta)) } : {})
+      });
     }
   };
 
@@ -168,6 +218,45 @@ export function Timeline() {
     setDragging(true);
     toggleLineSelection(line.id, event.shiftKey);
     seekTo(Math.max(line.start, Math.min(line.end, timeUs)));
+  };
+
+  const startAudioCueDrag = (event: React.PointerEvent, cueId: string, edge?: 'start' | 'end') => {
+    event.stopPropagation();
+    const host = scrollRef.current;
+    if (host) host.setPointerCapture(event.pointerId);
+    const cue = project.audioCues.find(item => item.id === cueId);
+    if (!cue) return;
+    const timeUs = timeFromClientX(event.clientX);
+    dragRef.current = edge
+      ? { kind: 'audio-trim', cueId, edge }
+      : { kind: 'audio-move', cueId, grabOffsetUs: timeUs - cue.startUs };
+    setDragging(true);
+    seekTo(Math.max(cue.startUs, Math.min(cue.startUs + cue.durationUs, timeUs)));
+  };
+
+  const editAudioCueFromKeyboard = (cueId: string, key: string, altKey: boolean, shiftKey: boolean): void => {
+    const cue = project.audioCues.find(item => item.id === cueId);
+    if (!cue || (key !== 'ArrowLeft' && key !== 'ArrowRight')) return;
+    const step = Math.max(10_000, Math.round(1_000_000 / project.export.fps));
+    const delta = key === 'ArrowRight' ? step : -step;
+    if (altKey && shiftKey) {
+      const durationUs = Math.max(10_000, Math.min(MAX_AUDIO_CUE_DURATION_US, cue.durationUs + delta));
+      const sourceDelta = durationUs - cue.durationUs;
+      updateAudioCue(cue.id, {
+        durationUs,
+        ...(!cue.loop ? { sourceOutUs: Math.max(cue.sourceInUs + 10_000, Math.min(1_200_000_000, cue.sourceOutUs + sourceDelta)) } : {})
+      });
+    } else if (altKey) {
+      const requestedDelta = Math.max(-cue.sourceInUs, Math.min(cue.durationUs - 10_000, cue.sourceOutUs - cue.sourceInUs - 10_000, delta));
+      const newStartUs = Math.max(0, Math.min(MAX_AUDIO_CUE_START_US, cue.startUs + requestedDelta));
+      const trimDelta = newStartUs - cue.startUs;
+      updateAudioCue(cue.id, {
+        startUs: newStartUs, sourceInUs: cue.sourceInUs + trimDelta,
+        durationUs: Math.min(MAX_AUDIO_CUE_DURATION_US, Math.max(10_000, cue.durationUs - trimDelta))
+      });
+    } else {
+      updateAudioCue(cue.id, { startUs: Math.max(0, Math.min(MAX_AUDIO_CUE_START_US, cue.startUs + delta)) });
+    }
   };
 
   useEffect(() => {
@@ -235,7 +324,7 @@ export function Timeline() {
         ) : null}
       </div>
       <p className="ed-timeline-help" id="ed-timeline-keyboard-help">
-        Keyboard edit: focus a scene, <kbd>Alt+←/→</kbd> trims its start; <kbd>Alt+Shift+←/→</kbd> trims its end by one frame. Changes are undoable; scene length stays above 50 ms.
+        Focus a scene or audio clip. Arrow keys move audio clips; <kbd>Alt+←/→</kbd> trims the start and <kbd>Alt+Shift+←/→</kbd> trims the end by one frame. Scene trims use the same shortcuts. Changes are undoable; clips and scenes stay above 50 ms.
       </p>
 
       <div
@@ -271,6 +360,47 @@ export function Timeline() {
           </div>
 
           <canvas ref={canvasRef} style={{ display: 'block', width: widthPx, height: 72 }} aria-hidden="true" />
+
+          {/* Independent audio cue clips */}
+          {project.audioCues.length > 0 ? (
+            <div className="ed-audio-cue-lanes" role="group" aria-label="Audio cue clips" style={{ position: 'relative', height: project.audioCues.length * (TRACK_HEIGHT + TRACK_GAP) + 4 }}>
+              {project.audioCues.map((cue, index) => (
+                <div
+                  key={cue.id}
+                  className="ed-audio-cue"
+                  data-enabled={cue.enabled ? 'true' : 'false'}
+                  data-role={cue.role}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${cue.role} audio clip ${cue.fileName}, ${formatClock(cue.startUs)} to ${formatClock(cue.startUs + cue.durationUs)}${cue.enabled ? '' : ', muted'}`}
+                  aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
+                  aria-describedby="ed-timeline-keyboard-help"
+                  style={{
+                    left: cue.startUs * pxPerUs,
+                    width: Math.max(12, cue.durationUs * pxPerUs),
+                    top: index * (TRACK_HEIGHT + TRACK_GAP),
+                    height: TRACK_HEIGHT
+                  }}
+                  onPointerDown={event => startAudioCueDrag(event, cue.id)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      seekTo(cue.startUs);
+                    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      editAudioCueFromKeyboard(cue.id, event.key, event.altKey, event.shiftKey);
+                    }
+                  }}
+                >
+                  {cue.waveform?.length ? <svg className="ed-audio-cue-waveform" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path d={cueWaveformPath(cue)} /></svg> : null}
+                  <span className="ed-audio-cue-handle left" onPointerDown={event => startAudioCueDrag(event, cue.id, 'start')} aria-hidden="true" />
+                  <span className="ed-audio-cue-label">{cue.role} · {cue.fileName}{cue.enabled ? '' : ' · muted'}</span>
+                  <span className="ed-audio-cue-handle right" onPointerDown={event => startAudioCueDrag(event, cue.id, 'end')} aria-hidden="true" />
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           {/* Lyric blocks */}
           <div style={{ position: 'relative', padding: '4px 0' }}>

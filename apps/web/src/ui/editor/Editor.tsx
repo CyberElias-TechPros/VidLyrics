@@ -281,7 +281,7 @@ export function Editor() {
   const busy = render.state === 'RENDERING' || render.state === 'ENCODING' || render.state === 'PREPARING' || render.state === 'MUXING' || render.state === 'QUEUED';
   const relinkingAudio = media.state === 'IMPORTING' || media.state === 'DECODING' || media.state === 'ANALYZING';
   const totalUs = projectTimelineDurationUs(project);
-  const hasTimelineContent = Boolean(project.audio) || media.state === 'READY' || project.lyrics.lines.length > 0 || Boolean(project.voiceover);
+  const hasTimelineContent = Boolean(project.audio) || media.state === 'READY' || project.lyrics.lines.length > 0 || Boolean(project.voiceover) || project.audioCues.length > 0;
 
   const startWithCodeTemplate = () => {
     const starter = VIDEO_TEMPLATES[0];

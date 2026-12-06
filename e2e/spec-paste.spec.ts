@@ -480,6 +480,23 @@ test('Code panel retains an unapplied draft when clicking Apply with Live off', 
   await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue(example.title);
 });
 
+test('imported audio cues appear as timeline clips with keyboard move and trim editing', async ({ page }) => {
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Audio layer', exact: true }).click();
+  await page.locator('input[accept^="audio/*,application/octet-stream"]').setInputFiles('apps/web/tests/fixtures/audio/alac24-mono.m4a');
+  const lane = page.getByRole('group', { name: 'Audio cue clips' });
+  const clip = lane.getByRole('button', { name: /sfx audio clip alac24-mono\.m4a/ });
+  await expect(clip).toBeVisible();
+  const originalLeft = await clip.evaluate(element => Number.parseFloat(getComputedStyle(element).left));
+  const originalWidth = await clip.evaluate(element => Number.parseFloat(getComputedStyle(element).width));
+  await clip.focus();
+  await clip.press('ArrowRight');
+  await expect.poll(() => clip.evaluate(element => Number.parseFloat(getComputedStyle(element).left))).toBeGreaterThan(originalLeft);
+  await clip.press('Alt+ArrowRight');
+  await expect.poll(() => clip.evaluate(element => Number.parseFloat(getComputedStyle(element).width))).toBeLessThan(originalWidth);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+});
+
 test('an imported track and its waveform are saved separately and reopen without relinking', async ({ page }) => {
   await page.goto('/app');
   await page.locator('input[type=file][accept^="audio/"]').setInputFiles('apps/web/tests/fixtures/audio/alac24-mono.m4a');
