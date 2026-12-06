@@ -1242,6 +1242,7 @@ export function LyricsPanel() {
 export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = {}) {
   const design = useEditor((s) => s.project.design);
   const audioCues = useEditor((s) => s.project.audioCues);
+  const audioBuses = useEditor((s) => s.project.audioBuses);
   const store = useEditor();
   const theme = getTheme(design.themeId);
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -1441,6 +1442,23 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
             <input className="ed-input" value={design.outro.subtitle} placeholder="Outro subtitle" onChange={(e) => store.setDesign({ outro: { ...design.outro, subtitle: e.target.value } })} aria-label="Outro subtitle" />
           </>
         ) : null}
+      </div>
+
+      <div className="ed-panel-section" aria-label="Audio buses">
+        <span className="ed-panel-label">Audio buses</span>
+        <p className="ed-hint">Cue roles route to these shared buses. Solo and mute affect preview and audio export.</p>
+        {(['dialogue', 'music', 'ambience', 'sfx'] as const).map(role => (
+          <div className="ed-audio-bus" key={role}>
+            <strong>{role}</strong>
+            <label className="ed-field">Bus gain {audioBuses[role].gain.toFixed(2)}
+              <input type="range" min="0" max="2" step="0.05" value={audioBuses[role].gain} onChange={event => store.updateAudioBus(role, { gain: Number(event.target.value) })} aria-label={`${role} bus gain`} />
+            </label>
+            <div className="ed-row">
+              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].muted} onClick={() => store.updateAudioBus(role, { muted: !audioBuses[role].muted })} aria-label={`${audioBuses[role].muted ? 'Unmute' : 'Mute'} ${role} bus`}>{audioBuses[role].muted ? 'Unmute' : 'Mute'}</button>
+              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].solo} onClick={() => store.updateAudioBus(role, { solo: !audioBuses[role].solo })} aria-label={`${audioBuses[role].solo ? 'Unsolo' : 'Solo'} ${role} bus`}>{audioBuses[role].solo ? 'Unsolo' : 'Solo'}</button>
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="ed-panel-section" aria-label="Audio layers">

@@ -1,5 +1,6 @@
 import type { Project } from '../types';
 import { PROJECT_FORMAT_VERSION } from './factory';
+import { createDefaultAudioBuses, type AudioBusMap, type AudioCueRole } from '../types';
 import { validateProject, isFutureFormat } from './schema';
 
 /**
@@ -76,6 +77,23 @@ export const MIGRATIONS: Migration[] = [
     from: 6,
     name: 'v6 -> v7: add independent composition audio cues',
     apply: (project) => ({ ...project, audioCues: Array.isArray(project.audioCues) ? project.audioCues : [] })
+  },
+  {
+    from: 7,
+    name: 'v7 -> v8: add role-routed audio buses',
+    apply: (project) => {
+      const source = project.audioBuses && typeof project.audioBuses === 'object'
+        ? project.audioBuses as Record<string, unknown>
+        : {};
+      const audioBuses = createDefaultAudioBuses();
+      for (const role of ['dialogue', 'music', 'ambience', 'sfx'] as AudioCueRole[]) {
+        const candidate = source[role];
+        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+          audioBuses[role] = { ...audioBuses[role], ...(candidate as Partial<AudioBusMap[typeof role]>) };
+        }
+      }
+      return { ...project, audioBuses };
+    }
   }
 ];
 

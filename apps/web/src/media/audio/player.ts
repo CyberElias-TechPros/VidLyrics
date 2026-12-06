@@ -66,6 +66,8 @@ export class PlaybackEngine {
   private cueMasterGain: GainNode | null = null;
   private voiceTimelineOffsetUs = 0;
   private musicMixGain = 1;
+  private musicBusGain = 1;
+  private musicBusEnabled = true;
   private speechMixGain = 0;
   private startedAt = 0;
   private wallStartedMs = 0;
@@ -113,7 +115,7 @@ export class PlaybackEngine {
     if (!Ctor) throw new Error('Web Audio is unavailable.');
     this.context = new Ctor();
     this.gain = this.context.createGain();
-    this.gain.gain.value = this.volume * this.musicMixGain;
+    this.updateMusicGain();
     this.gain.connect(this.context.destination);
     this.voiceGain = this.context.createGain();
     this.voiceGain.gain.value = this.speechMixGain;
@@ -127,7 +129,7 @@ export class PlaybackEngine {
     this.context = context;
     if (!this.gain) {
       this.gain = context.createGain();
-      this.gain.gain.value = this.volume * this.musicMixGain;
+      this.updateMusicGain();
       this.gain.connect(context.destination);
     }
     if (!this.voiceGain) {
@@ -165,7 +167,7 @@ export class PlaybackEngine {
       this.context = context;
       if (!this.gain) {
         this.gain = context.createGain();
-        this.gain.gain.value = this.volume * this.musicMixGain;
+        this.updateMusicGain();
         this.gain.connect(context.destination);
       }
       if (!this.voiceGain) {
@@ -219,6 +221,16 @@ export class PlaybackEngine {
     if (wasPlaying) this.startAudioCueSources(position);
   }
 
+  private updateMusicGain(): void {
+    if (this.gain) this.gain.gain.value = this.volume * this.musicMixGain * this.musicBusGain * (this.musicBusEnabled ? 1 : 0);
+  }
+
+  setMusicBusMix(gain: number, enabled: boolean): void {
+    this.musicBusGain = Number.isFinite(gain) ? Math.max(0, Math.min(2, gain)) : 0;
+    this.musicBusEnabled = enabled;
+    this.updateMusicGain();
+  }
+
   /** Update playback-only ducking and timeline placement without rebuilding PCM. */
   setVoiceoverMix(options: { enabled: boolean; timelineOffsetUs: number; musicGain: number; speechGain: number }): void {
     const offsetChanged = this.voiceTimelineOffsetUs !== options.timelineOffsetUs;
@@ -228,7 +240,7 @@ export class PlaybackEngine {
     this.voiceTimelineOffsetUs = Number.isFinite(options.timelineOffsetUs) ? options.timelineOffsetUs : 0;
     this.musicMixGain = options.enabled ? Math.max(0, Math.min(2, options.musicGain)) : 1;
     this.speechMixGain = options.enabled ? Math.max(0, Math.min(2, options.speechGain)) : 0;
-    if (this.gain) this.gain.gain.value = this.volume * this.musicMixGain;
+    if (this.gain) this.updateMusicGain();
     if (this.voiceGain) this.voiceGain.gain.value = this.speechMixGain;
     if (wasPlaying && (offsetChanged || speechWasEnabled !== (this.speechMixGain > 0))) void this.play(position);
   }
@@ -457,7 +469,7 @@ export class PlaybackEngine {
 
   setVolume(value: number): void {
     this.volume = Math.max(0, Math.min(1, value));
-    if (this.gain) this.gain.gain.value = this.volume * this.musicMixGain;
+    if (this.gain) this.updateMusicGain();
     if (this.cueMasterGain) this.cueMasterGain.gain.value = this.volume;
   }
 

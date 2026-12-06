@@ -318,8 +318,25 @@ export interface AssetRecord {
 
 export type VoiceoverMode = 'timed' | 'sequential';
 
-/** Local, generated voiceover audio and its reproducible mix settings. */
+/** Shared routing roles for independent local audio cues and generated dialogue. */
 export type AudioCueRole = 'dialogue' | 'music' | 'ambience' | 'sfx';
+
+export interface AudioBusConfig {
+  gain: number;
+  muted: boolean;
+  solo: boolean;
+}
+
+export type AudioBusMap = Record<AudioCueRole, AudioBusConfig>;
+
+export function createDefaultAudioBuses(): AudioBusMap {
+  return {
+    dialogue: { gain: 1, muted: false, solo: false },
+    music: { gain: 1, muted: false, solo: false },
+    ambience: { gain: 1, muted: false, solo: false },
+    sfx: { gain: 1, muted: false, solo: false }
+  };
+}
 
 /** Local PCM source placed on the project composition clock; media bytes remain in IndexedDB. */
 export interface AudioCue {
@@ -417,6 +434,8 @@ export interface Project {
   voiceover: VoiceoverMeta | null;
   /** Independently timed local source clips layered over the composition. */
   audioCues: AudioCue[];
+  /** Role-routed bus controls shared by cues and the legacy music/voice tracks. */
+  audioBuses: AudioBusMap;
   /** Reusable whole-image character/prop presets owned by this project. */
   characters: CharacterDefinition[];
   lyrics: LyricsState;

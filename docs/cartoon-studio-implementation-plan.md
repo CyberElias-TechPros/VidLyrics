@@ -1,6 +1,6 @@
 # VidLyrics Cartoon Studio — Implementation Plan
 
-**Status:** Phase 0 is recorded complete. Phase 1 sprite rendering and substantial Phase 2 storyboard authoring are implemented; browser-dependent acceptance gates remain open. Phase 4 now has a minimal project-local whole-image preset registry/reuse flow and deterministic idle/walk/jump actions; staging guides are preview-only. Phase 3 now has a validated project audio-cue model, local cue import/editor, preview scheduling, offline export mixing and draggable/keyboard-editable timeline clips (format v7) with compact cue waveform thumbnails; solo/bus controls and browser acceptance remain incomplete. Named action clips and the full character system, plus Phases 3 and 5–7, remain incomplete. Phase 8 remains demand-gated.
+**Status:** Phase 0 is recorded complete. Phase 1 sprite rendering and substantial Phase 2 storyboard authoring are implemented; browser-dependent acceptance gates remain open. Phase 4 now has a minimal project-local whole-image preset registry/reuse flow and deterministic idle/walk/jump actions; staging guides are preview-only. Phase 3 now has a validated project audio-cue model, local cue import/editor, preview scheduling, offline export mixing and draggable/keyboard-editable timeline clips (format v8) with compact cue waveform thumbnails and persisted role-routed audio buses; browser acceptance remains incomplete. Named action clips and the full character system, plus Phases 3 and 5–7, remain incomplete. Phase 8 remains demand-gated.
 
 **Pre-feature baseline (2026-12-05):** `npm ci` completed; `npm run verify` passed (lint, web/worker typecheck, 16 test files / 217 tests, app-only production build). Build reports large-chunk warnings; npm reported 18 dependency audit findings. This is the historical clean baseline; subsequent sections record cartoon feature work and current verification.
 
@@ -56,7 +56,9 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 
 **Implementation continuation 7 (2026-12-05):** Added local audio-cue import, project-asset persistence, a design-panel cue editor (role, timeline position/duration, source trims, gain, fades, loop, enable and remove), undoable store commands, local preview scheduling, and export mixing through the deterministic PCM mixer. Cue durations now bound loops and extend the composition timeline/export range. Cached decoded cue PCM avoids re-decoding for control edits; missing/unsupported assets remain in project data and export warns rather than silently deleting them. `npm run verify` passes 248 tests across 17 files (lint, web/worker typechecks, tests and production build); `git diff --check` passes. The production build still reports its known large-chunk warning. Browser E2E remains unavailable due to missing `libnspr4.so`.
 
-**Implementation continuation 8 (2026-12-05):** Added compact normalized cue peak envelopes to the project file and waveform thumbnails to the timeline. Independent audio cue lanes support pointer-drag repositioning, edge trims, keyboard movement and Alt/Alt+Shift frame-based trim commands; edits share undoable cue store actions. Roles are labeled and muted cues are visually distinct. Added store regression coverage for add/edit/remove and undo/redo, plus an authored browser test for import and keyboard timeline editing. Latest targeted checks pass 249 unit tests across 17 files; Playwright discovers 34 tests. Full browser runtime remains blocked by missing `libnspr4.so`; solo/bus routing and browser playback/export acceptance remain unfinished.
+**Implementation continuation 8 (2026-12-05):** Added compact normalized cue peak envelopes to the project file and waveform thumbnails to the timeline. Independent audio cue lanes support pointer-drag repositioning, edge trims, keyboard movement and Alt/Alt+Shift frame-based trim commands; edits share undoable cue store actions. Roles are labeled and muted cues are visually distinct. Added store regression coverage for add/edit/remove and undo/redo, plus an authored browser test for import and keyboard timeline editing. `npm run verify` passes 249 unit tests across 17 files; Playwright discovers 34 tests. Full browser runtime remains blocked by missing `libnspr4.so`.
+
+**Implementation continuation 9 (2026-12-05):** Added project format v8 role-routed audio buses with an additive v7→v8 migration and current-format Moonbot fixture. Dialogue, music, ambience and SFX roles each have undoable bus gain, mute and solo controls; cue routing applies consistently to preview and offline export, and the legacy music/voice tracks share the music/dialogue buses. A soloed bus isolates that role; mute still wins for the muted bus. Added pure bus-routing/gain tests and an authored E2E assertion for solo isolation. Latest `npm run verify` passes 250 tests across 17 files; Playwright discovers 34 tests. Browser acceptance and per-cue routing refinements remain open.
 
 ## 0. Repository baseline and technical decisions
 
@@ -68,7 +70,7 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 - Renderer: Canvas 2D; `computeFrameState` and `renderFrame` are deterministic and shared by preview and WebCodecs export.
 - Audio: browser decoding/analysis, Piper voice generation in a worker, narration mix, WebCodecs export/muxing.
 - Existing visual vocabulary: typed caption/title/stat/bullets/quote/code/chart layouts, transitions, image backgrounds, theme and aspect-ratio presets.
-- Project format is v7 with explicit v3→v4 sprite, v4→v5 character-preset, v5→v6 whole-image action and v6→v7 audio-cue migration steps; video-as-code spec is v3 and v1/v2 inputs remain accepted. Projects are safety-validated and unknown project keys are stripped.
+- Project format is v8 with explicit v3→v4 sprite, v4→v5 character-preset, v5→v6 whole-image action, v6→v7 audio-cue and v7→v8 audio-bus migration steps; video-as-code spec is v3 and v1/v2 inputs remain accepted. Projects are safety-validated and unknown project keys are stripped.
 - Whole-image sprite placements now provide a first independent character/prop layer. Reusable character definitions, action clips, rigging and independent scene-level object tracks remain future work.
 
 ### 0.2 Stack selection (add dependencies only when an acceptance test requires them)
@@ -262,7 +264,8 @@ Users can build a multi-scene story without manually editing JSON, undo/reorder 
    - [x] Add a first cue editor for trim, role, gain, fades, loop, enable/mute, remove and undo.
    - [x] Add draggable timeline cue clips with pointer trims and keyboard move/trim commands.
    - [x] Persist compact normalized cue peak envelopes and draw timeline waveform thumbnails.
-   - [ ] Add solo and per-track bus/routing controls; browser playback/export acceptance remains open.
+   - [x] Add role-routed dialogue/music/ambience/SFX buses with gain, mute, solo and undoable controls across preview and export.
+   - [ ] Validate playback/export behavior in a supported browser; continue bus ergonomics and per-cue routing refinements.
 2. Support dialogue, narration, music, ambience and SFX track roles without assuming one file per role.
 3. Mix deterministically offline at a chosen sample rate; document clipping/limiting policy and channel layout.
 4. Duck music under dialogue with attack/release and user override; test crossfades and overlapping cues.

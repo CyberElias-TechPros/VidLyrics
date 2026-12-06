@@ -5,7 +5,7 @@ import { getSceneStarter, type SceneStarterId } from '../core/lyrics/sceneStarte
 import { importLines } from '../core/lyrics/importLines';
 import { create } from 'zustand';
 import type {
-  AppError, AudioCue, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
+  AppError, AudioBusConfig, AudioCue, AudioCueRole, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
 } from '../core/types';
 import type { TranscriptCue } from '../core/lyrics/transcript';
 import { splitScriptToTimedScenes, timeScenesSequentially, type ScriptSplitOptions } from '../core/lyrics/script';
@@ -127,6 +127,7 @@ export interface EditorState {
   addAudioCue: (cue: AudioCue) => void;
   updateAudioCue: (cueId: string, patch: Partial<Omit<AudioCue, 'id' | 'assetId'>>) => void;
   removeAudioCue: (cueId: string) => void;
+  updateAudioBus: (role: AudioCueRole, patch: Partial<AudioBusConfig>) => void;
 
   /* lyrics & programmatic scenes */
   setLyricsFromText: (text: string, source: Project['lyrics']['source'], fileName?: string | null) => boolean;
@@ -321,6 +322,12 @@ export const useEditor = create<EditorState>((set, get) => ({
   },
   removeAudioCue: (cueId) => {
     get().commit('Remove audio cue', project => ({ ...project, audioCues: project.audioCues.filter(cue => cue.id !== cueId) }));
+  },
+  updateAudioBus: (role, patch) => {
+    get().commit(`Edit ${role} audio bus`, project => ({
+      ...project,
+      audioBuses: { ...project.audioBuses, [role]: { ...project.audioBuses[role], ...patch } }
+    }), { coalesceKey: `audio-bus:${role}` });
   },
 
   setLyricsFromText: (text, source, fileName = null) => {

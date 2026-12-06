@@ -498,6 +498,10 @@
 }
 .ed-panel-section { display: grid; gap: var(--sp-2); }
 .ed-cue-card { min-width: 0; display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); }
+.ed-audio-bus { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); }
+.ed-audio-bus .ed-row { display: flex; gap: var(--sp-2); }
+.ed-audio-bus .ed-row > button { flex: 1; }
+.ed-audio-bus button[aria-pressed='true'] { border-color: var(--amber); color: var(--amber); }
 .ed-cue-card legend { max-width: 100%; overflow-wrap: anywhere; color: var(--text); font-size: var(--step--1); }
 .ed-panel-label {
   font-family: var(--font-mono);

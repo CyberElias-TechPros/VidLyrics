@@ -35,6 +35,13 @@ describe('timed media production', () => {
     expect(useEditor.getState().project.audioCues).toEqual([]);
     useEditor.getState().undo();
     expect(useEditor.getState().project.audioCues[0]).toMatchObject({ id: cue.id, assetId: cue.assetId });
+
+    useEditor.getState().updateAudioBus('music', { gain: 0.4, solo: true });
+    expect(useEditor.getState().project.audioBuses.music).toMatchObject({ gain: 0.4, solo: true, muted: false });
+    useEditor.getState().undo();
+    expect(useEditor.getState().project.audioBuses.music).toMatchObject({ gain: 1, solo: false, muted: false });
+    useEditor.getState().redo();
+    expect(useEditor.getState().project.audioBuses.music).toMatchObject({ gain: 0.4, solo: true });
   });
 
   it('offers a deletion-specific undo action that cannot undo a newer edit', () => {

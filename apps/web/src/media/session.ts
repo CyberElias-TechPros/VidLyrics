@@ -2,6 +2,7 @@ import type { AssetRecord, AudioCueRole, Line, Project, VoiceoverMeta, Voiceover
 import { usFromMs, usFromSeconds } from '../core/time';
 import { bundledVoice, DEFAULT_VOICE_B } from '../core/audio/voices';
 import { decodeWav } from '../core/audio/wav';
+import { effectiveAudioBusGain, isAudioBusAudible } from '../core/audio/buses';
 import { mixAudioLayers, mixVoiceover, renderStandaloneVoiceover, voiceoverSourceSignature, type AudioLayerInput } from '../core/audio/voiceover';
 import { whisperSegmentsToCues, untimedTranscriptCue } from '../core/lyrics/transcript';
 import { applyMeasuredVoiceoverCues, spokenTextForScene } from '../core/lyrics/script';
@@ -148,9 +149,12 @@ function syncVoiceoverPlayback(): void {
   if (!engine) return;
   const project = useEditor.getState().project;
   engine.setVirtualDuration(timelineDurationUs());
+  const musicBus = project.audioBuses.music;
   const meta = project.voiceover;
   const loaded = voiceoverAudio;
   const current = !!meta && isVoiceoverCurrent(project) && loaded?.assetId === meta.assetId;
+  const musicDuckGain = current && meta?.enabled && project.audio ? meta.musicGain : 1;
+  engine.setMusicBusMix(effectiveAudioBusGain(musicDuckGain, musicBus.gain), isAudioBusAudible(project.audioBuses, 'music'));
 
   if (!current || !meta || !loaded) {
     if (engineVoiceoverAssetId !== null) engine.setVoiceoverBuffer(null, 0);
@@ -166,8 +170,8 @@ function syncVoiceoverPlayback(): void {
   engine.setVoiceoverMix({
     enabled: meta.enabled,
     timelineOffsetUs: voiceoverTimelineOffsetUs(project),
-    musicGain: project.audio ? meta.musicGain : 0,
-    speechGain: meta.speechGain
+    musicGain: project.audio ? 1 : 0,
+    speechGain: isAudioBusAudible(project.audioBuses, 'dialogue') ? effectiveAudioBusGain(meta.speechGain, project.audioBuses.dialogue.gain) : 0
   });
 }
 
@@ -300,7 +304,7 @@ const audioCuePcmCache = new Map<string, Omit<AudioCuePlaybackInput, 'cue'>>();
 
 async function hydrateAudioCuesFromStorage(): Promise<void> {
   const project = useEditor.getState().project;
-  const signature = JSON.stringify(project.audioCues);
+  const signature = JSON.stringify({ cues: project.audioCues, audioBuses: project.audioBuses });
   if (signature === audioCueHydrationSignature) return;
   audioCueHydrationSignature = signature;
   const hydrationId = ++audioCueHydrationEpoch;
@@ -308,11 +312,13 @@ async function hydrateAudioCuesFromStorage(): Promise<void> {
   const projectId = project.id;
   const hydrated: AudioCuePlaybackInput[] = [];
   for (const cue of project.audioCues) {
-    if (!cue.enabled) continue;
+    if (!cue.enabled || !isAudioBusAudible(project.audioBuses, cue.role)) continue;
+    const bus = project.audioBuses[cue.role];
+    const routedCue = { ...cue, gain: effectiveAudioBusGain(cue.gain, bus.gain) };
     try {
       const cached = audioCuePcmCache.get(cue.assetId);
       if (cached) {
-        hydrated.push({ cue, ...cached });
+        hydrated.push({ cue: routedCue, ...cached });
         continue;
       }
       const payload = await getAssetPayload(cue.assetId);
@@ -323,7 +329,7 @@ async function hydrateAudioCuesFromStorage(): Promise<void> {
       if (hydrationId !== audioCueHydrationEpoch || epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
       const pcm = { interleaved: decodedCue.interleaved, sampleRate: decodedCue.sampleRate, channels: decodedCue.channels };
       audioCuePcmCache.set(cue.assetId, pcm);
-      hydrated.push({ cue, ...pcm });
+      hydrated.push({ cue: routedCue, ...pcm });
     } catch {
       // Keep unavailable cues in project data; export emits a warning for them.
     }
@@ -372,7 +378,7 @@ useEditor.subscribe((state, previous) => {
   } else if (state.project.voiceover?.assetId !== previous.project.voiceover?.assetId) {
     void hydrateVoiceoverFromStorage();
   }
-  if (state.project.audioCues !== previous.project.audioCues) void hydrateAudioCuesFromStorage();
+  if (state.project.audioCues !== previous.project.audioCues || state.project.audioBuses !== previous.project.audioBuses) void hydrateAudioCuesFromStorage();
   if (state.project !== previous.project && engine) syncVoiceoverPlayback();
 });
 
@@ -1378,7 +1384,8 @@ export function estimateCurrentExport() {
 async function decodeProjectAudioCueLayers(project: Project, isCurrent: () => boolean): Promise<AudioLayerInput[]> {
   const layers: AudioLayerInput[] = [];
   for (const cue of project.audioCues) {
-    if (!cue.enabled) continue;
+    if (!cue.enabled || !isAudioBusAudible(project.audioBuses, cue.role)) continue;
+    const bus = project.audioBuses[cue.role];
     if (!isCurrent()) throw new ExportError('Export was cancelled.', 'CANCELLED');
     try {
       const payload = await getAssetPayload(cue.assetId);
@@ -1388,7 +1395,7 @@ async function decodeProjectAudioCueLayers(project: Project, isCurrent: () => bo
       if (!isCurrent()) throw new ExportError('Export was cancelled.', 'CANCELLED');
       layers.push({
         samples: audio.interleaved, sampleRate: audio.sampleRate, channels: audio.channels,
-        timelineStartUs: cue.startUs, durationUs: cue.durationUs, gain: cue.gain, sourceInUs: cue.sourceInUs,
+        timelineStartUs: cue.startUs, durationUs: cue.durationUs, gain: effectiveAudioBusGain(cue.gain, bus.gain), sourceInUs: cue.sourceInUs,
         sourceOutUs: cue.sourceOutUs, fadeInUs: cue.fadeInUs, fadeOutUs: cue.fadeOutUs, loop: cue.loop
       });
     } catch (error) {
@@ -1469,16 +1476,16 @@ export async function runExport(): Promise<void> {
     if (project.export.includeAudio) {
       const cueLayers = await decodeProjectAudioCueLayers(project, isCurrentExport);
       const layers: AudioLayerInput[] = [...cueLayers];
-      if (project.audio && decoded) {
+      if (project.audio && decoded && isAudioBusAudible(project.audioBuses, 'music')) {
         layers.push({
           samples: decoded.interleaved, sampleRate: decoded.sampleRate, channels: decoded.channels,
-          timelineStartUs: 0, gain: includeVoiceover && voiceoverMeta ? voiceoverMeta.musicGain : 1
+          timelineStartUs: 0, gain: effectiveAudioBusGain(includeVoiceover && voiceoverMeta ? voiceoverMeta.musicGain : 1, project.audioBuses.music.gain)
         });
       }
-      if (includeVoiceover && voiceoverMeta && voiceoverAudio) {
+      if (includeVoiceover && voiceoverMeta && voiceoverAudio && isAudioBusAudible(project.audioBuses, 'dialogue')) {
         layers.push({
           samples: voiceoverAudio.pcm, sampleRate: voiceoverAudio.sampleRate, channels: 1,
-          timelineStartUs: voiceoverTimelineOffsetUs(project), gain: voiceoverMeta.speechGain
+          timelineStartUs: voiceoverTimelineOffsetUs(project), gain: effectiveAudioBusGain(voiceoverMeta.speechGain, project.audioBuses.dialogue.gain)
         });
       }
       if (layers.length > 0) {

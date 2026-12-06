@@ -4,6 +4,8 @@ import { computePeaks, peaksInRange, decimate, serialisePeaks, deserialisePeaks 
 import { computeSpectrum, melBandEdges, bandsAt, energyAt } from '../src/core/audio/spectrum';
 import { detectBeatGrid, onsetEnvelope, nearestBeat, beatStrength } from '../src/core/audio/beats';
 import { usFromSeconds } from '../src/core/time';
+import { createDefaultAudioBuses } from '../src/core/types';
+import { effectiveAudioBusGain, isAudioBusAudible } from '../src/core/audio/buses';
 
 function sine(seconds: number, sampleRate: number, frequency: number, amplitude = 0.5): Float32Array {
   const length = Math.floor(seconds * sampleRate);
@@ -29,6 +31,20 @@ function clickTrack(bpm: number, seconds: number, sampleRate = 22050): Float32Ar
   }
   return out;
 }
+
+describe('audio buses', () => {
+  it('applies mute, role solo isolation and bounded track-to-bus gain', () => {
+    const buses = createDefaultAudioBuses();
+    expect(isAudioBusAudible(buses, 'music')).toBe(true);
+    buses.music.solo = true;
+    expect(isAudioBusAudible(buses, 'music')).toBe(true);
+    expect(isAudioBusAudible(buses, 'sfx')).toBe(false);
+    buses.music.muted = true;
+    expect(isAudioBusAudible(buses, 'music')).toBe(false);
+    expect(effectiveAudioBusGain(1.5, 1.5)).toBe(2);
+    expect(effectiveAudioBusGain(1, Number.NaN)).toBe(0);
+  });
+});
 
 describe('fft', () => {
   it('computes power-of-two sizes', () => {

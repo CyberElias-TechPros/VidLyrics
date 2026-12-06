@@ -245,6 +245,19 @@ const audioCueSchema = z.object({
   }
 });
 
+const audioBusSchema = z.object({
+  gain: z.number().finite().min(0).max(2),
+  muted: z.boolean(),
+  solo: z.boolean()
+});
+
+const audioBusesSchema = z.object({
+  dialogue: audioBusSchema,
+  music: audioBusSchema,
+  ambience: audioBusSchema,
+  sfx: audioBusSchema
+});
+
 const voiceoverSchema = z.object({
   assetId: z.string().min(1).max(128),
   fileName: z.string().max(512),
@@ -294,6 +307,7 @@ export const projectSchema = z.object({
   audio: audioSchema.nullable(),
   voiceover: voiceoverSchema.nullable(),
   audioCues: z.array(audioCueSchema).max(256),
+  audioBuses: audioBusesSchema,
   characters: z.array(characterDefinitionSchema).max(64),
   lyrics: z.object({
     source: z.enum(['user', 'file', 'asr', 'script', 'spec', 'empty']),

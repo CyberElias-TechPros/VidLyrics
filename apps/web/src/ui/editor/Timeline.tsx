@@ -53,6 +53,8 @@ function cueWaveformPath(cue: AudioCue): string {
 export function Timeline() {
   const peaks = useEditor((s) => s.peaks);
   const project = useEditor((s) => s.project);
+  const audioBuses = project.audioBuses;
+  const audioSoloActive = Object.values(audioBuses).some(bus => bus.solo);
   const lines = project.lyrics.lines;
   const zoom = project.ui.zoomPxPerSecond;
   const setZoom = useEditor((s) => s.setZoom);
@@ -364,15 +366,18 @@ export function Timeline() {
           {/* Independent audio cue clips */}
           {project.audioCues.length > 0 ? (
             <div className="ed-audio-cue-lanes" role="group" aria-label="Audio cue clips" style={{ position: 'relative', height: project.audioCues.length * (TRACK_HEIGHT + TRACK_GAP) + 4 }}>
-              {project.audioCues.map((cue, index) => (
+              {project.audioCues.map((cue, index) => {
+                const bus = audioBuses[cue.role];
+                const audible = cue.enabled && !bus.muted && (!audioSoloActive || bus.solo);
+                return (
                 <div
                   key={cue.id}
                   className="ed-audio-cue"
-                  data-enabled={cue.enabled ? 'true' : 'false'}
+                  data-enabled={audible ? 'true' : 'false'}
                   data-role={cue.role}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${cue.role} audio clip ${cue.fileName}, ${formatClock(cue.startUs)} to ${formatClock(cue.startUs + cue.durationUs)}${cue.enabled ? '' : ', muted'}`}
+                  aria-label={`${cue.role} audio clip ${cue.fileName}, ${formatClock(cue.startUs)} to ${formatClock(cue.startUs + cue.durationUs)}${audible ? '' : ', muted'}`}
                   aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
                   aria-describedby="ed-timeline-keyboard-help"
                   style={{
@@ -395,10 +400,11 @@ export function Timeline() {
                 >
                   {cue.waveform?.length ? <svg className="ed-audio-cue-waveform" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path d={cueWaveformPath(cue)} /></svg> : null}
                   <span className="ed-audio-cue-handle left" onPointerDown={event => startAudioCueDrag(event, cue.id, 'start')} aria-hidden="true" />
-                  <span className="ed-audio-cue-label">{cue.role} · {cue.fileName}{cue.enabled ? '' : ' · muted'}</span>
+                  <span className="ed-audio-cue-label">{cue.role} · {cue.fileName}{audible ? '' : ' · muted'}</span>
                   <span className="ed-audio-cue-handle right" onPointerDown={event => startAudioCueDrag(event, cue.id, 'end')} aria-hidden="true" />
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : null}
 

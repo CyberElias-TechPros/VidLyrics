@@ -1,13 +1,13 @@
 {
   "kind": "vidlyrics.project",
-  "formatVersion": 7,
+  "formatVersion": 8,
   "app": {
     "name": "Lyrics Video Studio",
     "version": "1.0.0"
   },
   "exportedAt": 1700000000000,
   "project": {
-    "formatVersion": 7,
+    "formatVersion": 8,
     "id": "prj_moonbot_sample",
     "createdAt": 1700000000000,
     "updatedAt": 1700000000000,
@@ -542,7 +542,29 @@
       "lastPlayheadUs": 0
     },
     "characters": [],
-    "audioCues": []
+    "audioCues": [],
+    "audioBuses": {
+      "dialogue": {
+        "gain": 1,
+        "muted": false,
+        "solo": false
+      },
+      "music": {
+        "gain": 1,
+        "muted": false,
+        "solo": false
+      },
+      "ambience": {
+        "gain": 1,
+        "muted": false,
+        "solo": false
+      },
+      "sfx": {
+        "gain": 1,
+        "muted": false,
+        "solo": false
+      }
+    }
   },
   "assets": [
     {
