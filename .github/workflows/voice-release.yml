@@ -26,6 +26,20 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:release-voice
+      - name: Annotate speech browser test failures
+        if: failure()
+        run: node tools/report-playwright-failures.mjs test-results/release-results.json
+      - name: Preserve speech failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speech-playwright-failure-traces
+          path: |
+            test-results/release-results.json
+            test-results/**/trace.zip
+            test-results/**/test-failed-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Render restored two-voice project through native fallback
         run: |
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi

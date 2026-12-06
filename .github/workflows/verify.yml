@@ -19,6 +19,20 @@ jobs:
       - run: npm run verify
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - name: Annotate browser test failures
+        if: failure()
+        run: node tools/report-playwright-failures.mjs test-results/e2e-results.json
+      - name: Preserve browser failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-traces
+          path: |
+            test-results/e2e-results.json
+            test-results/**/trace.zip
+            test-results/**/test-failed-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Check native render fallback against the exported song project
         run: |
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
