@@ -459,6 +459,7 @@ test('exports and reopens a reordered storyboard project without changing scene 
 });
 
 test('exports a pasted portrait scene and outro as an MP4 without an audio track', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto('/app');
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
@@ -467,6 +468,12 @@ test('exports a pasted portrait scene and outro as an MP4 without an audio track
     outro: { title: 'Walk in Grace', subtitle: example.outro.subtitle, duration: 1 }
   }));
   await page.getByRole('button', { name: 'Apply video spec' }).click();
+  await page.getByRole('button', { name: 'Storyboard', exact: true }).click();
+  await page.getByRole('button', { name: 'Select scene 1: A visible quotation.' }).click();
+  await page.getByRole('button', { name: 'Add image', exact: true }).click();
+  await page.getByLabel('Add character or prop image').setInputFiles('examples/assets/moonbot.png');
+  await expect(page.getByText(/Sprite 1 · moonbot.png/)).toBeVisible();
+  await page.getByRole('tab', { name: 'export', exact: true }).click();
   const [file] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Export video', exact: true }).click()
@@ -475,6 +482,37 @@ test('exports a pasted portrait scene and outro as an MP4 without an audio track
   const data = readFileSync((await file.path())!);
   expect(data.toString('ascii', 4, 8)).toBe('ftyp');
   expect(data.includes(Buffer.from('mdat'))).toBe(true);
+
+  const player = await page.context().newPage();
+  await player.setContent('<input type="file"><video muted playsinline></video>');
+  await player.locator('input').setInputFiles((await file.path())!);
+  const frame = await player.evaluate(async () => {
+    const video = document.querySelector('video')!;
+    const file = document.querySelector('input')!.files![0]!;
+    const objectUrl = URL.createObjectURL(file);
+    const metadata = new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject(new Error('The exported MP4 could not be decoded by this browser.'));
+    });
+    video.src = objectUrl;
+    await metadata;
+    video.currentTime = 0.5;
+    await new Promise<void>(resolve => { video.onseeked = () => resolve(); });
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(video, 0, 0);
+    const pixels = context.getImageData(100, 320, 120, 180).data;
+    let warmSpritePixels = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i]! > 175 && pixels[i + 1]! > 100 && pixels[i + 2]! < 130) warmSpritePixels += 1;
+    }
+    URL.revokeObjectURL(objectUrl);
+    return { width: video.videoWidth, height: video.videoHeight, warmSpritePixels };
+  });
+  expect(frame).toMatchObject({ width: 320, height: 568 });
+  expect(frame.warmSpritePixels).toBeGreaterThan(100);
 });
 
 

@@ -31,12 +31,12 @@
 - [x] Add rotation, opacity and z-order controls in the placement UI.
 - [x] Add per-sprite replace and remove actions.
 - [x] Add a local image library picker so imported art can be reused across scenes/projects without re-uploading.
-- [ ] Verify image persistence through an actual IndexedDB browser save/reopen cycle and MP4 export.
-- [x] Add a Playwright test covering sprite import, reuse from the local image library, asset storage, project persistence and reopen (test discovery succeeds; execution remains blocked below).
-- [ ] Runtime-verify image persistence and MP4 sprite output in a browser; test is authored, but Chromium is unavailable in this sandbox.
-- [x] Add a licensed example cartoon project/assets (CC0 Moonbot artwork and three-scene project are included; runtime asset hydration/export remains unverified).
+- [x] Verify image persistence through an actual IndexedDB browser save/reopen cycle with the sprite-persistence Playwright flow; CI browser E2E passed on `385dec5`.
+- [ ] Verify sprite visibility and placement in a decoded exported MP4; a browser E2E now exports the portrait project and inspects decoded pixels, pending CI confirmation.
+- [x] Add a Playwright test covering sprite import, reuse from the local image library, asset storage, project persistence and reopen; executed successfully in CI.
+- [x] Add a licensed example cartoon project/assets (CC0 Moonbot artwork and three-scene project); browser E2E imports its artwork and opens the project successfully.
 
-Browser E2E cannot run in this sandbox. No system Chromium is installed; a temporary npm-packaged Chromium attempt also failed to launch because the runtime is missing `libnspr4.so`. The authored tests are therefore not verified at runtime. Run `npx playwright install --with-deps chromium` in an environment with package-download and OS-library access before relying on E2E results.
+All 34 authored Playwright tests passed in GitHub Actions on `385dec5`, including responsive and mobile viewport assertions; the speech-export release check also passed. This sandbox’s local Chromium remains unavailable because `libnspr4.so` is missing. CI browser coverage is not a substitute for manual checks on physical devices, other browser engines, or human listening review.
 
 A selected-scene panel now supports sprite import, placement, motion, rotation, opacity, layer order, replacement, and removal. This is still a whole-image sprite workflow; rigging and scene-level independent object tracks remain future work.
 
@@ -68,7 +68,9 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 
 **Implementation continuation 13 (2026-12-05):** Wired project tab-presence coordination into the editor and surfaced a persistent warning whenever the same project is open elsewhere, since independent browser tabs still use last-writer-wins storage. Repaired deterministic primary election, newcomer discovery/reply, crash pruning, close notifications and localStorage fallback; messages contain only opaque IDs/timestamps, never project content. Added cross-tab presence/election/close and project-isolation tests. `npm run verify` passes 256 tests across 18 files; Playwright lists 34 tests. Browser E2E runtime remains blocked by missing `libnspr4.so`.
 
-**Implementation continuation 14 (2026-12-07):** Addressed the latest browser-CI issues with project-scoped composer/code draft retention, an explicit export-panel render action, persistent sample artwork fallback, accessible route-error semantics, and test selector/navigation fixes. Updated the sprite-persistence E2E to reopen into the script panel, select the intended scene, and service native preset confirmations immediately; the CI reporter now includes recent Playwright step titles for actionable timeout triage. `npm run verify` passes locally (lint, web/worker typechecks, 256 unit tests, production build), and Playwright discovers 34 tests. The full browser verify E2E and production speech-export release-check both pass in GitHub Actions on `27d836d`; local Chromium execution remains blocked by missing `libnspr4.so`. The production build still reports its known large-chunk warning.
+**Implementation continuation 14 (2026-12-05):** Addressed browser-CI issues with project-scoped composer/code draft retention, an explicit export-panel render action, persistent sample artwork fallback, accessible route-error semantics, and mobile/test navigation fixes. Updated the sprite-persistence E2E to reopen into the script panel, select the intended scene, and service native preset confirmations immediately; the CI reporter now includes recent Playwright step titles for actionable timeout triage. Local `npm run verify` passes (lint, web/worker typechecks, 256 unit tests, production build), and Playwright discovers 34 tests. GitHub Actions verify E2E and production speech-export release-check both pass on `27d836d`; local Chromium remains unavailable due to missing `libnspr4.so`. The production build still reports its known large-chunk warning.
+
+**Implementation continuation 15 (2026-12-05):** Updated checkout, Node setup, and artifact-upload workflows to their v5 releases, removing the Node 20 deprecation warning. Local `npm run verify` passes with 256 tests, and the updated workflows pass on `385dec5`: 34 browser E2E tests, production speech-export release-check, Vercel preview, and CodeRabbit. The PR remains open and unmerged. Remaining acceptance work is physical-device/non-Chromium review, human listening, and sprite visibility validation in a decoded exported MP4; the bundle-size warning remains.
 
 ## 0. Repository baseline and technical decisions
 
@@ -192,9 +194,10 @@ Baseline tests pass, timebase is documented, asset policy is explicit, and no ex
 5. Show missing assets and an image relink action.
 6. Add one authored sample storyboard and a no-art fallback template.
    - [x] Add the original three-scene Moonbot sample project plus a reusable 128×160 transparent PNG; CC0 provenance and a stdlib-based artwork generator are included under `examples/assets/`.
-   - [x] Add an asset-manifest validation test and an E2E scenario that imports the PNG before opening the sample project; browser execution remains blocked by missing Chromium.
+   - [x] Add an asset-manifest validation test and an E2E scenario that imports the PNG before opening the sample project; verified in the passing CI browser suite on `385dec5`.
    - [x] Add a landing-page Moonbot sample still rendered from the downloaded sample project and asset through shared `buildScene`/`renderFrame`; dynamically load rendering code and cap preview backing resolution. Author E2E assertions for the rendered canvas and paired downloads.
-   - [ ] Runtime-verify sprite hydration, persistence/reopen and MP4 output for the licensed sample in a real browser.
+   - [x] Verify licensed sample sprite hydration and project reopen in CI browser E2E on `385dec5`.
+   - [ ] Verify the licensed sample’s sprite placement in a decoded MP4 export.
 
 ### Gate
 
@@ -219,15 +222,18 @@ A user can import a transparent PNG, add two sprite placements to different scen
    - [x] Add lazy, accessible midpoint thumbnails rendered by the shared `renderFrame` path; thumbnail assets resolve from the local image cache.
    - [x] Add direct storyboard controls for scene duration and transition; duration updates preserve valid word cues and use undoable store commands.
    - [x] Keep storyboard/list action hit areas at 44×44px on mobile; wrap control groups to avoid collapsing text columns. Author a touch-target assertion.
-   - [ ] Runtime-check thumbnail rendering, duration/transition editing, persistence, touch-target size and undo across aspect ratios and image-backed scenes; Playwright coverage is authored, but Chromium is unavailable in this sandbox.
+   - [x] Verify storyboard thumbnails, duration/transition edits, persistence/undo, and 44px touch targets through the CI browser suite on `385dec5`; the suite includes responsive crop-preview cases at 320–1440px.
+   - [ ] Check these workflows on physical devices and non-Chromium browser engines.
 4. Define scene-boundary rules: no accidental gaps/overlaps; explicit overlap allowed only for transitions; clamp cues to composition bounds.
    - [x] Add a deterministic, non-mutating boundary analyzer for script/spec scenes; sort by start time and stable ID, report pauses of at least 500ms without treating silence as an error, classify overlaps by the incoming scene's explicit transition, and flag invalid scene durations or authored word cues outside scene bounds.
    - [x] Surface the analysis in storyboard mode with scene navigation, a deliberate undoable “Mark fade” action for untransitioned overlap, and clear messaging that pauses/timings are not silently rewritten.
    - [x] Keep the initial informational threshold at 500ms: the 13-scene generated-story example uses 300ms default pacing without false pause flags, while imported SRT fixtures at 499ms and 500ms straddle the warning boundary as intended. This is representative fixture coverage, not user research; revisit if real projects show false positives/negatives.
-   - [x] Author browser coverage for warning layout/navigation, explicit fade marking and undo; repair/undo for invalid word cues is also covered by an authored E2E. Runtime and small-viewport verification remains blocked by unavailable Chromium.
+   - [x] Execute CI browser coverage for boundary warnings/navigation, explicit fade marking/undo, and invalid-word-cue repair/undo; the full E2E suite passed on `385dec5`.
+   - [ ] Manually review keyboard focus, screen-reader announcements, and narrow-width boundary-review legibility on physical devices and additional browser engines.
    - [x] Define an explicit repair contract: repair only word cues on scenes with valid ranges; leave valid cues byte-for-byte unchanged; clamp invalid unlocked cues to a positive interval inside the scene; mark repaired timings as low-confidence estimates; respect scene/word locks; never guess invalid scene start/end values.
    - [x] Add an undoable “Clamp cues” action in the storyboard boundary review; locked cues remain flagged, and invalid scene ranges continue to require deliberate manual timing edits.
-   - [ ] Runtime-verify boundary-review warnings, repair, focus behavior and undo at narrow widths in a real browser.
+   - [x] Verify boundary-review warning/repair/undo behavior in CI Chromium on `385dec5`.
+   - [ ] Verify boundary-review focus behavior and narrow-width accessibility on physical devices and non-Chromium browsers.
    - [x] Add deterministic boundary-value tests for exact adjacency, just-below/at-threshold pauses, word cues touching scene bounds, zero-duration scenes, and non-finite scene/cue timestamps.
    - [x] Verify a duration edit can create a reported overlap without invalidating interpolated word cues; verify export-range extension, global-offset independence, explicit-transition classification, and undo restoration.
    - [x] Refuse scene reorder when any scene has non-finite, negative-start, or non-positive-duration bounds; disable reorder controls and explain the timing prerequisite instead of silently normalizing malformed data.
@@ -239,14 +245,15 @@ A user can import a transparent PNG, add two sprite placements to different scen
 6. Add safe zones and crop preview for 16:9, 9:16, square and 4:5.
    - [x] Add a read-only four-format preview using the shared renderer and each format’s safe-area geometry; it previews the current frame without changing project/export settings.
    - [x] Author responsive Playwright assertions for the crop dialog at 320, 375, 390, 768 and 1440px widths, checking viewport containment, horizontal overflow and expected two-/four-column grid layouts.
-   - [ ] Runtime-verify readability and no-mutation behavior in browsers at those widths, with image-backed and animated scenes; Chromium is currently unavailable in this sandbox.
+   - [x] Verify crop-dialog containment, overflow, and responsive grid layout at 320–1440px in CI Chromium (passing on `385dec5`).
+   - [ ] Manually review legibility and confirm no project/export mutation for image-backed or animated scenes on physical devices and non-Chromium browsers.
 7. Add commands/history for each operation, keyboard shortcuts, autosave and crash-recovery tests.
    - [x] Add visible, keyboard-only start/end trimming on focused timeline scenes using one-frame increments, 50ms minimum-duration guards, and the existing undoable timing commands.
-   - [x] Author Playwright coverage for frame-accurate keyboard trim and undo/redo history ordering; runtime verification remains blocked by missing Chromium.
+   - [x] Verify frame-accurate keyboard trimming and undo/redo history ordering in the passing CI browser suite on `385dec5`.
    - [ ] Verify keyboard trimming with screen readers, browser zoom, small viewports and long-duration scenes.
 8. Verify import/export of project JSON preserves scene order and IDs.
    - [x] Round-trip an actually reordered storyboard through the project-file JSON envelope; verify stable scene IDs, sorted timeline order, authored gaps/durations, backgrounds, and transitions.
-   - [x] Author a browser E2E that exports a reordered storyboard, imports the downloaded project file, and verifies exact scene IDs/order/timings in IndexedDB; runtime execution remains blocked until Chromium is available.
+   - [x] Verify in CI browser E2E that an exported reordered storyboard can be reimported with exact scene IDs/order/timings in IndexedDB; passed on `385dec5`.
 
 ### Gate
 
