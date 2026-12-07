@@ -126,7 +126,7 @@ test.describe('mobile marketing navigation', () => {
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
     await expect(menu).toBeFocused();
     await menu.tap();
-    await page.getByRole('heading', { name: /Your words/ }).click();
+    await page.getByRole('heading', { level: 1 }).click();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
     await menu.tap();
     await page.getByRole('link', { name: 'FAQ', exact: true }).tap();
@@ -175,8 +175,10 @@ test.describe('phone creation paths', () => {
   test('local-save reminder opens project backup options', async ({ page }) => {
     await page.goto('/app');
     await page.getByRole('button', { name: 'Script to video', exact: true }).tap();
-    await page.getByRole('button', { name: 'Project backup information' }).tap();
-    await page.getByRole('button', { name: 'Open export options', exact: true }).tap();
+    const backupReminder = page.locator('.ed-backup-reminder');
+    await backupReminder.locator('summary').tap();
+    await expect(backupReminder).toHaveAttribute('open', '');
+    await backupReminder.getByRole('button', { name: 'Open export options', exact: true }).tap();
     await expect(page.getByRole('tab', { name: 'export', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('button', { name: 'Export project', exact: true })).toBeVisible();
   });

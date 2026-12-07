@@ -32,7 +32,7 @@ test('song → corrected repeated lyric → directed scenes → reopen → narra
 
 test('a saved style survives reload and applies to another project without changing its scenes', async({page})=>{
   await page.goto('/app');
-  await page.getByRole('button',{name:'Video as code',exact:true}).click();
+  await page.locator('.ed-start-paths').getByRole('button',{name:'Video as code',exact:true}).click();
   await page.getByRole('tab',{name:'design',exact:true}).click();
   await page.getByText('My style presets',{exact:true}).click();
   await page.getByLabel('Style name').fill('Tour titles');

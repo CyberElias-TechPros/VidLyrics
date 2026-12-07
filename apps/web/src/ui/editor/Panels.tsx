@@ -682,6 +682,7 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
             ref={sceneImageInputRef}
             type="file"
             accept="image/*"
+            aria-label="Choose scene background image"
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -706,6 +707,7 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
             ref={spriteImageInputRef}
             type="file"
             accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
+            aria-label="Add character or prop image"
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -719,6 +721,7 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
             ref={spriteReplaceInputRef}
             type="file"
             accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
+            aria-label="Replace selected sprite image"
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -1361,6 +1364,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           ref={bgImageInputRef}
           type="file"
           accept="image/*"
+          aria-label="Choose design background image"
           className="sr-only"
           onChange={async (e) => {
             const file = e.target.files?.[0];

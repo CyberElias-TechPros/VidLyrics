@@ -187,7 +187,7 @@ test('stores a cartoon sprite locally and restores its placement after reopening
   await page.getByRole('button', { name: 'Storyboard', exact: true }).click();
   await page.getByRole('button', { name: 'Select scene 1: A character enters the story.' }).click();
   await page.getByRole('button', { name: 'Add image', exact: true }).click();
-  await page.locator('input[type=file][accept^="image/png"]')
+  await page.getByLabel('Add character or prop image')
     .setInputFiles('apps/web/public/icon-192.png');
   await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
   await page.getByRole('button', { name: 'Use existing art', exact: true }).click();
@@ -266,7 +266,7 @@ test('opens the licensed Moonbot sample after importing its content-addressed ar
   await page.getByRole('button', { name: 'Storyboard', exact: true }).click();
   await page.getByRole('button', { name: 'Select scene 1: Temporary holder' }).click();
   await page.getByRole('button', { name: 'Add image', exact: true }).click();
-  await page.locator('input[type=file][accept^="image/png"]').setInputFiles('examples/assets/moonbot.png');
+  await page.getByLabel('Add character or prop image').setInputFiles('examples/assets/moonbot.png');
   await expect(page.getByText(/Sprite 1 · moonbot.png/)).toBeVisible();
 
   await page.locator('input[type=file][accept=".vidlyricsproject,.vlsp,.json"]')
@@ -285,7 +285,7 @@ test('trims the focused timeline scene from the keyboard by frame and supports u
     scenes: [{ id: 'keyboard_trim', text: 'Keyboard trim beat', start: 1, end: 4 }]
   }));
   await page.getByRole('button', { name: 'Apply video spec' }).click();
-  await expect(page.getByText(/Alt\+.*trims its start/)).toBeVisible();
+  await expect(page.getByText(/Alt\+.*trims the start/)).toBeVisible();
 
   const readTiming = () => page.evaluate(() => new Promise<{ start: number; end: number }>((resolve, reject) => {
     const request = indexedDB.open('vidlyrics');
@@ -396,7 +396,8 @@ test('reorders timed storyboard scenes and preserves durations with undo support
   await expect(duplicateDurations).toHaveCount(2);
   await page.getByRole('button', { name: 'Delete scene: First shot' }).last().click();
   await expect(duplicateDurations).toHaveCount(1);
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const deletionToast = page.locator('.ed-toast').filter({ hasText: '1 scene deleted' });
+  await deletionToast.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(duplicateDurations).toHaveCount(2);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(duplicateDurations).toHaveCount(1);
