@@ -506,11 +506,11 @@ export const SCENE_SNIPPETS: { layout: SceneLayout; label: string; create: () =>
  * ChatGPT, Gemini, etc.) to turn a raw script or topic into a valid VidLyrics spec.
  */
 export function buildAiSpecPrompt(): string {
-  return `Convert my script or topic below into a single valid JSON object matching VidLyrics's \`vidlyrics.spec\` v1 format (output JSON only, no markdown commentary):
+  return `Convert my script or topic below into a single valid JSON object matching VidLyrics's \`vidlyrics.spec\` v2 format (output JSON only, no markdown commentary):
 
 {
   "kind": "vidlyrics.spec",
-  "version": 1,
+  "version": 2,
   "title": "Video Title",
   "author": "Channel Name",
   "theme": "nocturne | neon-circuit | paper-light | sunset-drive | mono-brutal | aurora | cinema-classic | karaoke-stage",
@@ -537,6 +537,7 @@ export function buildAiSpecPrompt(): string {
       "enter": "spring | rise | fade | zoom | clip | blur | wordCascade",
       "transition": "fade | slide | wipe | zoom | none",
       "accent": "#ffb454",
+      "sprites": [{ "id": "hero-instance", "assetId": "EXACT_ID_OF_AN_IMPORTED_LOCAL_IMAGE", "assetName": "Hero", "x": 0.3, "y": 0.72, "width": 0.24, "rotation": 0, "opacity": 1, "zIndex": 1, "motion": "float" }],
       "background": { "kind": "mesh | gradient | solid", "colors": ["#070911", "#14233d", "#2b193f"], "motion": 0.3, "scrim": 0.38 }
     }
   ],
@@ -549,6 +550,7 @@ Guidelines:
 - Use \`"duration": "auto"\` so VidLyrics's local Piper TTS can auto-sync exact scene durations to spoken voiceover.
 - Put words viewers should see in "text" or "subtext". "narration" is for speech only. Split long passages across scenes instead of crowding a card.
 - Keep colors high-contrast and legible inside mobile/desktop safe areas.
+- Only include a \`sprites\` array when I provide exact IDs for images already imported into VidLyrics; never invent asset IDs. Without supplied image IDs, omit sprites and use backgrounds/layouts instead.
 
 MY SCRIPT / TOPIC:
 [Paste your script or topic here]`;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resampleMono, whisperMillisecondsToUs } from '../src/core/audio/resample';
-import { mixVoiceover, voiceoverSourceSignature } from '../src/core/audio/voiceover';
+import { mixAudioLayers, mixVoiceover, voiceoverSourceSignature } from '../src/core/audio/voiceover';
 import { decodeWav } from '../src/core/audio/wav';
 import { whisperSegmentsToCues } from '../src/core/lyrics/transcript';
 import { createLine } from '../src/core/project/factory';
@@ -49,6 +49,64 @@ describe('browser-side generation helpers', () => {
 
   it('rejects data that is not a RIFF/WAVE file', () => {
     expect(() => decodeWav(new ArrayBuffer(12))).toThrow(/RIFF\/WAVE/);
+  });
+
+  it('mixes multiple audio layers with sample-clock offsets and a final clipping limit', () => {
+    const mixed = mixAudioLayers({
+      sampleRate: 4, channels: 2, rangeStartUs: 0, rangeEndUs: 1_000_000,
+      layers: [
+        { samples: new Float32Array([0.8, 0.8, 0.8, 0.8]), sampleRate: 4, channels: 1, timelineStartUs: 0, gain: 1 },
+        { samples: new Float32Array([0.8, 0.8, 0.8, 0.8]), sampleRate: 4, channels: 1, timelineStartUs: 250_000, gain: 1 }
+      ]
+    });
+    for (const [index, sample] of [...mixed].entries()) expect(sample).toBeCloseTo(index < 2 ? 0.8 : 1);
+  });
+
+  it('supports deterministic source trims, fades, looping and allocation bounds', () => {
+    const faded = mixAudioLayers({
+      sampleRate: 4, channels: 1, rangeStartUs: 0, rangeEndUs: 1_000_000,
+      layers: [{ samples: new Float32Array([1, 1, 1, 1]), sampleRate: 4, channels: 1, timelineStartUs: 0, gain: 1, fadeInUs: 500_000, fadeOutUs: 500_000 }]
+    });
+    expect([...faded]).toEqual([0, 0.5, 1, 0.5]);
+
+    const trimmed = mixAudioLayers({
+      sampleRate: 4, channels: 1, rangeStartUs: 500_000, rangeEndUs: 1_500_000,
+      layers: [{ samples: new Float32Array([0, 0.25, 0.5, 0.75]), sampleRate: 4, channels: 1, timelineStartUs: 1_000_000, gain: 1, sourceInUs: 250_000, sourceOutUs: 750_000 }]
+    });
+    expect([...trimmed]).toEqual([0, 0, 0.25, 0.5]);
+
+    const looped = mixAudioLayers({
+      sampleRate: 4, channels: 1, rangeStartUs: 0, rangeEndUs: 1_000_000,
+      layers: [{ samples: new Float32Array([0.25, 0.5]), sampleRate: 4, channels: 1, timelineStartUs: 0, gain: 1, loop: true }]
+    });
+    expect([...looped]).toEqual([0.25, 0.5, 0.25, 0.5]);
+    const boundedLoop = mixAudioLayers({
+      sampleRate: 4, channels: 1, rangeStartUs: 0, rangeEndUs: 1_000_000,
+      layers: [{ samples: new Float32Array([0.25, 0.5]), sampleRate: 4, channels: 1, timelineStartUs: 0, durationUs: 500_000, gain: 1, loop: true }]
+    });
+    expect([...boundedLoop]).toEqual([0.25, 0.5, 0, 0]);
+    expect(() => mixAudioLayers({ sampleRate: 4, channels: 2, rangeStartUs: 0, rangeEndUs: 1_000_000, layers: [], maxOutputSamples: 4 })).toThrow(/memory limit/);
+  });
+
+  it('ducks role-routed music under dialogue with smoothed attack and release', () => {
+    const attack = 1 - Math.exp(-1);
+    const d1 = 1 - 0.5 * attack;
+    const d2 = d1 + (0.5 - d1) * attack;
+    const d3 = d2 + (1 - d2) * attack;
+    const d4 = d3 + (1 - d3) * attack;
+    const mixed = mixAudioLayers({
+      sampleRate: 4, channels: 1, rangeStartUs: 0, rangeEndUs: 1_250_000,
+      ducking: { enabled: true, amount: 0.5, attackUs: 250_000, releaseUs: 250_000 },
+      layers: [
+        { samples: new Float32Array([0.4, 0.4, 0.4, 0.4, 0.4]), sampleRate: 4, channels: 1, timelineStartUs: 0, role: 'music', gain: 1 },
+        { samples: new Float32Array([0.5, 0.5]), sampleRate: 4, channels: 1, timelineStartUs: 250_000, durationUs: 500_000, role: 'dialogue', gain: 1 }
+      ]
+    });
+    expect(mixed[0]).toBeCloseTo(0.4);
+    expect(mixed[1]).toBeCloseTo(0.5 + 0.4 * d1);
+    expect(mixed[2]).toBeCloseTo(0.5 + 0.4 * d2);
+    expect(mixed[3]).toBeCloseTo(0.4 * d3);
+    expect(mixed[4]).toBeCloseTo(0.4 * d4);
   });
 
   it('mixes voiceover at its timeline offset while preserving stereo music layout', () => {

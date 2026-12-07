@@ -33,8 +33,36 @@ const sceneBackgroundOverrideSchema = z
   })
   .partial();
 
+const characterDefinitionSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  assetId: z.string().min(1).max(128),
+  assetName: z.string().max(512),
+  defaultX: z.number().finite().min(0).max(1),
+  defaultY: z.number().finite().min(0).max(1),
+  defaultWidth: z.number().finite().min(0.01).max(1.5),
+  defaultMotion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right']),
+  defaultAction: z.enum(['none', 'idle', 'walk', 'jump']).optional(),
+  provenance: z.string().max(1000).optional()
+});
+
+const spritePlacementSchema = z.object({
+  id: z.string().min(1).max(128),
+  assetId: z.string().min(1).max(128),
+  assetName: z.string().max(512).optional(),
+  x: z.number().finite().min(0).max(1),
+  y: z.number().finite().min(0).max(1),
+  width: z.number().finite().min(0.01).max(1.5),
+  rotation: z.number().finite().min(-360).max(360),
+  opacity: z.number().finite().min(0).max(1),
+  zIndex: z.number().int().min(-1000).max(1000),
+  motion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right']),
+  action: z.enum(['none', 'idle', 'walk', 'jump']).optional()
+});
+
 export const sceneVisualSchema = z
   .object({
+    sprites: z.array(spritePlacementSchema).max(32).optional(),
     layout: z.enum(['caption', 'title', 'stat', 'bullets', 'quote', 'code', 'chart']).optional(),
     kicker: z.string().max(160).optional(),
     subtext: z.string().max(600).optional(),
@@ -49,7 +77,16 @@ export const sceneVisualSchema = z
     language: z.string().max(48).optional(),
     accent: colorOrEmpty.optional()
   })
-  .partial();
+  .partial()
+  .superRefine((visual, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, sprite] of (visual.sprites ?? []).entries()) {
+      if (seen.has(sprite.id)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sprites', index, 'id'], message: 'Sprite IDs must be unique within a scene.' });
+      }
+      seen.add(sprite.id);
+    }
+  });
 
 const wordSchema = z.object({
   id: z.string().min(1).max(128),
@@ -186,6 +223,49 @@ const audioSchema = z.object({
   contentHash: z.string().max(128)
 });
 
+const audioCueSchema = z.object({
+  id: z.string().min(1).max(128),
+  assetId: z.string().min(1).max(128),
+  fileName: z.string().min(1).max(512),
+  role: z.enum(['dialogue', 'music', 'ambience', 'sfx']),
+  startUs: microseconds.max(3_600_000_000),
+  durationUs: microseconds.min(1).max(1_200_000_000),
+  sourceInUs: microseconds.max(1_200_000_000),
+  sourceOutUs: microseconds.max(1_200_000_000),
+  gain: z.number().finite().min(0).max(2),
+  fadeInUs: microseconds.max(1_200_000_000),
+  fadeOutUs: microseconds.max(1_200_000_000),
+  loop: z.boolean(),
+  enabled: z.boolean(),
+  waveform: z.array(z.number().finite().min(0).max(1)).max(256).optional(),
+  waveformDurationUs: microseconds.min(1).max(1_200_000_000).optional()
+}).superRefine((cue, ctx) => {
+  if (cue.sourceOutUs <= cue.sourceInUs) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sourceOutUs'], message: 'Source out must be greater than source in.' });
+  }
+});
+
+const audioDuckingSchema = z.object({
+  enabled: z.boolean(),
+  amount: z.number().finite().min(0).max(1),
+  attackUs: microseconds.max(5_000_000),
+  releaseUs: microseconds.max(10_000_000)
+});
+
+const audioBusSchema = z.object({
+  gain: z.number().finite().min(0).max(2),
+  muted: z.boolean(),
+  solo: z.boolean(),
+  ducking: audioDuckingSchema.optional()
+});
+
+const audioBusesSchema = z.object({
+  dialogue: audioBusSchema,
+  music: audioBusSchema,
+  ambience: audioBusSchema,
+  sfx: audioBusSchema
+});
+
 const voiceoverSchema = z.object({
   assetId: z.string().min(1).max(128),
   fileName: z.string().max(512),
@@ -234,6 +314,9 @@ export const projectSchema = z.object({
   }),
   audio: audioSchema.nullable(),
   voiceover: voiceoverSchema.nullable(),
+  audioCues: z.array(audioCueSchema).max(256),
+  audioBuses: audioBusesSchema,
+  characters: z.array(characterDefinitionSchema).max(64),
   lyrics: z.object({
     source: z.enum(['user', 'file', 'asr', 'script', 'spec', 'empty']),
     originalText: z.string().max(200_000),

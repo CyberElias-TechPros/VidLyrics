@@ -38,7 +38,48 @@ export interface ChartDatum {
  * script-to-video projects drive multi-scene layouts, data charts, code cards,
  * per-scene backgrounds and transitions on the exact same timeline.
  */
+export type SpriteMotion = 'none' | 'fade' | 'float' | 'bounce' | 'slide-left' | 'slide-right';
+
+/** Deterministic whole-image action applied over the owning scene's duration. */
+export type SpriteAction = 'none' | 'idle' | 'walk' | 'jump';
+
+/** A whole-image character/prop layer. Coordinates and width are normalized to the composition. */
+export interface SpritePlacement {
+  id: Id;
+  assetId: Id;
+  /** Local display label only; asset payload remains in IndexedDB. */
+  assetName?: string;
+  /** Center point in normalized composition coordinates (0..1). */
+  x: number;
+  y: number;
+  /** Rendered width as a fraction of composition width; height follows source aspect ratio. */
+  width: number;
+  rotation: number;
+  opacity: number;
+  zIndex: number;
+  motion: SpriteMotion;
+  /** Optional deterministic whole-image action; older placements default to none. */
+  action?: SpriteAction;
+}
+
+/** Reusable project-local whole-image character/prop preset; placements copy these defaults. */
+export interface CharacterDefinition {
+  id: Id;
+  name: string;
+  assetId: Id;
+  assetName: string;
+  defaultX: number;
+  defaultY: number;
+  defaultWidth: number;
+  defaultMotion: SpriteMotion;
+  defaultAction?: SpriteAction;
+  /** Optional user-entered provenance/licensing reminder; never interpreted as executable data. */
+  provenance?: string;
+}
+
 export interface SceneVisual {
+  /** Ordered at paint time by zIndex; image assets are local IndexedDB records. */
+  sprites?: SpritePlacement[];
   layout?: SceneLayout;
   /** Eyebrow label above the headline, or filename/language tag for `code`. */
   kicker?: string;
@@ -277,7 +318,56 @@ export interface AssetRecord {
 
 export type VoiceoverMode = 'timed' | 'sequential';
 
-/** Local, generated voiceover audio and its reproducible mix settings. */
+/** Shared routing roles for independent local audio cues and generated dialogue. */
+export type AudioCueRole = 'dialogue' | 'music' | 'ambience' | 'sfx';
+
+export interface AudioDuckingConfig {
+  enabled: boolean;
+  /** Attenuation amount from 0 (off) to 1 (full duck). */
+  amount: number;
+  attackUs: Microseconds;
+  releaseUs: Microseconds;
+}
+
+export interface AudioBusConfig {
+  gain: number;
+  muted: boolean;
+  solo: boolean;
+  /** Music-bus sidechain behavior; omitted on other buses. */
+  ducking?: AudioDuckingConfig;
+}
+
+export type AudioBusMap = Record<AudioCueRole, AudioBusConfig>;
+
+export function createDefaultAudioBuses(): AudioBusMap {
+  return {
+    dialogue: { gain: 1, muted: false, solo: false },
+    music: { gain: 1, muted: false, solo: false, ducking: { enabled: true, amount: 0.35, attackUs: 120_000, releaseUs: 300_000 } },
+    ambience: { gain: 1, muted: false, solo: false },
+    sfx: { gain: 1, muted: false, solo: false }
+  };
+}
+
+/** Local PCM source placed on the project composition clock; media bytes remain in IndexedDB. */
+export interface AudioCue {
+  id: Id;
+  assetId: Id;
+  fileName: string;
+  role: AudioCueRole;
+  startUs: Microseconds;
+  durationUs: Microseconds;
+  sourceInUs: Microseconds;
+  sourceOutUs: Microseconds;
+  gain: number;
+  fadeInUs: Microseconds;
+  fadeOutUs: Microseconds;
+  loop: boolean;
+  enabled: boolean;
+  /** Compact normalized peak envelope for fast editor timeline rendering. */
+  waveform?: number[];
+  waveformDurationUs?: Microseconds;
+}
+
 export interface VoiceoverMeta {
   assetId: Id;
   fileName: string;
@@ -352,6 +442,12 @@ export interface Project {
   };
   audio: AudioMeta | null;
   voiceover: VoiceoverMeta | null;
+  /** Independently timed local source clips layered over the composition. */
+  audioCues: AudioCue[];
+  /** Role-routed bus controls shared by cues and the legacy music/voice tracks. */
+  audioBuses: AudioBusMap;
+  /** Reusable whole-image character/prop presets owned by this project. */
+  characters: CharacterDefinition[];
   lyrics: LyricsState;
   sections: Section[];
   design: Design;

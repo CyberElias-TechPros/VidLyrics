@@ -1,0 +1,586 @@
+{
+  "kind": "vidlyrics.project",
+  "formatVersion": 9,
+  "app": {
+    "name": "Lyrics Video Studio",
+    "version": "1.0.0"
+  },
+  "exportedAt": 1700000000000,
+  "project": {
+    "formatVersion": 9,
+    "id": "prj_moonbot_sample",
+    "createdAt": 1700000000000,
+    "updatedAt": 1700000000000,
+    "meta": {
+      "title": "Moonbot and the Little Moon Seed",
+      "artist": "VidLyrics sample story",
+      "album": "",
+      "language": "en",
+      "notes": ""
+    },
+    "audio": null,
+    "voiceover": null,
+    "lyrics": {
+      "source": "spec",
+      "originalText": "Meet Moonbot, a curious little explorer.\nTonight, a tiny moon seed lights the way home.\nEvery small discovery can become a bright new story.",
+      "originalFileName": null,
+      "lines": [
+        {
+          "id": "moonbot_intro",
+          "text": "Meet Moonbot, a curious little explorer.",
+          "words": [
+            {
+              "id": "moonbot_intro_w0",
+              "text": "Meet",
+              "norm": "meet",
+              "start": 0,
+              "end": 342857,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_intro_w1",
+              "text": "Moonbot",
+              "norm": "moonbot",
+              "start": 342857,
+              "end": 942857,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_intro_w2",
+              "text": ",",
+              "norm": "",
+              "start": 942857,
+              "end": 1028571,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_intro_w3",
+              "text": "a",
+              "norm": "a",
+              "start": 1028571,
+              "end": 1114285,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_intro_w4",
+              "text": "curious",
+              "norm": "curious",
+              "start": 1114285,
+              "end": 1714285,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_intro_w5",
+              "text": "little",
+              "norm": "little",
+              "start": 1714285,
+              "end": 2228571,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_intro_w6",
+              "text": "explorer",
+              "norm": "explorer",
+              "start": 2228571,
+              "end": 2914285,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_intro_w7",
+              "text": ".",
+              "norm": "",
+              "start": 2914285,
+              "end": 3000000,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            }
+          ],
+          "start": 0,
+          "end": 3000000,
+          "sectionId": null,
+          "locked": false,
+          "style": {},
+          "speaker": null,
+          "translation": null,
+          "source": "human",
+          "scene": {
+            "layout": "title",
+            "kicker": "A TINY SPACE STORY",
+            "subtext": "Moonbot and the little moon seed",
+            "transition": "fade",
+            "background": {
+              "kind": "horizon",
+              "colors": [
+                "#101a37",
+                "#263d70",
+                "#f4a261"
+              ],
+              "motion": 0.2,
+              "scrim": 0.25
+            },
+            "sprites": [
+              {
+                "id": "moonbot_intro_sprite",
+                "assetId": "img_a61d08f5a61c7bc85514ec16",
+                "assetName": "moonbot.png",
+                "x": 0.5,
+                "y": 0.71,
+                "width": 0.42,
+                "rotation": 0,
+                "opacity": 1,
+                "zIndex": 1,
+                "motion": "fade"
+              }
+            ]
+          }
+        },
+        {
+          "id": "moonbot_discovery",
+          "text": "Tonight, a tiny moon seed lights the way home.",
+          "words": [
+            {
+              "id": "moonbot_discovery_w0",
+              "text": "Tonight",
+              "norm": "tonight",
+              "start": 3250000,
+              "end": 3756579,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w1",
+              "text": ",",
+              "norm": "",
+              "start": 3756579,
+              "end": 3828947,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w2",
+              "text": "a",
+              "norm": "a",
+              "start": 3828947,
+              "end": 3901315,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w3",
+              "text": "tiny",
+              "norm": "tiny",
+              "start": 3901315,
+              "end": 4190789,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w4",
+              "text": "moon",
+              "norm": "moon",
+              "start": 4190789,
+              "end": 4480263,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w5",
+              "text": "seed",
+              "norm": "seed",
+              "start": 4480263,
+              "end": 4769737,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w6",
+              "text": "lights",
+              "norm": "lights",
+              "start": 4769737,
+              "end": 5203948,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w7",
+              "text": "the",
+              "norm": "the",
+              "start": 5203948,
+              "end": 5421053,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w8",
+              "text": "way",
+              "norm": "way",
+              "start": 5421053,
+              "end": 5638158,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w9",
+              "text": "home",
+              "norm": "home",
+              "start": 5638158,
+              "end": 5927632,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_discovery_w10",
+              "text": ".",
+              "norm": "",
+              "start": 5927632,
+              "end": 6000000,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            }
+          ],
+          "start": 3250000,
+          "end": 6000000,
+          "sectionId": null,
+          "locked": false,
+          "style": {},
+          "speaker": null,
+          "translation": null,
+          "source": "human",
+          "scene": {
+            "layout": "quote",
+            "kicker": "A NEW LIGHT",
+            "subtext": "Even a little glow can guide the way.",
+            "transition": "wipe",
+            "background": {
+              "kind": "mesh",
+              "colors": [
+                "#08162b",
+                "#154b65",
+                "#ed9a61"
+              ],
+              "motion": 0.24,
+              "scrim": 0.2
+            },
+            "sprites": [
+              {
+                "id": "moonbot_discovery_sprite",
+                "assetId": "img_a61d08f5a61c7bc85514ec16",
+                "assetName": "moonbot.png",
+                "x": 0.56,
+                "y": 0.7,
+                "width": 0.42,
+                "rotation": 0,
+                "opacity": 1,
+                "zIndex": 1,
+                "motion": "float"
+              }
+            ]
+          }
+        },
+        {
+          "id": "moonbot_outro",
+          "text": "Every small discovery can become a bright new story.",
+          "words": [
+            {
+              "id": "moonbot_outro_w0",
+              "text": "Every",
+              "norm": "every",
+              "start": 6250000,
+              "end": 6619318,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w1",
+              "text": "small",
+              "norm": "small",
+              "start": 6619318,
+              "end": 6988636,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w2",
+              "text": "discovery",
+              "norm": "discovery",
+              "start": 6988636,
+              "end": 7653409,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w3",
+              "text": "can",
+              "norm": "can",
+              "start": 7653409,
+              "end": 7875000,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w4",
+              "text": "become",
+              "norm": "become",
+              "start": 7875000,
+              "end": 8318182,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w5",
+              "text": "a",
+              "norm": "a",
+              "start": 8318182,
+              "end": 8392046,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w6",
+              "text": "bright",
+              "norm": "bright",
+              "start": 8392046,
+              "end": 8835228,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w7",
+              "text": "new",
+              "norm": "new",
+              "start": 8835228,
+              "end": 9056819,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w8",
+              "text": "story",
+              "norm": "story",
+              "start": 9056819,
+              "end": 9426137,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            },
+            {
+              "id": "moonbot_outro_w9",
+              "text": ".",
+              "norm": "",
+              "start": 9426137,
+              "end": 9500000,
+              "confidence": 1,
+              "source": "human",
+              "locked": false
+            }
+          ],
+          "start": 6250000,
+          "end": 9500000,
+          "sectionId": null,
+          "locked": false,
+          "style": {},
+          "speaker": null,
+          "translation": null,
+          "source": "human",
+          "scene": {
+            "layout": "title",
+            "kicker": "THE END",
+            "subtext": "Keep looking up.",
+            "transition": "fade",
+            "background": {
+              "kind": "horizon",
+              "colors": [
+                "#101a37",
+                "#263d70",
+                "#f4a261"
+              ],
+              "motion": 0.12,
+              "scrim": 0.2
+            },
+            "sprites": [
+              {
+                "id": "moonbot_outro_sprite",
+                "assetId": "img_a61d08f5a61c7bc85514ec16",
+                "assetName": "moonbot.png",
+                "x": 0.5,
+                "y": 0.71,
+                "width": 0.42,
+                "rotation": 0,
+                "opacity": 1,
+                "zIndex": 1,
+                "motion": "bounce"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "sections": [],
+    "design": {
+      "themeId": "nocturne",
+      "aspectId": "9:16",
+      "customSize": null,
+      "background": {
+        "kind": "gradient",
+        "assetId": null,
+        "colors": [
+          "#080e22",
+          "#1c3561",
+          "#47345f"
+        ],
+        "motion": 0.12,
+        "scrim": 0.18,
+        "visualizerBand": 0.18,
+        "visualizerGain": 0.6
+      },
+      "typography": {
+        "fontStack": "\"Space Grotesk\", \"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Helvetica Neue\", Arial, sans-serif",
+        "weight": 600,
+        "sizeRatio": 0.064,
+        "lineHeight": 1.18,
+        "letterSpacing": -0.01,
+        "align": "center",
+        "anchor": "center",
+        "uppercase": false,
+        "color": "#e9ecf2",
+        "activeColor": "#ffffff",
+        "shadowBlur": 32,
+        "shadowColor": "rgba(0,0,0,0.55)",
+        "shadowOffsetY": 2,
+        "outlineWidth": 0,
+        "outlineColor": "rgba(0,0,0,0.85)"
+      },
+      "karaoke": {
+        "mode": "word",
+        "fillEase": "smooth",
+        "glow": 0.55,
+        "scale": 1.03,
+        "colorShift": true,
+        "beatAware": true
+      },
+      "motion": {
+        "enter": "blur",
+        "exit": "fade",
+        "enterUs": 360000,
+        "exitUs": 220000,
+        "overlapUs": 120000,
+        "intensity": 1
+      },
+      "brand": {
+        "enabled": false,
+        "text": "",
+        "logoAssetId": null,
+        "position": "bottom-right",
+        "opacity": 0.85
+      },
+      "intro": {
+        "enabled": false,
+        "title": "",
+        "subtitle": "",
+        "durationUs": 3000000
+      },
+      "outro": {
+        "enabled": false,
+        "title": "",
+        "subtitle": "",
+        "durationUs": 3000000
+      },
+      "accent": null
+    },
+    "export": {
+      "presetId": "youtube",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "videoBitrate": 8000000,
+      "codec": "h264",
+      "audioBitrate": 192000,
+      "globalOffsetUs": 0,
+      "rangeStartUs": 0,
+      "rangeEndUs": 10000000,
+      "includeAudio": true,
+      "fileName": ""
+    },
+    "ui": {
+      "mode": "simple",
+      "zoomPxPerSecond": 60,
+      "selection": null,
+      "lastPlayheadUs": 0
+    },
+    "characters": [],
+    "audioCues": [],
+    "audioBuses": {
+      "dialogue": {
+        "gain": 1,
+        "muted": false,
+        "solo": false
+      },
+      "music": {
+        "gain": 1,
+        "muted": false,
+        "solo": false,
+        "ducking": {
+          "enabled": true,
+          "amount": 0.35,
+          "attackUs": 120000,
+          "releaseUs": 300000
+        }
+      },
+      "ambience": {
+        "gain": 1,
+        "muted": false,
+        "solo": false
+      },
+      "sfx": {
+        "gain": 1,
+        "muted": false,
+        "solo": false
+      }
+    }
+  },
+  "assets": [
+    {
+      "id": "img_a61d08f5a61c7bc85514ec16",
+      "kind": "image",
+      "fileName": "moonbot.png",
+      "mimeType": "image/png",
+      "bytes": 1848,
+      "contentHash": "a61d08f5a61c7bc85514ec1657b607e4cf9d259197854c6fe1197e6c7221b87c",
+      "createdAt": 1700000000000
+    }
+  ]
+}

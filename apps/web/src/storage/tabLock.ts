@@ -1,74 +1,86 @@
 /**
- * Multi-tab coordination.
+ * Cross-tab project presence detection.
  *
- * Two tabs editing the same project will silently overwrite each other, because
- * IndexedDB has no conflict resolution and the last writer wins. The fix is not
- * a merge strategy — it is telling the user, before either of them loses work.
+ * IndexedDB uses last-writer-wins semantics. This coordinator never sends
+ * project content; it broadcasts only opaque project/tab IDs and timestamps so
+ * the editor can warn before concurrent edits overwrite one another.
  */
 
-export type TabEventType = 'opened' | 'heartbeat' | 'closed' | 'claim';
+export type TabEventType = 'opened' | 'heartbeat' | 'closed';
 
 export interface TabMessage {
   type: TabEventType;
   projectId: string;
   tabId: string;
+  /** Last-seen time, refreshed by heartbeats and used to prune crashed tabs. */
   at: number;
+  /** Stable session start time used for deterministic primary-tab election. */
+  openedAt: number;
 }
 
 export interface TabLock {
   tabId: string;
-  /** Other tabs that reported themselves on this project, most recent first. */
+  /** Other tabs currently editing this project, most recent first. */
   peers: TabMessage[];
-  /** True when this tab holds the editing claim. */
+  /** Exactly one live tab wins the deterministic oldest-session election. */
   isPrimary: boolean;
 }
 
+function validTabMessage(value: unknown, projectId: string): value is TabMessage {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Partial<TabMessage>;
+  return message.projectId === projectId
+    && typeof message.tabId === 'string'
+    && message.tabId.length > 0
+    && (message.type === 'opened' || message.type === 'heartbeat' || message.type === 'closed')
+    && Number.isFinite(message.at)
+    && Number.isFinite(message.openedAt);
+}
+
 export function createTabCoordinator(projectId: string, onPeer: (lock: TabLock) => void) {
-  const tabId = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const openedAt = Date.now();
+  const tabId = `tab_${openedAt.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const seen = new Map<string, TabMessage>();
   let primary = true;
   let closed = false;
+  const storageKey = `vidlyrics:tab:${projectId}`;
 
   const publish = () => {
-    const lock: TabLock = {
-      tabId,
-      peers: [...seen.values()].filter((p) => p.tabId !== tabId).sort((a, b) => b.at - a.at),
-      isPrimary: primary
-    };
-    onPeer(lock);
+    const peers = [...seen.values()].filter(peer => peer.tabId !== tabId).sort((a, b) => b.at - a.at);
+    const candidates = [{ tabId, openedAt }, ...peers]
+      .sort((a, b) => a.openedAt - b.openedAt || a.tabId.localeCompare(b.tabId));
+    primary = candidates[0]?.tabId === tabId;
+    onPeer({ tabId, peers, isPrimary: primary });
   };
 
   let channel: BroadcastChannel | null = null;
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel(`vidlyrics:${projectId}`);
-    channel.onmessage = (event: MessageEvent<TabMessage>) => {
-      const message = event.data;
-      if (!message || message.projectId !== projectId || message.tabId === tabId) return;
-      if (message.type === 'closed') {
-        seen.delete(message.tabId);
-        primary = true;
-      } else {
-        seen.set(message.tabId, message);
-        // Whoever opened first keeps the claim; the newcomer warns.
-        if (message.type === 'opened' || message.type === 'claim') primary = message.at <= Date.now() ? primary : primary;
-      }
-      publish();
-    };
+    channel.onmessage = (event: MessageEvent<unknown>) => receive(event.data);
   }
 
-  const send = (type: TabEventType) => {
-    if (!channel) return;
+  function receive(value: unknown): void {
+    if (!validTabMessage(value, projectId) || value.tabId === tabId) return;
+    if (value.type === 'closed') seen.delete(value.tabId);
+    else seen.set(value.tabId, value);
+    publish();
+    // BroadcastChannel does not replay earlier messages to new tabs. Reply to
+    // an open announcement so the newcomer learns about already-open editors.
+    if (value.type === 'opened') send('heartbeat');
+  }
+
+  function send(type: TabEventType): void {
+    if (closed) return;
+    const message: TabMessage = { type, projectId, tabId, at: Date.now(), openedAt };
+    try { channel?.postMessage(message); } catch { /* storage fallback below */ }
     try {
-      channel.postMessage({ type, projectId, tabId, at: Date.now() } satisfies TabMessage);
+      if (typeof localStorage !== 'undefined') localStorage.setItem(storageKey, JSON.stringify(message));
     } catch {
-      /* a closed channel must never break editing */
+      // Storage can be disabled or full; BroadcastChannel may still work.
     }
-  };
+  }
 
-  send('opened');
   const heartbeat = setInterval(() => send('heartbeat'), 5000);
-
-  // Prune peers that stopped beating, so a crashed tab does not block forever.
   const prune = setInterval(() => {
     const cutoff = Date.now() - 15_000;
     let changed = false;
@@ -78,47 +90,28 @@ export function createTabCoordinator(projectId: string, onPeer: (lock: TabLock) 
         changed = true;
       }
     }
-    if (changed) {
-      if (seen.size === 0) primary = true;
-      publish();
-    }
+    if (changed) publish();
   }, 5000);
 
   const storageHandler = (event: StorageEvent) => {
-    if (event.key === `vidlyrics:tab:${projectId}` && event.newValue) {
-      try {
-        const message = JSON.parse(event.newValue) as TabMessage;
-        if (message.tabId !== tabId) {
-          seen.set(message.tabId, message);
-          publish();
-        }
-      } catch {
-        /* ignore malformed cross-tab payloads */
-      }
-    }
+    if (event.key !== storageKey || !event.newValue) return;
+    try { receive(JSON.parse(event.newValue) as unknown); } catch { /* ignore malformed cross-tab payloads */ }
   };
   if (typeof window !== 'undefined') window.addEventListener('storage', storageHandler);
 
   publish();
+  send('opened');
 
   return {
     tabId,
-    claim() {
-      primary = true;
-      send('claim');
-      publish();
-    },
-    release() {
-      primary = false;
-      publish();
-    },
     getLock(): TabLock {
-      return { tabId, peers: [...seen.values()].filter((p) => p.tabId !== tabId), isPrimary: primary };
+      const peers = [...seen.values()].filter(peer => peer.tabId !== tabId).sort((a, b) => b.at - a.at);
+      return { tabId, peers, isPrimary: primary };
     },
     close() {
       if (closed) return;
-      closed = true;
       send('closed');
+      closed = true;
       clearInterval(heartbeat);
       clearInterval(prune);
       if (typeof window !== 'undefined') window.removeEventListener('storage', storageHandler);

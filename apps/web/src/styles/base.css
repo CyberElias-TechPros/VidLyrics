@@ -53,6 +53,28 @@ button, input, textarea, select {
   color: #0a0a0a;
 }
 
+.route-loading {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+  color: var(--text-dim);
+  background: var(--ink-900);
+}
+.route-error {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: clamp(24px, 8vw, 96px);
+  color: var(--text);
+  background: var(--ink-900);
+}
+.route-error h1, .route-error p { max-width: 64ch; margin: 0; }
+.route-error-actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-3); }
+
 .sr-only {
   position: absolute;
   width: 1px;

@@ -23,18 +23,23 @@ function isGenerationBusy(state: string): boolean {
  * Video-as-Code inspector panel.
  *
  * Lets users author, tweak and version-control complete multi-scene videos as
- * declarative JSON (`vidlyrics.spec` v1). Syncs bidirectionally with the visual
+ * declarative JSON (`vidlyrics.spec` v2; v1 remains compatible). Syncs bidirectionally with the visual
  * editor: code edits update the preview canvas and timeline in real time, and
  * timeline drags, theme edits or local TTS runs keep the JSON current.
  */
-export function CodePanel() {
+export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftChange: (draft: string) => void }) {
   const project = useEditor((s) => s.project);
   const voiceoverJob = useEditor((s) => s.voiceoverJob);
   const transcriptionState = useEditor((s) => s.transcription.state);
   const store = useEditor();
 
   const canonicalJson = useMemo(() => serialiseVideoSpec(project), [project]);
-  const [code, setCode] = useState<string>(canonicalJson);
+  const [localCode, setLocalCode] = useState<string>(canonicalJson);
+  const code = draft ?? localCode;
+  const updateCode = (next: string) => {
+    setLocalCode(next);
+    onDraftChange(next);
+  };
   const [liveSync, setLiveSync] = useState(true);
   const [issues, setIssues] = useState<SpecIssue[]>([]);
   const [templatesOpen, setTemplatesOpen] = useState(project.lyrics.lines.length === 0);
@@ -50,10 +55,10 @@ export function CodePanel() {
     if (canonicalJson === lastAppliedJsonRef.current) return;
     lastAppliedJsonRef.current = canonicalJson;
     if (!focusedRef.current) {
-      setCode(canonicalJson);
+      updateCode(canonicalJson);
       setIssues([]);
     }
-  }, [canonicalJson]);
+  }, [canonicalJson, onDraftChange]);
 
   useEffect(
     () => () => {
@@ -87,7 +92,7 @@ export function CodePanel() {
   };
 
   const onCodeChange = (next: string) => {
-    setCode(next);
+    updateCode(next);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!liveSync) {
       const check = parseVideoSpecJson(next);
@@ -129,7 +134,7 @@ export function CodePanel() {
     });
     const nextJson = serialiseVideoSpec(useEditor.getState().project);
     lastAppliedJsonRef.current = nextJson;
-    setCode(nextJson);
+    updateCode(nextJson);
     setIssues([]);
     setTemplatesOpen(false);
     void persist();
@@ -157,7 +162,7 @@ export function CodePanel() {
     }
     const nextJson = serialiseVideoSpec(useEditor.getState().project);
     lastAppliedJsonRef.current = nextJson;
-    setCode(nextJson);
+    updateCode(nextJson);
     setIssues([]);
   };
 
@@ -169,7 +174,7 @@ export function CodePanel() {
       return;
     }
     const formatted = `${JSON.stringify(parsed.spec, null, 2)}\n`;
-    setCode(formatted);
+    updateCode(formatted);
     compileAndApply(formatted, { coalesce: true });
   };
 
@@ -211,7 +216,7 @@ export function CodePanel() {
     if (importVideoSpecText(text, `Import ${file.name}`)) {
       const nextJson = serialiseVideoSpec(useEditor.getState().project);
       lastAppliedJsonRef.current = nextJson;
-      setCode(nextJson);
+      updateCode(nextJson);
       setIssues([]);
     }
   };

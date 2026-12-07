@@ -5,6 +5,9 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './release-tests',
   timeout: 180_000,
+  reporter: process.env.CI
+    ? [['list'], ['json', { outputFile: 'test-results/release-results.json' }]]
+    : 'list',
   workers: 1,
   use: {
     actionTimeout: 15000,

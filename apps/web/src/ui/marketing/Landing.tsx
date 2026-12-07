@@ -5,6 +5,9 @@ import { smoothNoise } from '../../core/render/easing';
 import { SUBTITLE_FORMATS } from '../../core/export/subtitles';
 import { EXPORT_PRESETS } from '../../core/design/tokens';
 import { THEMES } from '../../core/design/tokens';
+import moonbotAssetUrl from '../../../../../examples/assets/moonbot.png?url';
+import moonbotProjectUrl from '../../../../../examples/moonbot-explainer.vidlyricsproject?url';
+import { SampleStoryboardPreview } from './SampleStoryboardPreview';
 
 /**
  * Marketing surface.
@@ -21,9 +24,26 @@ import { THEMES } from '../../core/design/tokens';
 
 const DEMO_LINE = ['Every', 'word', 'lands', 'exactly', 'on', 'the', 'beat'];
 
-function HeroWave() {
+function HeroWave({ paused }: { paused: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const reduced = usePrefersReducedMotion();
+  const [active, setActive] = useState(!document.hidden);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let inView = true;
+    const update = () => setActive(inView && !document.hidden);
+    const observer = typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(([entry]) => { inView = Boolean(entry?.isIntersecting); update(); });
+    observer?.observe(canvas);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -87,7 +107,7 @@ function HeroWave() {
       }
     };
 
-    if (reduced) {
+    if (reduced || paused || !active) {
       draw(0);
     } else {
       const loop = (time: number) => {
@@ -101,29 +121,48 @@ function HeroWave() {
       cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [reduced]);
+  }, [reduced, paused, active]);
 
   return <canvas ref={canvasRef} className="hero-wave" aria-hidden="true" />;
 }
 
 /** The signature moment: a lyric line fills itself karaoke-style, in time. */
-function KineticLyric() {
+function KineticLyric({ paused }: { paused: boolean }) {
   const [index, setIndex] = useState(0);
   const reduced = usePrefersReducedMotion();
+  const demoRef = useRef<HTMLDivElement | null>(null);
+  const [active, setActive] = useState(!document.hidden);
+
+  useEffect(() => {
+    const element = demoRef.current;
+    if (!element) return;
+    let inView = true;
+    const update = () => setActive(inView && !document.hidden);
+    const observer = typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(([entry]) => { inView = Boolean(entry?.isIntersecting); update(); });
+    observer?.observe(element);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
 
   useEffect(() => {
     if (reduced) {
       setIndex(DEMO_LINE.length);
       return;
     }
+    if (paused || !active) return;
     const id = setInterval(() => {
       setIndex((i) => (i >= DEMO_LINE.length ? 0 : i + 1));
     }, 260);
     return () => clearInterval(id);
-  }, [reduced]);
+  }, [reduced, paused, active]);
 
   return (
-    <div className="hero-demo">
+    <div ref={demoRef} className="hero-demo">
       <span className="hero-demo-time" aria-hidden="true">
         00:{String(Math.floor(index * 0.26)).padStart(2, '0')}.00
       </span>
@@ -169,6 +208,7 @@ function Section({
 }
 
 const WORKFLOWS = [
+  { step: 'STORYBOARD', title: 'Build a cartoon explainer', body: 'Create timed scenes, choose backgrounds, import and reuse whole-image character or prop art, and apply the available deterministic motions. This is a sprite-based workflow today—not a rigging, lip-sync or AI animation system.' },
   { step: 'SCRIPT', title: 'Narrate a story', body: 'Paste prose or a scene spec. Generate speech locally, time the scenes to the narration, then edit the visuals and export. No audio file or microphone is needed.' },
   { step: 'SONG', title: 'Time lyrics to music', body: 'Choose an audio file and import or transcribe the words. Adjust their timing against the waveform, choose a karaoke style and export the video or subtitles.' },
   { step: 'CODE', title: 'Compose with scenes', body: 'Open a template or write a video spec. Preview the layout, motion and transitions as you edit. Export with narration or without an audio track.' }
@@ -177,7 +217,7 @@ const WORKFLOWS = [
 const FAQS = [
   {
     q: 'Does my audio get uploaded anywhere?',
-    a: 'No. Decoding, analysis, rendering and encoding all happen in this browser tab. There is no server-side media pipeline to upload to. You can verify it yourself: open the network tab, import a track, export a video, and the only requests are for the page itself.'
+    a: 'No. Decoding, analysis, rendering and encoding happen in this browser tab; audio, lyrics and project contents are not uploaded. Optional anonymous usage counts and same-origin model downloads may make network requests, but they do not contain your media or project content. You can verify this in your browser network panel while importing and exporting.'
   },
   {
     q: 'Do I need an account?',
@@ -207,6 +247,29 @@ const FAQS = [
 
 export function Landing() {
   const scrolled = useScrolled(10);
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const [demoPaused, setDemoPaused] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuButton = useRef<HTMLButtonElement | null>(null);
+  const mobileNav = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMobileMenuOpen(false);
+      mobileMenuButton.current?.focus();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !mobileNav.current?.contains(event.target)) setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = 'dark';
@@ -219,8 +282,8 @@ export function Landing() {
         Skip to content
       </a>
 
-      <nav className="mkt-nav" data-scrolled={scrolled ? 'true' : 'false'} aria-label="Main">
-        <Link to="/" className="mkt-brand">
+      <nav ref={mobileNav} className="mkt-nav" data-scrolled={scrolled ? 'true' : 'false'} data-menu-open={mobileMenuOpen ? 'true' : 'false'} aria-label="Main">
+        <Link to="/" className="mkt-brand" aria-label="VidLyrics home">
           <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
             <rect x="1" y="9" width="3" height="8" rx="1.5" fill="currentColor" opacity="0.55" />
             <rect x="6" y="5" width="3" height="16" rx="1.5" fill="currentColor" opacity="0.8" />
@@ -228,25 +291,38 @@ export function Landing() {
             <rect x="16" y="7" width="3" height="12" rx="1.5" fill="currentColor" opacity="0.8" />
             <rect x="21" y="10" width="3" height="6" rx="1.5" fill="currentColor" opacity="0.55" />
           </svg>
-          <span>
+          <span className="mkt-brand-name">
             Lyrics<span style={{ color: 'var(--amber)' }}>Video</span>
           </span>
         </Link>
-        <ul className="mkt-nav-links">
+        <ul className="mkt-nav-links" id="marketing-mobile-menu" onClick={() => setMobileMenuOpen(false)}>
           <li><a href="#how">How it works</a></li>
           <li><a href="#privacy">Privacy</a></li>
           <li><a href="#formats">Formats</a></li>
           <li><a href="#faq">FAQ</a></li>
           <li><a href="/support">Support</a></li>
         </ul>
-        <Link to="/app" className="btn btn-primary btn-sm">
-          Open the studio
-        </Link>
+        <div className="mkt-nav-actions">
+          <button
+            ref={mobileMenuButton}
+            className="mkt-menu-toggle"
+            type="button"
+            aria-label="Site navigation"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="marketing-mobile-menu"
+            onClick={() => setMobileMenuOpen(open => !open)}
+          >
+            {mobileMenuOpen ? 'Close menu' : 'Menu'}
+          </button>
+          <Link to="/app" className="btn btn-primary btn-sm">
+            Open the studio
+          </Link>
+        </div>
       </nav>
 
       <main id="main">
         <header className="hero">
-          <HeroWave />
+          <HeroWave paused={demoPaused} />
           <div className="hero-glow" aria-hidden="true" />
           <div className="hero-vignette" aria-hidden="true" />
 
@@ -279,13 +355,18 @@ export function Landing() {
             </div>
           </div>
 
-          <KineticLyric />
+          <div className="hero-demo-controls">
+            <KineticLyric paused={demoPaused} />
+            <button className="hero-demo-toggle" type="button" aria-pressed={demoPaused || prefersReducedMotion} disabled={prefersReducedMotion} onClick={() => setDemoPaused(paused => !paused)}>
+              {prefersReducedMotion ? 'Reduced motion active' : demoPaused ? 'Play animation' : 'Pause animation'}
+            </button>
+          </div>
         </header>
 
         <Section
           id="how"
           eyebrow="Inside the studio"
-          title="Three ways to make a video."
+          title="Four ways to make a video."
           lede="Choose the material you already have. Each workflow leads to an editable timeline, a saved project and a video you can download."
         >
           <dl className="pipeline">
@@ -299,6 +380,21 @@ export function Landing() {
               </div>
             ))}
           </dl>
+          <p className="pipeline-note">
+            Cartoon authoring currently supports timed scenes, backgrounds and whole-image sprites with simple deterministic motion. Reusable rigged characters, phoneme lip-sync, independent dialogue tracks and AI-generated artwork are not available features.
+            {' '}<Link to="/guide">Read the workflow guide</Link> or <Link to="/app">open the studio</Link>.
+          </p>
+          <figure className="pipeline-sample">
+            <SampleStoryboardPreview />
+            <figcaption>
+              <strong>Try the original CC0 Moonbot sample</strong>
+              <p>Import the artwork into your image library first, then open the project so its content-addressed image can resolve locally.</p>
+              <div>
+                <a href={moonbotAssetUrl} download="moonbot.png">Download CC0 artwork</a>
+                <a href={moonbotProjectUrl} download="moonbot-explainer.vidlyricsproject">Download sample project</a>
+              </div>
+            </figcaption>
+          </figure>
         </Section>
 
         <Section

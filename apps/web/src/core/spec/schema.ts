@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Declarative "Video-as-Code" specification (`vidlyrics.spec` v1).
+ * Declarative "Video-as-Code" specification (`vidlyrics.spec` v3; v1 and v2 remain readable).
  *
  * Designed to be comfortable to hand-edit, version-control in Git, and generate
  * with an AI coding assistant — while upholding the exact same security rule as
@@ -9,7 +9,7 @@ import { z } from 'zod';
  * arbitrary code is NEVER executed (`eval`/`Function` do not exist anywhere).
  */
 
-export const VIDEO_SPEC_VERSION = 1;
+export const VIDEO_SPEC_VERSION = 3;
 
 const colorSchema = z.string().min(1).max(64);
 const secondsSchema = z.number().finite().nonnegative().max(60 * 20);
@@ -50,8 +50,23 @@ export const specLineStyleSchema = z
   })
   .strict();
 
+const specSpriteSchema = z.object({
+  id: z.string().min(1).max(128),
+  assetId: z.string().min(1).max(128),
+  assetName: z.string().max(512).optional(),
+  x: z.number().finite().min(0).max(1),
+  y: z.number().finite().min(0).max(1),
+  width: z.number().finite().min(0.01).max(1.5),
+  rotation: z.number().finite().min(-360).max(360),
+  opacity: z.number().finite().min(0).max(1),
+  zIndex: z.number().int().min(-1000).max(1000),
+  motion: z.enum(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right']),
+  action: z.enum(['none', 'idle', 'walk', 'jump']).optional()
+}).strict();
+
 export const specSceneSchema = z
   .object({
+    sprites: z.array(specSpriteSchema).max(32).optional(),
     id: z.string().min(1).max(128).optional(),
     layout: specLayoutSchema.optional(),
     kicker: z.string().max(160).optional(),
@@ -94,6 +109,13 @@ export const specSceneSchema = z
         path: ['chart'],
         message: 'Chart scenes require at least one `{ label, value }` bar in `chart`.'
       });
+    }
+    const seenSpriteIds = new Set<string>();
+    for (const [index, sprite] of (scene.sprites ?? []).entries()) {
+      if (seenSpriteIds.has(sprite.id)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sprites', index, 'id'], message: 'Sprite IDs must be unique within a scene.' });
+      }
+      seenSpriteIds.add(sprite.id);
     }
   });
 
@@ -166,6 +188,19 @@ export const videoSpecSchema = z.object({
     .nullable()
     .optional(),
   scenes: z.array(specSceneSchema).max(2000)
+}).superRefine((spec, ctx) => {
+  if ((spec.version ?? VIDEO_SPEC_VERSION) >= 3) return;
+  for (const [sceneIndex, scene] of spec.scenes.entries()) {
+    for (const [spriteIndex, sprite] of (scene.sprites ?? []).entries()) {
+      if (sprite.action !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['scenes', sceneIndex, 'sprites', spriteIndex, 'action'],
+          message: 'Whole-image actions require vidlyrics.spec v3 or later.'
+        });
+      }
+    }
+  }
 });
 
 export type VideoSpec = z.infer<typeof videoSpecSchema>;

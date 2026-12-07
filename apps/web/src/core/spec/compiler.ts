@@ -63,6 +63,7 @@ function sectionKindFromLabel(label: string): SectionKind {
 
 function buildSceneVisual(scene: SpecScene): SceneVisual | undefined {
   const visual: SceneVisual = {};
+  if (scene.sprites?.length) visual.sprites = scene.sprites.map(sprite => ({ ...sprite }));
   if (scene.layout && scene.layout !== 'caption') visual.layout = scene.layout;
   if (scene.kicker?.trim()) visual.kicker = scene.kicker.trim();
   if (scene.subtext?.trim()) visual.subtext = scene.subtext.trim();
@@ -382,6 +383,7 @@ export function projectToVideoSpec(project: Project): VideoSpec {
   const scenes: SpecScene[] = sortedLines.map((line) => {
     const s: SpecScene = {
       id: line.id,
+      ...(line.scene?.sprites?.length ? { sprites: line.scene.sprites.map(sprite => ({ ...sprite })) } : {}),
       ...(line.scene?.layout && line.scene.layout !== 'caption' ? { layout: line.scene.layout } : {}),
       ...(line.scene?.kicker ? { kicker: line.scene.kicker } : {}),
       text: line.text,

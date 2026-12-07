@@ -1,15 +1,16 @@
-import type { AssetRecord, Line, Project, VoiceoverMeta, VoiceoverMode } from '../core/types';
+import type { AssetRecord, AudioCueRole, Line, Project, VoiceoverMeta, VoiceoverMode } from '../core/types';
 import { usFromMs, usFromSeconds } from '../core/time';
 import { bundledVoice, DEFAULT_VOICE_B } from '../core/audio/voices';
 import { decodeWav } from '../core/audio/wav';
-import { mixVoiceover, renderStandaloneVoiceover, voiceoverSourceSignature } from '../core/audio/voiceover';
+import { effectiveAudioBusGain, isAudioBusAudible } from '../core/audio/buses';
+import { mixAudioLayers, mixVoiceover, renderStandaloneVoiceover, voiceoverSourceSignature, type AudioLayerInput } from '../core/audio/voiceover';
 import { whisperSegmentsToCues, untimedTranscriptCue } from '../core/lyrics/transcript';
 import { applyMeasuredVoiceoverCues, spokenTextForScene } from '../core/lyrics/script';
 import { isInstrumentalMarker } from '../core/lyrics/normalize';
 import { appError, type ErrorCode } from '../core/errors';
 import { sha256Hex, sanitizeFileName, validateAudioFile, validateAudioDuration, extensionOf, MAX_AUDIO_BYTES, IMAGE_EXTENSIONS } from '../core/validation/files';
 import { decodeAudioFile, DecodeError } from './audio/decode';
-import { PlaybackEngine } from './audio/player';
+import { PlaybackEngine, type AudioCuePlaybackInput, type AudioDuckingInterval } from './audio/player';
 import { exportVideo, downloadBlob, isExportSupported, selectMp4Audio, encodeWav, ExportError } from './export/encoder';
 import { createMeasureFn } from './canvasMeasurer';
 import { buildScene } from '../core/render/scene';
@@ -17,11 +18,12 @@ import { detectBeatGrid } from '../core/audio/beats';
 import { computePeaks, serialisePeaks, deserialisePeaks, type PeakData } from '../core/audio/peaks';
 import { computeSpectrum } from '../core/audio/spectrum';
 import { newId } from '../core/project/factory';
+import { collectProjectAssetIds, collectProjectImageAssetIds } from '../core/project/assets';
 import { loadProjectJson, ProjectFormatError } from '../core/project/migrate';
 import { isVideoSpecJson, parseVideoSpecJson } from '../core/spec/schema';
 import { serialiseVideoSpec } from '../core/spec/compiler';
 import { buildProjectFile, serialiseProjectFile, suggestedFileName, serialiseSubtitle, type SubtitleFormat } from '../core/export/subtitles';
-import { saveProject, saveAsset, getAssetPayload, loadProject, listAssets } from '../storage/projectRepo';
+import { createSerialExecutor, saveProject, saveAsset, getAssetPayload, loadProject, listAssets } from '../storage/projectRepo';
 import { estimateStorage, StorageQuotaError } from '../storage/idb';
 import { useEditor, type GenerationState } from '../state/store';
 import { getEdgeClient } from '../backend/edge';
@@ -51,6 +53,7 @@ let generationWorker: Worker | null = null;
 let activeGenerationId: string | null = null;
 let activeGenerationKind: 'transcription' | 'voiceover' | null = null;
 let generationStartToken: symbol | null = null;
+const enqueueProjectPersistence = createSerialExecutor();
 
 function reserveGenerationStart(): symbol | null {
   if (generationWorker || generationStartToken) return null;
@@ -147,9 +150,21 @@ function syncVoiceoverPlayback(): void {
   if (!engine) return;
   const project = useEditor.getState().project;
   engine.setVirtualDuration(timelineDurationUs());
+  const musicBus = project.audioBuses.music;
   const meta = project.voiceover;
   const loaded = voiceoverAudio;
   const current = !!meta && isVoiceoverCurrent(project) && loaded?.assetId === meta.assetId;
+  const musicDuckGain = current && meta?.enabled && project.audio ? meta.musicGain : 1;
+  engine.setMusicBusMix(effectiveAudioBusGain(musicDuckGain, musicBus.gain), isAudioBusAudible(project.audioBuses, 'music'));
+  const dialogueAudible = isAudioBusAudible(project.audioBuses, 'dialogue');
+  const duckingIntervals: AudioDuckingInterval[] = project.audioCues
+    .filter(cue => cue.enabled && cue.role === 'dialogue' && cue.gain > 0 && dialogueAudible && project.audioBuses.dialogue.gain > 0 && audioCuePcmCache.has(cue.assetId))
+    .map(cue => ({ startUs: cue.startUs, endUs: cue.startUs + cue.durationUs }));
+  if (current && meta?.enabled && dialogueAudible && meta.speechGain > 0 && project.audioBuses.dialogue.gain > 0) {
+    const startUs = voiceoverTimelineOffsetUs(project);
+    duckingIntervals.push({ startUs, endUs: startUs + meta.durationUs });
+  }
+  engine.setAudioDucking(duckingIntervals, musicBus.ducking ?? null);
 
   if (!current || !meta || !loaded) {
     if (engineVoiceoverAssetId !== null) engine.setVoiceoverBuffer(null, 0);
@@ -165,8 +180,8 @@ function syncVoiceoverPlayback(): void {
   engine.setVoiceoverMix({
     enabled: meta.enabled,
     timelineOffsetUs: voiceoverTimelineOffsetUs(project),
-    musicGain: project.audio ? meta.musicGain : 0,
-    speechGain: meta.speechGain
+    musicGain: project.audio ? 1 : 0,
+    speechGain: isAudioBusAudible(project.audioBuses, 'dialogue') ? effectiveAudioBusGain(meta.speechGain, project.audioBuses.dialogue.gain) : 0
   });
 }
 
@@ -216,39 +231,40 @@ function disposeSceneImages(): void {
   sceneImages.clear();
 }
 
-function collectProjectImageIds(project: Project): string[] {
-  const ids = new Set<string>();
-  if (project.design.background.assetId) ids.add(project.design.background.assetId);
-  if (project.design.brand.logoAssetId) ids.add(project.design.brand.logoAssetId);
-  for (const line of project.lyrics.lines) {
-    if (line.scene?.background?.assetId) ids.add(line.scene.background.assetId);
-  }
-  return [...ids];
-}
-
 export async function hydrateImagesFromStorage(): Promise<void> {
   const store = useEditor.getState();
   const projectId = store.project.id;
   const epoch = projectEpoch;
-  const needed = collectProjectImageIds(store.project).filter((id) => !sceneImages.has(id));
+  const needed = collectProjectImageAssetIds(store.project).filter((id) => !sceneImages.has(id));
   if (needed.length === 0) return;
 
   let loadedAny = false;
+  const missingIds: string[] = [];
   for (const id of needed) {
     try {
       const payload = await getAssetPayload(id);
       if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
-      if (!payload) continue;
+      if (!payload) {
+        missingIds.push(id);
+        continue;
+      }
       const blob = payload instanceof Blob ? payload : new Blob([payload]);
       const source = await decodeImageBlob(blob);
       if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
       sceneImages.set(id, source);
       loadedAny = true;
     } catch {
-      /* missing/corrupt image falls back cleanly to gradient in renderer */
+      missingIds.push(id);
     }
   }
   if (loadedAny) useEditor.getState().bumpImageAssets();
+  if (missingIds.length > 0 && epoch === projectEpoch && useEditor.getState().project.id === projectId) {
+    useEditor.getState().notify({
+      kind: 'warning',
+      title: 'Some artwork is unavailable',
+      detail: `${missingIds.length} image asset${missingIds.length === 1 ? '' : 's'} could not be loaded in this browser. The affected sprites or backgrounds will be omitted until the images are imported again.`
+    });
+  }
 }
 
 /** Import a local background image (global or per-scene) into IndexedDB and the renderer cache. */
@@ -292,6 +308,49 @@ export async function importImageAsset(file: File): Promise<AssetRecord | null> 
 }
 
 let engineVoiceoverAssetId: string | null = null;
+let audioCueHydrationSignature = '';
+let audioCueHydrationEpoch = 0;
+const audioCuePcmCache = new Map<string, Omit<AudioCuePlaybackInput, 'cue'>>();
+
+async function hydrateAudioCuesFromStorage(): Promise<void> {
+  const project = useEditor.getState().project;
+  const signature = JSON.stringify({ cues: project.audioCues, audioBuses: project.audioBuses });
+  if (signature === audioCueHydrationSignature) return;
+  audioCueHydrationSignature = signature;
+  const hydrationId = ++audioCueHydrationEpoch;
+  const epoch = projectEpoch;
+  const projectId = project.id;
+  const hydrated: AudioCuePlaybackInput[] = [];
+  for (const cue of project.audioCues) {
+    if (!cue.enabled || !isAudioBusAudible(project.audioBuses, cue.role)) continue;
+    const bus = project.audioBuses[cue.role];
+    const routedCue = { ...cue, gain: effectiveAudioBusGain(cue.gain, bus.gain) };
+    try {
+      const cached = audioCuePcmCache.get(cue.assetId);
+      if (cached) {
+        hydrated.push({ cue: routedCue, ...cached });
+        continue;
+      }
+      const payload = await getAssetPayload(cue.assetId);
+      if (hydrationId !== audioCueHydrationEpoch || epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
+      if (!payload) continue;
+      const buffer = payload instanceof ArrayBuffer ? payload : await payload.arrayBuffer();
+      const decodedCue = await decodeAudioFile(buffer, { formatHint: extensionOf(cue.fileName), mimeType: '' });
+      if (hydrationId !== audioCueHydrationEpoch || epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
+      const pcm = { interleaved: decodedCue.interleaved, sampleRate: decodedCue.sampleRate, channels: decodedCue.channels };
+      audioCuePcmCache.set(cue.assetId, pcm);
+      hydrated.push({ cue: routedCue, ...pcm });
+    } catch {
+      // Keep unavailable cues in project data; export emits a warning for them.
+    }
+  }
+  const referencedAssetIds = new Set(project.audioCues.map(cue => cue.assetId));
+  for (const assetId of audioCuePcmCache.keys()) if (!referencedAssetIds.has(assetId)) audioCuePcmCache.delete(assetId);
+  if (hydrationId === audioCueHydrationEpoch && epoch === projectEpoch && useEditor.getState().project.id === projectId && (project.audioCues.length > 0 || engine)) {
+    ensureEngine().setAudioCueBuffers(hydrated);
+    syncVoiceoverPlayback();
+  }
+}
 
 export function ensureEngine(): PlaybackEngine {
   if (!engine) {
@@ -316,17 +375,76 @@ function resetProjectRuntime(): void {
   decoded = null;
   voiceoverAudio = null;
   engineVoiceoverAssetId = null;
+  audioCuePcmCache.clear();
+  audioCueHydrationSignature = '';
+  audioCueHydrationEpoch += 1;
   disposeSceneImages();
 }
 
 useEditor.subscribe((state, previous) => {
   if (state.project.id !== previous.project.id) {
     resetProjectRuntime();
+    audioCueHydrationSignature = '';
+    void hydrateAudioCuesFromStorage();
   } else if (state.project.voiceover?.assetId !== previous.project.voiceover?.assetId) {
     void hydrateVoiceoverFromStorage();
   }
+  if (state.project.audioCues !== previous.project.audioCues || state.project.audioBuses !== previous.project.audioBuses) void hydrateAudioCuesFromStorage();
   if (state.project !== previous.project && engine) syncVoiceoverPlayback();
 });
+
+function compactAudioWaveform(peaks: PeakData, bucketCount = 192): number[] {
+  const count = Math.max(1, Math.min(256, Math.floor(bucketCount)));
+  const output: number[] = [];
+  for (let bucket = 0; bucket < count; bucket += 1) {
+    const first = Math.floor(bucket * peaks.buckets / count);
+    const last = Math.max(first + 1, Math.floor((bucket + 1) * peaks.buckets / count));
+    let amplitude = 0;
+    for (let index = first; index < Math.min(last, peaks.buckets); index += 1) {
+      const offset = index * 3;
+      amplitude = Math.max(amplitude, Math.abs(peaks.data[offset] ?? 0), Math.abs(peaks.data[offset + 1] ?? 0));
+    }
+    output.push(Math.max(0, Math.min(1, amplitude / Math.max(peaks.peakAmplitude, 0.001))));
+  }
+  return output;
+}
+
+export async function importAudioCueFile(file: File, role: AudioCueRole = 'sfx'): Promise<void> {
+  const store = useEditor.getState();
+  const projectId = store.project.id;
+  const epoch = projectEpoch;
+  try {
+    const check = validateAudioFile(file.name, file.type, file.size);
+    if (!check.ok) throw new Error(check.errorCode === 'AUDIO_TOO_LARGE' ? 'File exceeds the audio size limit.' : 'Unsupported or empty audio file.');
+    if (file.size > MAX_AUDIO_BYTES) throw new Error('File exceeds the audio size limit.');
+    const buffer = await file.arrayBuffer();
+    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
+    const decodedCue = await decodeAudioFile(buffer, { formatHint: extensionOf(file.name), mimeType: file.type });
+    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
+    const durationCheck = validateAudioDuration(decodedCue.durationUs);
+    if (!durationCheck.ok) throw new Error('Audio cue duration exceeds the supported limit.');
+    const contentHash = await sha256Hex(buffer);
+    const assetId = `aud_${contentHash.slice(0, 24)}`;
+    await saveAsset({
+      id: assetId, kind: 'audio', fileName: sanitizeFileName(file.name), mimeType: file.type || 'audio/mpeg',
+      bytes: file.size, contentHash, createdAt: Date.now()
+    }, buffer);
+    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
+    const durationUs = decodedCue.durationUs;
+    audioCuePcmCache.set(assetId, { interleaved: decodedCue.interleaved, sampleRate: decodedCue.sampleRate, channels: decodedCue.channels });
+    store.addAudioCue({
+      id: newId('cue'), assetId, fileName: sanitizeFileName(file.name), role,
+      startUs: Math.max(0, useEditor.getState().playheadUs), durationUs,
+      sourceInUs: 0, sourceOutUs: durationUs, gain: 1, fadeInUs: 0, fadeOutUs: 0,
+      loop: false, enabled: true, waveform: compactAudioWaveform(decodedCue.peaks), waveformDurationUs: durationUs
+    });
+    await persist();
+    if (durationCheck.warning) store.notify({ kind: 'warning', title: 'Long audio cue', detail: durationCheck.warning });
+  } catch (error) {
+    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
+    store.notify({ kind: 'error', title: 'Could not add audio cue', detail: error instanceof Error ? error.message : String(error) });
+  }
+}
 
 export async function importAudioFile(file: File, preloaded?: { buffer: ArrayBuffer; contentHash: string }): Promise<void> {
   const store = useEditor.getState();
@@ -1274,6 +1392,31 @@ export function estimateCurrentExport() {
   return estimateRender(project.export);
 }
 
+async function decodeProjectAudioCueLayers(project: Project, isCurrent: () => boolean): Promise<AudioLayerInput[]> {
+  const layers: AudioLayerInput[] = [];
+  for (const cue of project.audioCues) {
+    if (!cue.enabled || !isAudioBusAudible(project.audioBuses, cue.role)) continue;
+    const bus = project.audioBuses[cue.role];
+    if (!isCurrent()) throw new ExportError('Export was cancelled.', 'CANCELLED');
+    try {
+      const payload = await getAssetPayload(cue.assetId);
+      if (!payload) throw new Error(`Audio asset “${cue.fileName}” is missing.`);
+      const buffer = payload instanceof ArrayBuffer ? payload : await payload.arrayBuffer();
+      const audio = await decodeAudioFile(buffer, { formatHint: extensionOf(cue.fileName), mimeType: '' });
+      if (!isCurrent()) throw new ExportError('Export was cancelled.', 'CANCELLED');
+      layers.push({
+        samples: audio.interleaved, sampleRate: audio.sampleRate, channels: audio.channels,
+        timelineStartUs: cue.startUs, role: cue.role, durationUs: cue.durationUs, gain: effectiveAudioBusGain(cue.gain, bus.gain), sourceInUs: cue.sourceInUs,
+        sourceOutUs: cue.sourceOutUs, fadeInUs: cue.fadeInUs, fadeOutUs: cue.fadeOutUs, loop: cue.loop
+      });
+    } catch (error) {
+      if (error instanceof ExportError) throw error;
+      useEditor.getState().notify({ kind: 'warning', title: `Audio cue unavailable: ${cue.fileName}`, detail: error instanceof Error ? error.message : 'The local audio could not be decoded.' });
+    }
+  }
+  return layers;
+}
+
 export async function runExport(): Promise<void> {
   const store = useEditor.getState();
   const edge = getEdgeClient();
@@ -1330,7 +1473,7 @@ export async function runExport(): Promise<void> {
 
     const totalTimeline = timelineDurationUs();
     const exportRangeStartUs = Math.max(0, project.export.rangeStartUs);
-    const maxEndUs = project.audio && !includeVoiceover ? project.audio.durationUs : totalTimeline;
+    const maxEndUs = totalTimeline;
     const rawEnd = project.export.rangeEndUs > exportRangeStartUs ? project.export.rangeEndUs : maxEndUs;
     const exportRangeEndUs = Math.max(exportRangeStartUs + usFromMs(200), Math.min(rawEnd, Math.max(maxEndUs, rawEnd)));
 
@@ -1341,48 +1484,34 @@ export async function runExport(): Promise<void> {
     let audioPlan: Awaited<ReturnType<typeof selectMp4Audio>> = null;
     let compactAudio = false;
 
-    if (project.export.includeAudio && project.audio && decoded) {
-      exportSampleRate = decoded.sampleRate;
-      exportChannels = decoded.channels;
-      audioPlan = await selectMp4Audio(exportSampleRate, exportChannels, project.export.audioBitrate);
-      if (signal.aborted || !isCurrentExport()) throw new ExportError('Export was cancelled.', 'CANCELLED');
-      if (includeVoiceover && voiceoverMeta && voiceoverAudio) {
-        audioForExport = mixVoiceover({
-          music: decoded.interleaved,
-          musicSampleRate: decoded.sampleRate,
-          channels: decoded.channels,
-          voice: voiceoverAudio.pcm,
-          voiceSampleRate: voiceoverAudio.sampleRate,
-          voiceTimelineOffsetUs: voiceoverTimelineOffsetUs(project),
-          musicGain: voiceoverMeta.musicGain,
-          voiceGain: voiceoverMeta.speechGain,
-          rangeStartUs: exportRangeStartUs,
-          rangeEndUs: exportRangeEndUs,
-          extendToRangeEnd: exportRangeEndUs > project.audio.durationUs
+    if (project.export.includeAudio) {
+      const cueLayers = await decodeProjectAudioCueLayers(project, isCurrentExport);
+      const layers: AudioLayerInput[] = [...cueLayers];
+      if (project.audio && decoded && isAudioBusAudible(project.audioBuses, 'music')) {
+        layers.push({
+          samples: decoded.interleaved, sampleRate: decoded.sampleRate, channels: decoded.channels,
+          timelineStartUs: 0, role: 'music', gain: effectiveAudioBusGain(includeVoiceover && voiceoverMeta ? voiceoverMeta.musicGain : 1, project.audioBuses.music.gain)
+        });
+      }
+      if (includeVoiceover && voiceoverMeta && voiceoverAudio && isAudioBusAudible(project.audioBuses, 'dialogue')) {
+        layers.push({
+          samples: voiceoverAudio.pcm, sampleRate: voiceoverAudio.sampleRate, channels: 1,
+          timelineStartUs: voiceoverTimelineOffsetUs(project), role: 'dialogue', gain: effectiveAudioBusGain(voiceoverMeta.speechGain, project.audioBuses.dialogue.gain)
+        });
+      }
+      if (layers.length > 0) {
+        exportSampleRate = decoded?.sampleRate ?? (includeVoiceover && voiceoverAudio ? voiceoverAudio.sampleRate : cueLayers[0]?.sampleRate ?? 48_000);
+        exportChannels = decoded?.channels ?? 1;
+        audioPlan = await selectMp4Audio(exportSampleRate, exportChannels, project.export.audioBitrate, exportChannels === 1 && !decoded);
+        if (signal.aborted || !isCurrentExport()) throw new ExportError('Export was cancelled.', 'CANCELLED');
+        audioForExport = mixAudioLayers({
+          layers, sampleRate: exportSampleRate, channels: exportChannels,
+          rangeStartUs: exportRangeStartUs, rangeEndUs: exportRangeEndUs,
+          ducking: project.audioBuses.music.ducking
         });
         audioStartUs = exportRangeStartUs;
         compactAudio = true;
-      } else {
-        audioForExport = decoded.interleaved;
       }
-    } else if (project.export.includeAudio && !project.audio && includeVoiceover && voiceoverMeta && voiceoverAudio) {
-      audioPlan = await selectMp4Audio(voiceoverAudio.sampleRate, 1, project.export.audioBitrate, true);
-      const targetRate = audioPlan?.sampleRate ?? voiceoverAudio.sampleRate;
-      if (signal.aborted || !isCurrentExport()) throw new ExportError('Export was cancelled.', 'CANCELLED');
-      const rendered = renderStandaloneVoiceover({
-        voice: voiceoverAudio.pcm,
-        voiceSampleRate: voiceoverAudio.sampleRate,
-        targetSampleRate: targetRate,
-        voiceTimelineOffsetUs: voiceoverTimelineOffsetUs(project),
-        voiceGain: voiceoverMeta.speechGain,
-        rangeStartUs: exportRangeStartUs,
-        rangeEndUs: exportRangeEndUs
-      });
-      audioForExport = rendered.pcm;
-      exportSampleRate = rendered.sampleRate;
-      exportChannels = 1;
-      audioStartUs = exportRangeStartUs;
-      compactAudio = true;
     }
 
     const hasIntendedAudio = audioForExport !== null;
@@ -1538,14 +1667,8 @@ export function importVideoSpecText(text: string, label = 'Import video spec', n
 export async function exportProjectFile(): Promise<void> {
   const store = useEditor.getState();
   const assets = await listAssets();
-  const imageIds = new Set(collectProjectImageIds(store.project));
-  const referenced = assets.filter(
-    (a) =>
-      a.id === store.project.audio?.assetId ||
-      a.id === store.project.audio?.peaksAssetId ||
-      a.id === store.project.voiceover?.assetId ||
-      imageIds.has(a.id)
-  );
+  const referencedIds = collectProjectAssetIds(store.project);
+  const referenced = assets.filter((asset) => referencedIds.has(asset.id));
   const file = buildProjectFile(store.project, referenced);
   downloadText(serialiseProjectFile(file), suggestedFileName(store.project, '.vidlyricsproject'), 'application/json');
   store.notify({
@@ -1593,26 +1716,31 @@ export async function importProjectFile(file: File): Promise<void> {
 
 /* ------------------------------ persistence ----------------------------- */
 
-export async function persist(): Promise<void> {
-  const store = useEditor.getState();
-  try {
-    await saveProject(store.project);
-    if (useEditor.getState().project === store.project) store.markSaved();
-  } catch (error) {
-    if (error instanceof StorageQuotaError) {
-      const estimate = await estimateStorage();
-      store.notify({
-        kind: 'error',
-        title: 'Storage is full',
-        detail: estimate
-          ? `Using ${(estimate.usageBytes / 1_048_576).toFixed(0)} MB of ${(estimate.quotaBytes / 1_048_576).toFixed(0)} MB. Remove old projects to free space.`
-          : 'Remove old projects to free space.'
-      });
-      store.setMedia({ ...store.media, error: appError('STORAGE_QUOTA') });
-      return;
+export function persist(): Promise<void> {
+  const snapshot = useEditor.getState();
+  const project = snapshot.project;
+  return enqueueProjectPersistence(async () => {
+    try {
+      await saveProject(project);
+      const current = useEditor.getState();
+      if (current.project === project) current.markSaved();
+    } catch (error) {
+      const current = useEditor.getState();
+      if (error instanceof StorageQuotaError) {
+        const estimate = await estimateStorage();
+        current.notify({
+          kind: 'error',
+          title: 'Storage is full',
+          detail: estimate
+            ? `Using ${(estimate.usageBytes / 1_048_576).toFixed(0)} MB of ${(estimate.quotaBytes / 1_048_576).toFixed(0)} MB. Remove old projects to free space.`
+            : 'Remove old projects to free space.'
+        });
+        current.setMedia({ ...current.media, error: appError('STORAGE_QUOTA') });
+        return;
+      }
+      current.notify({ kind: 'error', title: 'Could not save', detail: error instanceof Error ? error.message : String(error) });
     }
-    store.notify({ kind: 'error', title: 'Could not save', detail: error instanceof Error ? error.message : String(error) });
-  }
+  });
 }
 
 export async function loadStoredProject(id: string): Promise<boolean> {
@@ -1654,9 +1782,10 @@ export function preflightExport(project: Project): { ok: boolean; warnings: stri
 export function projectTimelineDurationUs(project: Project): number {
   const lastLine = project.lyrics.lines.reduce((max, l: Line) => Math.max(max, l.end), 0);
   const voiceDur = project.voiceover?.enabled ? project.voiceover.durationUs : 0;
+  const cueEndUs = (project.audioCues ?? []).reduce((end, cue) => cue.enabled ? Math.max(end, cue.startUs + cue.durationUs) : end, 0);
   const introUs = project.design.intro.enabled ? project.design.intro.durationUs : 0;
   const outroUs = project.design.outro.enabled ? project.design.outro.durationUs : 0;
-  const bodyUs = Math.max(project.audio?.durationUs ?? 0, voiceDur, lastLine + project.export.globalOffsetUs);
+  const bodyUs = Math.max(project.audio?.durationUs ?? 0, voiceDur, cueEndUs, lastLine + project.export.globalOffsetUs);
   return Math.max(introUs + bodyUs + outroUs, usFromSeconds(1));
 }
 
@@ -1675,6 +1804,9 @@ export function disposeSession(): void {
   decoded = null;
   voiceoverAudio = null;
   engineVoiceoverAssetId = null;
+  audioCuePcmCache.clear();
+  audioCueHydrationSignature = '';
+  audioCueHydrationEpoch += 1;
   disposeSceneImages();
 }
 

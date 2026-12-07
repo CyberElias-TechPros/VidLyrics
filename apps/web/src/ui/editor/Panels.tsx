@@ -1,24 +1,33 @@
 import { EnergyMap } from "./EnergyMap";
 import { matchTranscript } from '../../core/timing/transcriptMatch';
 import { StyleLibrary } from './StyleLibrary';
+import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { Line, SceneLayout, SceneTransition, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
 import type { ScriptSplitMode } from '../../core/lyrics/script';
+import { reviewSceneBoundaries } from '../../core/lyrics/sceneBoundaries';
+import { repairWordCueBounds } from '../../core/lyrics/repairCues';
+import { SCENE_STARTERS, type SceneStarterId } from '../../core/lyrics/sceneStarters';
 import { THEMES, ASPECTS, EXPORT_PRESETS, getExportPreset, exportSettingsFromPreset, validateExportSettings, estimateOutputBytes, estimateRender, formatBytes, getTheme } from '../../core/design/tokens';
 import { SUBTITLE_FORMATS } from '../../core/export/subtitles';
 import { formatClock, formatTimecode, usToSeconds } from '../../core/time';
+import { newId } from '../../core/project/factory';
+import { sortLines } from '../../core/timing/postprocess';
+import { buildScene } from '../../core/render/scene';
+import { listAssets } from '../../storage/projectRepo';
 import { detectInstrumentalRegions } from '../../core/timing/postprocess';
 import {
-  importVideoSpecText, timelineDurationUs, exportSubtitle, exportProjectFile, exportVideoSpecFile, importImageAsset,
+  importVideoSpecText, timelineDurationUs, exportSubtitle, exportProjectFile, exportVideoSpecFile, importImageAsset, runExport,
   transcribeAudio, cancelTranscription, applyGeneratedTranscript, dismissGeneratedTranscript,
   generateVoiceover, cancelVoiceoverGeneration, downloadGeneratedVoiceover, removeGeneratedVoiceover,
-  isVoiceoverCurrent, seekTo
+  isVoiceoverCurrent, seekTo, hydrateImagesFromStorage, getSceneImages
 } from '../../media/session';
 import { PIPER_VOICES, bundledVoice, DEFAULT_VOICE_B } from '../../core/audio/voices';
+import type { SupportSummary } from '../../media/capability';
 
 /* ------------------------------ Lyrics ------------------------------ */
 
@@ -43,21 +52,87 @@ const SCENE_LAYOUTS: { id: SceneLayout; label: string }[] = [
 ];
 
 const SCENE_TRANSITIONS: SceneTransition[] = ['fade', 'slide', 'wipe', 'zoom', 'none'];
+const SCENE_BACKGROUND_OPTIONS: { id: 'inherit' | BackgroundKind; label: string }[] = [
+  { id: 'inherit', label: 'Use project background' },
+  { id: 'gradient', label: 'Gradient' },
+  { id: 'horizon', label: 'Horizon' },
+  { id: 'mesh', label: 'Mesh' },
+  { id: 'solid', label: 'Solid colour' },
+  { id: 'visualizer', label: 'Visualizer' },
+  { id: 'image', label: 'Image…' }
+];
 
-export function LyricsPanel() {
+function StoryboardCardControls({ line, onSetEnd, onSetTransition }: {
+  line: Line;
+  onSetEnd: (lineId: string, endUs: number) => void;
+  onSetTransition: (lineId: string, transition: SceneTransition) => void;
+}) {
+  const durationSeconds = (line.end - line.start) / 1_000_000;
+  const [durationDraft, setDurationDraft] = useState(durationSeconds.toFixed(2));
+  useEffect(() => setDurationDraft(durationSeconds.toFixed(2)), [line.id, line.start, line.end]);
+
+  const commitDuration = () => {
+    const seconds = Number(durationDraft);
+    if (durationDraft.trim() === '' || !Number.isFinite(seconds)) {
+      setDurationDraft(durationSeconds.toFixed(2));
+      return;
+    }
+    onSetEnd(line.id, line.start + Math.max(250_000, Math.round(seconds * 1_000_000)));
+  };
+
+  return (
+    <div className="ed-storyboard-controls">
+      <label className="ed-storyboard-control">
+        <span>Duration</span>
+        <span className="ed-storyboard-duration-input">
+          <input
+            type="number"
+            min="0.25"
+            step="0.25"
+            value={durationDraft}
+            aria-label={`Scene duration in seconds: ${line.text}`}
+            onChange={(event) => setDurationDraft(event.target.value)}
+            onBlur={commitDuration}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+          />
+          <span aria-hidden="true">s</span>
+        </span>
+      </label>
+      <label className="ed-storyboard-control">
+        <span>Transition</span>
+        <select
+          value={line.scene?.transition ?? 'fade'}
+          aria-label={`Scene transition: ${line.text}`}
+          onChange={(event) => onSetTransition(line.id, event.target.value as SceneTransition)}
+        >
+          {SCENE_TRANSITIONS.map((transition) => <option key={transition} value={transition}>{transition}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftChange: (draft: string) => void }) {
   const lines = useEditor((s) => s.project.lyrics.lines);
+  const lyricsSource = useEditor((s) => s.project.lyrics.source);
+  const projectId = useEditor((s) => s.project.id);
   const sections = useEditor((s) => s.project.sections);
   const playheadUs = useEditor((s) => s.playheadUs);
   const selectedIds = useEditor((s) => s.selectedIds);
   const showHeat = useEditor((s) => s.showHeat);
+  const imageAssetsVersion = useEditor((s) => s.imageAssetsVersion);
   const store = useEditor();
+  const storyboardScene = useMemo(() => buildScene(store.project, {
+    assets: { images: getSceneImages() },
+    pixelRatio: 1,
+    durationUs: null
+  }), [store.project, imageAssetsVersion]);
   const [query, setQuery] = useState('');
   const [pasteOpen, setPasteOpen] = useState(lines.length === 0);
   const [chosenMode, setComposeMode] = useState<'lyrics' | 'script' | null>(null);
   const composeMode = chosenMode ?? (store.project.audio ? 'lyrics' : 'script');
   const [splitMode, setSplitMode] = useState<ScriptSplitMode>('sentences');
   const [scriptWpm, setScriptWpm] = useState(155);
-  const [draft, setDraft] = useState('');
   const isSpec = useMemo(() => isVideoSpecJson(draft), [draft]);
   const [whisperModel, setWhisperModel] = useState<'tiny' | 'base'>('tiny');
   const [centre, setCentre] = useState(false);
@@ -69,8 +144,17 @@ export function LyricsPanel() {
   const voicePrefs = useMemo(() => readProjectVoicePrefs(store.project), [store.project]);
   const pauseMs = pauseChoice ?? voicePrefs?.pauseMs ?? 300;
   const [sceneEditorOpen, setSceneEditorOpen] = useState(false);
+  const [sceneView, setSceneView] = useState<'list' | 'storyboard'>('list');
+  const [sceneStarter, setSceneStarter] = useState<SceneStarterId>('title');
+  const [replaceSpriteId, setReplaceSpriteId] = useState<string | null>(null);
+  const [showSpriteLibrary, setShowSpriteLibrary] = useState(false);
+  const [imageLibrary, setImageLibrary] = useState<AssetRecord[]>([]);
+  const [characterNameDrafts, setCharacterNameDrafts] = useState<Record<string, string>>({});
+  const [characterProvenanceDrafts, setCharacterProvenanceDrafts] = useState<Record<string, string>>({});
   const listRef = useRef<HTMLDivElement | null>(null);
   const sceneImageInputRef = useRef<HTMLInputElement | null>(null);
+  const spriteImageInputRef = useRef<HTMLInputElement | null>(null);
+  const spriteReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const transcription = store.transcription;
   const voiceoverJob = store.voiceoverJob;
   const voiceoverMeta = store.project.voiceover;
@@ -90,6 +174,17 @@ export function LyricsPanel() {
     [lines, selectedIds]
   );
 
+  useEffect(() => {
+    if (!showSpriteLibrary) return;
+    let cancelled = false;
+    void listAssets()
+      .then(assets => { if (!cancelled) setImageLibrary(assets.filter(asset => asset.kind === 'image').sort((a, b) => b.createdAt - a.createdAt)); })
+      .catch(error => {
+        if (!cancelled) useEditor.getState().notify({ kind: 'error', title: 'Could not load image library', detail: error instanceof Error ? error.message : String(error) });
+      });
+    return () => { cancelled = true; };
+  }, [showSpriteLibrary, projectId]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return lines;
@@ -97,6 +192,150 @@ export function LyricsPanel() {
       ...(scene?.items ?? []), ...(scene?.chart ?? []).map(bar => bar.label)
     ].some(field => field?.toLowerCase().includes(q)));
   }, [lines, query]);
+
+  const attachSpriteAsset = (asset: Pick<AssetRecord, 'id' | 'fileName'>) => {
+    if (!selectedLine) return;
+    const current = useEditor.getState().project.lyrics.lines.find(line => line.id === selectedLine.id);
+    if (!current) return;
+    const sprites = current.scene?.sprites ?? [];
+    if (sprites.length >= 32) {
+      store.notify({ kind: 'warning', title: 'Sprite limit reached', detail: 'A scene can contain at most 32 sprite layers.' });
+      return;
+    }
+    store.setLineScene(current.id, {
+      sprites: [...sprites, {
+        id: newId('spr'), assetId: asset.id, assetName: asset.fileName, x: 0.5, y: 0.72, width: 0.24,
+        rotation: 0, opacity: 1, zIndex: Math.min(1000, sprites.reduce((max, sprite) => Math.max(max, sprite.zIndex), -1) + 1), motion: 'float'
+      }]
+    });
+    void hydrateImagesFromStorage();
+    store.notify({ kind: 'success', title: 'Character image added', detail: `${asset.fileName} · adjust position and motion below.` });
+  };
+
+  const saveCharacterPreset = (sprite: SpritePlacement) => {
+    const project = useEditor.getState().project;
+    const existing = project.characters.find(character => character.assetId === sprite.assetId);
+    const assetName = sprite.assetName ?? 'Character image';
+    if (existing) {
+      store.commit('Update character preset defaults', current => ({
+        ...current,
+        characters: current.characters.map(character => character.id === existing.id ? {
+          ...character, assetName, defaultX: sprite.x, defaultY: sprite.y,
+          defaultWidth: sprite.width, defaultMotion: sprite.motion, defaultAction: sprite.action ?? 'none'
+        } : character)
+      }));
+      store.notify({ kind: 'success', title: 'Preset updated', detail: `${existing.name} now uses this placement and motion as its defaults.` });
+      return;
+    }
+    if (project.characters.length >= 64) {
+      store.notify({ kind: 'warning', title: 'Character library is full', detail: 'A project can contain up to 64 reusable character and prop presets.' });
+      return;
+    }
+    const name = assetName.replace(/\.[^.]+$/, '').slice(0, 120) || 'Character image';
+    const character: CharacterDefinition = {
+      id: newId('char'), name, assetId: sprite.assetId, assetName,
+      defaultX: sprite.x, defaultY: sprite.y, defaultWidth: sprite.width, defaultMotion: sprite.motion,
+      defaultAction: sprite.action ?? 'none'
+    };
+    store.commit('Save character preset', current => ({ ...current, characters: [...current.characters, character] }));
+    store.notify({ kind: 'success', title: 'Preset saved', detail: `${name} can now be reused in any scene in this project.` });
+  };
+
+  const saveImageAsCharacterPreset = (asset: Pick<AssetRecord, 'id' | 'fileName'>) => {
+    const project = useEditor.getState().project;
+    if (project.characters.some(character => character.assetId === asset.id)) {
+      store.notify({ kind: 'info', title: 'Preset already exists', detail: 'This image already has a preset in this project.' });
+      return;
+    }
+    saveCharacterPreset({
+      id: newId('spr'), assetId: asset.id, assetName: asset.fileName,
+      x: 0.5, y: 0.72, width: 0.24, rotation: 0, opacity: 1, zIndex: 0, motion: 'float', action: 'none'
+    });
+  };
+
+  const renameCharacterPreset = (character: CharacterDefinition) => {
+    const name = (characterNameDrafts[character.id] ?? character.name).trim().slice(0, 120);
+    setCharacterNameDrafts(drafts => ({ ...drafts, [character.id]: name || character.name }));
+    if (!name || name === character.name) return;
+    store.commit('Rename character preset', project => ({
+      ...project, characters: project.characters.map(item => item.id === character.id ? { ...item, name } : item)
+    }));
+  };
+
+  const saveCharacterProvenance = (character: CharacterDefinition) => {
+    const provenance = (characterProvenanceDrafts[character.id] ?? character.provenance ?? '').trim().slice(0, 1000);
+    setCharacterProvenanceDrafts(drafts => ({ ...drafts, [character.id]: provenance }));
+    if (provenance === (character.provenance ?? '')) return;
+    store.commit('Update character preset provenance', project => ({
+      ...project, characters: project.characters.map(item => item.id === character.id ? { ...item, provenance: provenance || undefined } : item)
+    }));
+  };
+
+  const attachCharacterPreset = (character: CharacterDefinition) => {
+    if (!selectedLine) return;
+    const current = useEditor.getState().project.lyrics.lines.find(line => line.id === selectedLine.id);
+    if (!current) return;
+    const sprites = current.scene?.sprites ?? [];
+    if (sprites.length >= 32) {
+      store.notify({ kind: 'warning', title: 'Sprite limit reached', detail: 'A scene can contain at most 32 sprite layers.' });
+      return;
+    }
+    store.setLineScene(current.id, { sprites: [...sprites, {
+      id: newId('spr'), assetId: character.assetId, assetName: character.assetName,
+      x: character.defaultX, y: character.defaultY, width: character.defaultWidth,
+      rotation: 0, opacity: 1,
+      zIndex: Math.min(1000, sprites.reduce((max, sprite) => Math.max(max, sprite.zIndex), -1) + 1),
+      motion: character.defaultMotion, action: character.defaultAction ?? 'none'
+    }] });
+    void hydrateImagesFromStorage();
+    store.notify({ kind: 'success', title: 'Preset added', detail: `${character.name} added to this scene.` });
+  };
+
+  const removeCharacterPreset = (characterId: string) => {
+    const project = useEditor.getState().project;
+    const character = project.characters.find(item => item.id === characterId);
+    if (!character) return;
+    const instances = project.lyrics.lines.reduce((total, line) => total + (line.scene?.sprites ?? []).filter(sprite => sprite.assetId === character.assetId).length, 0);
+    const detail = instances > 0
+      ? ` ${instances} scene placement${instances === 1 ? ' remains' : 's remain'} and will not be deleted.`
+      : '';
+    if (!window.confirm(`Remove “${character.name}” from this project’s preset library?${detail}`)) return;
+    store.commit('Remove character preset', current => ({
+      ...current, characters: current.characters.filter(item => item.id !== characterId)
+    }));
+    store.notify({ kind: 'info', title: 'Preset removed', detail: instances > 0 ? `${detail.trim()} Undo is available from the editor toolbar.` : 'Undo is available from the editor toolbar.' });
+  };
+
+  const patchSelectedSprite = (spriteId: string, patch: Partial<SpritePlacement>) => {
+    if (!selectedLine) return;
+    const current = useEditor.getState().project.lyrics.lines.find(line => line.id === selectedLine.id);
+    if (!current) return;
+    const sprites = (current.scene?.sprites ?? []).map(sprite => sprite.id === spriteId ? { ...sprite, ...patch } : sprite);
+    store.setLineScene(current.id, { sprites });
+  };
+
+  const removeSelectedSprite = (spriteId: string) => {
+    if (!selectedLine) return;
+    const current = useEditor.getState().project.lyrics.lines.find(line => line.id === selectedLine.id);
+    if (!current) return;
+    store.setLineScene(current.id, { sprites: (current.scene?.sprites ?? []).filter(sprite => sprite.id !== spriteId) });
+  };
+
+  const orderedScenes = useMemo(() => sortLines(lines), [lines]);
+  const boundaryReview = useMemo(() => reviewSceneBoundaries(lines), [lines]);
+  const hasInvalidSceneTiming = boundaryReview.invalidSceneTimingLineIds.length > 0;
+  const sceneOrder = useMemo(() => new Map(orderedScenes.map((line, index) => [line.id, index])), [orderedScenes]);
+  const visibleScenes = useMemo(() => {
+    const visibleIds = new Set(filtered.map(line => line.id));
+    return orderedScenes.filter(line => visibleIds.has(line.id));
+  }, [filtered, orderedScenes]);
+
+  const selectScene = (line: Line) => {
+    store.setSelection([line.id]);
+    const introUs = store.project.design.intro.enabled ? store.project.design.intro.durationUs : 0;
+    seekTo(introUs + store.project.export.globalOffsetUs + line.start + Math.min(350_000, Math.round((line.end - line.start) * 0.25)));
+    setSceneEditorOpen(true);
+  };
 
   const bodyTimeUs = playheadUs - (store.project.design.intro.enabled ? store.project.design.intro.durationUs : 0) - store.project.export.globalOffsetUs;
   const currentIndex = useMemo(() => {
@@ -123,7 +362,7 @@ export function LyricsPanel() {
     } else {
       if (!store.setLyricsFromText(draft, 'user')) return;
     }
-    setDraft('');
+    onDraftChange('');
     setPasteOpen(false);
   }
 
@@ -132,9 +371,28 @@ export function LyricsPanel() {
       <div className="ed-panel-section">
         <div className="ed-row">
           <span className="ed-panel-label">Script &amp; lyrics</span>
-          <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
-            {lines.length} {lines.length === 1 ? 'scene' : 'scenes'}
-          </span>
+          <div className="ed-row" style={{ gap: 6 }}>
+            <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+              {lines.length} {lines.length === 1 ? 'scene' : 'scenes'}
+            </span>
+            <div role="group" aria-label="Scene view" className="ed-row" style={{ gap: 3 }}>
+              {(['list', 'storyboard'] as const).map(view => (
+                <button key={view} type="button" className="btn btn-sm btn-ghost" aria-pressed={sceneView === view} onClick={() => setSceneView(view)}>
+                  {view === 'list' ? 'List' : 'Storyboard'}
+                </button>
+              ))}
+            </div>
+            <select
+              className="ed-select"
+              style={{ width: 150, padding: '5px 7px' }}
+              aria-label="New scene starter"
+              value={sceneStarter}
+              onChange={(event) => setSceneStarter(event.target.value as SceneStarterId)}
+            >
+              {SCENE_STARTERS.map((starter) => <option key={starter.id} value={starter.id}>{starter.label}</option>)}
+            </select>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { store.addScene(sceneStarter); setSceneEditorOpen(true); setPasteOpen(false); }}>Add scene</button>
+          </div>
         </div>
         <input
           className="ed-input"
@@ -185,7 +443,7 @@ export function LyricsPanel() {
             id="lyric-paste"
             className="ed-textarea"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => onDraftChange(e.target.value)}
             placeholder={
               composeMode === 'script'
                 ? '# Video Title\nOptional subtitle\n\nEach sentence becomes its own timed scene. Supports - bullet lists, > quotes, ```code``` fences, [Stat: 10x] callouts, and A: / B: dialogue.'
@@ -313,7 +571,7 @@ export function LyricsPanel() {
       <div className="ed-panel-section ed-generation-section">
         <span className="ed-panel-label">Local TTS voiceover &amp; sync</span>
         <p className="ed-hint">
-          Piper voices run locally in your browser. The creator lists <a href="https://brycebeattie.com/files/tts/" target="_blank" rel="noreferrer">Norman and LJSpeech as public-domain models</a>. In <strong>Auto-time scenes</strong> mode, each scene’s exact duration is set from its synthesized audio.
+          Piper voices synthesize locally in your browser. The first generation may download the selected voice model; progress and cancellation are shown, and your script/audio are not uploaded. The creator lists <a href="https://brycebeattie.com/files/tts/" target="_blank" rel="noreferrer">Norman and LJSpeech as public-domain models</a>. In <strong>Auto-time scenes</strong> mode, each scene’s exact duration is set from its synthesized audio.
         </p>
         <label className="ed-field">
           <span className="ed-hint">{hasSpeakerB ? 'Voice A (default / Speaker A)' : 'Voice'}</span>
@@ -424,6 +682,7 @@ export function LyricsPanel() {
             ref={sceneImageInputRef}
             type="file"
             accept="image/*"
+            aria-label="Choose scene background image"
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -442,6 +701,43 @@ export function LyricsPanel() {
                 });
                 store.notify({ kind: 'success', title: 'Scene image attached', detail: asset.fileName });
               }
+            }}
+          />
+          <input
+            ref={spriteImageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
+            aria-label="Add character or prop image"
+            className="sr-only"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.currentTarget.value = '';
+              if (!file) return;
+              const asset = await importImageAsset(file);
+              if (asset) attachSpriteAsset(asset);
+            }}
+          />
+          <input
+            ref={spriteReplaceInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
+            aria-label="Replace selected sprite image"
+            className="sr-only"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.currentTarget.value = '';
+              const targetId = replaceSpriteId;
+              setReplaceSpriteId(null);
+              if (!file || !targetId) return;
+              const asset = await importImageAsset(file);
+              if (!asset) return;
+              const currentLine = useEditor.getState().project.lyrics.lines.find(line => line.id === selectedLine.id);
+              if (!currentLine) return;
+              const sprites = (currentLine.scene?.sprites ?? []).map(sprite => sprite.id === targetId
+                ? { ...sprite, assetId: asset.id, assetName: asset.fileName }
+                : sprite);
+              store.setLineScene(currentLine.id, { sprites });
+              store.notify({ kind: 'success', title: 'Sprite image replaced', detail: asset.fileName });
             }}
           />
           <div className="ed-row">
@@ -509,6 +805,50 @@ export function LyricsPanel() {
                   />
                 </label>
               </div>
+              <label className="ed-field">
+                <span className="ed-hint">Scene background</span>
+                <select
+                  className="ed-select"
+                  value={selectedLine.scene?.background?.kind ?? 'inherit'}
+                  aria-label="Scene background"
+                  onChange={(event) => {
+                    const kind = event.target.value as 'inherit' | BackgroundKind;
+                    if (kind === 'inherit') {
+                      store.setLineScene(selectedLine.id, { background: undefined });
+                    } else if (kind === 'image') {
+                      sceneImageInputRef.current?.click();
+                    } else {
+                      store.setLineScene(selectedLine.id, {
+                        background: {
+                          kind,
+                          motion: selectedLine.scene?.background?.motion ?? store.project.design.background.motion,
+                          scrim: selectedLine.scene?.background?.scrim ?? store.project.design.background.scrim
+                        }
+                      });
+                    }
+                  }}
+                >
+                  {SCENE_BACKGROUND_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                </select>
+              </label>
+              {selectedLine.scene?.background ? (
+                <div className="ed-generation-controls">
+                  <label className="ed-field">
+                    <span className="ed-hint">Scene background motion</span>
+                    <input className="ed-range" type="range" min={0} max={1} step={0.02}
+                      value={selectedLine.scene.background.motion ?? store.project.design.background.motion}
+                      onChange={(event) => store.setLineScene(selectedLine.id, { background: { ...selectedLine.scene?.background, motion: Number(event.target.value) } })}
+                    />
+                  </label>
+                  <label className="ed-field">
+                    <span className="ed-hint">Scene background scrim</span>
+                    <input className="ed-range" type="range" min={0} max={0.9} step={0.02}
+                      value={selectedLine.scene.background.scrim ?? store.project.design.background.scrim}
+                      onChange={(event) => store.setLineScene(selectedLine.id, { background: { ...selectedLine.scene?.background, scrim: Number(event.target.value) } })}
+                    />
+                  </label>
+                </div>
+              ) : null}
               {selectedLine.scene?.layout === 'stat' ? (
                 <label className="ed-field">
                   <span className="ed-hint">Hero stat value</span>
@@ -556,17 +896,137 @@ export function LyricsPanel() {
               </label>
               <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => sceneImageInputRef.current?.click()}>
-                  {selectedLine.scene?.background?.kind === 'image' ? 'Replace scene image' : 'Set scene image'}
+                  {selectedLine.scene?.background?.kind === 'image' ? 'Replace scene image' : 'Choose scene image'}
                 </button>
-                {selectedLine.scene?.background?.assetId ? (
+                {selectedLine.scene?.background ? (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() => store.setLineScene(selectedLine.id, { background: undefined })}
                   >
-                    Clear image
+                    Use project background
                   </button>
                 ) : null}
+              </div>
+              <div className="ed-field">
+                <div className="ed-row">
+                  <span className="ed-panel-label">Characters &amp; props</span>
+                  <span className="ed-row" style={{ gap: 5 }}>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => spriteImageInputRef.current?.click()}>
+                      Add image
+                    </button>
+                    <button type="button" className="btn btn-sm btn-ghost" aria-expanded={showSpriteLibrary} onClick={() => setShowSpriteLibrary(open => !open)}>
+                      {showSpriteLibrary ? 'Hide library' : 'Use existing art'}
+                    </button>
+                  </span>
+                </div>
+                <p className="ed-hint">Add transparent PNG or WebP artwork. Placement and simple motion render locally with the scene.</p>
+                {showSpriteLibrary ? (
+                  <div className="ed-field" role="region" aria-label="Local image library">
+                    {imageLibrary.length === 0 ? (
+                      <p className="ed-hint">No local images yet. Add artwork to this or another project first.</p>
+                    ) : imageLibrary.map(asset => (
+                      <div key={asset.id} className="ed-row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                        <span className="ed-hint" title={asset.fileName}>{asset.fileName}</span>
+                        <span className="ed-row" style={{ gap: 4 }}>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { attachSpriteAsset(asset); setShowSpriteLibrary(false); }}>Use</button>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveImageAsCharacterPreset(asset)}>Save preset</button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {store.project.characters.length > 0 ? (
+                  <div className="ed-field" role="region" aria-label="Reusable character presets">
+                    <span className="ed-panel-label">Project presets</span>
+                    {store.project.characters.map(character => (
+                      <div key={character.id} className="ed-row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                        <input
+                          className="ed-input"
+                          value={characterNameDrafts[character.id] ?? character.name}
+                          maxLength={120}
+                          aria-label={`Preset name: ${character.name}`}
+                          onChange={event => setCharacterNameDrafts(drafts => ({ ...drafts, [character.id]: event.target.value }))}
+                          onBlur={() => renameCharacterPreset(character)}
+                        />
+                        <span className="ed-row" style={{ gap: 4 }}>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => attachCharacterPreset(character)}>Add to scene</button>
+                          <button type="button" className="btn btn-sm btn-ghost" aria-label={`Remove ${character.name} preset`} onClick={() => removeCharacterPreset(character.id)}>Remove</button>
+                        </span>
+                      </div>
+                    ))}
+                    {store.project.characters.map(character => (
+                      <details key={`${character.id}-provenance`} className="ed-field">
+                        <summary>License / source · {character.name}</summary>
+                        <label className="ed-field">
+                          <span className="ed-hint">Provenance / license note</span>
+                          <input
+                            className="ed-input"
+                            maxLength={1000}
+                            value={characterProvenanceDrafts[character.id] ?? character.provenance ?? ''}
+                            aria-label={`Provenance or license note for ${character.name}`}
+                            placeholder="Optional source or license reminder"
+                            onChange={event => setCharacterProvenanceDrafts(drafts => ({ ...drafts, [character.id]: event.target.value }))}
+                            onBlur={() => saveCharacterProvenance(character)}
+                          />
+                        </label>
+                      </details>
+                    ))}
+                  </div>
+                ) : null}
+                {(selectedLine.scene?.sprites ?? []).map((sprite, index) => (
+                  <div className="ed-field" key={sprite.id} style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                    <div className="ed-row">
+                      <span className="ed-hint">Sprite {index + 1} · {sprite.assetName ?? 'Image layer'}</span>
+                      <span className="ed-row" style={{ gap: 4 }}>
+                        <button type="button" className="btn btn-sm btn-ghost" aria-label={`Save ${sprite.assetName ?? `sprite ${index + 1}`} as reusable preset`} onClick={() => saveCharacterPreset(sprite)}>Save preset</button>
+                        <button type="button" className="btn btn-sm btn-ghost" aria-label={`Replace sprite ${index + 1} image`} onClick={() => { setReplaceSpriteId(sprite.id); spriteReplaceInputRef.current?.click(); }}>Replace</button>
+                        <button type="button" className="btn btn-sm btn-ghost" aria-label={`Remove sprite ${index + 1}`} onClick={() => removeSelectedSprite(sprite.id)}>Remove</button>
+                      </span>
+                    </div>
+                    <label className="ed-row">
+                      <span className="ed-hint">Horizontal</span>
+                      <input className="ed-range" type="range" min="0" max="1" step="0.01" value={sprite.x} aria-label={`Sprite ${index + 1} horizontal position`} onChange={e => patchSelectedSprite(sprite.id, { x: Number(e.target.value) })} />
+                      <span className="mono">{Math.round(sprite.x * 100)}%</span>
+                    </label>
+                    <label className="ed-row">
+                      <span className="ed-hint">Vertical</span>
+                      <input className="ed-range" type="range" min="0" max="1" step="0.01" value={sprite.y} aria-label={`Sprite ${index + 1} vertical position`} onChange={e => patchSelectedSprite(sprite.id, { y: Number(e.target.value) })} />
+                      <span className="mono">{Math.round(sprite.y * 100)}%</span>
+                    </label>
+                    <label className="ed-row">
+                      <span className="ed-hint">Width</span>
+                      <input className="ed-range" type="range" min="0.05" max="1.2" step="0.01" value={sprite.width} aria-label={`Sprite ${index + 1} width`} onChange={e => patchSelectedSprite(sprite.id, { width: Number(e.target.value) })} />
+                      <span className="mono">{Math.round(sprite.width * 100)}%</span>
+                    </label>
+                    <label className="ed-row">
+                      <span className="ed-hint">Opacity</span>
+                      <input className="ed-range" type="range" min="0" max="1" step="0.05" value={sprite.opacity} aria-label={`Sprite ${index + 1} opacity`} onChange={e => patchSelectedSprite(sprite.id, { opacity: Number(e.target.value) })} />
+                      <span className="mono">{Math.round(sprite.opacity * 100)}%</span>
+                    </label>
+                    <div className="ed-row">
+                      <label className="ed-hint" htmlFor={`sprite-rotation-${sprite.id}`}>Rotation</label>
+                      <input id={`sprite-rotation-${sprite.id}`} className="ed-input" style={{ maxWidth: 90 }} type="number" min="-360" max="360" step="1" value={sprite.rotation} onChange={e => patchSelectedSprite(sprite.id, { rotation: Number(e.target.value) })} />
+                      <label className="ed-hint" htmlFor={`sprite-layer-${sprite.id}`}>Layer</label>
+                      <input id={`sprite-layer-${sprite.id}`} className="ed-input" style={{ maxWidth: 72 }} type="number" min="-1000" max="1000" step="1" value={sprite.zIndex} onChange={e => patchSelectedSprite(sprite.id, { zIndex: Math.round(Number(e.target.value)) })} />
+                    </div>
+                    <label className="ed-row">
+                      <span className="ed-hint">Entrance motion</span>
+                      <select className="ed-select" value={sprite.motion} aria-label={`Sprite ${index + 1} entrance motion`} onChange={e => patchSelectedSprite(sprite.id, { motion: e.target.value as SpriteMotion })}>
+                        {(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right'] as const).map(motion => <option key={motion} value={motion}>{motion}</option>)}
+                      </select>
+                    </label>
+                    <label className="ed-row">
+                      <span className="ed-hint">Whole-image action</span>
+                      <select className="ed-select" value={sprite.action ?? 'none'} aria-label={`Sprite ${index + 1} whole-image action`} onChange={e => patchSelectedSprite(sprite.id, { action: e.target.value as SpriteAction })}>
+                        {([
+                          ['none', 'None'], ['idle', 'Idle bob'], ['walk', 'Walk in place'], ['jump', 'Jump (single arc)']
+                        ] as const).map(([action, label]) => <option key={action} value={action}>{label}</option>)}
+                      </select>
+                    </label>
+                    <p className="ed-hint">Actions move the complete image; they do not bend limbs or animate separate body parts.</p>
+                  </div>
+                ))}
               </div>
             </div>
           ) : null}
@@ -580,8 +1040,127 @@ export function LyricsPanel() {
         </div>
       ) : null}
 
-      <div className="ed-lines" ref={listRef}>
-        {filtered.map((line) => {
+      {hasInvalidSceneTiming ? (
+        <p className="ed-hint" role="status">Scene reordering is disabled until every scene has a finite start and positive duration. Correct the flagged timing, then try again.</p>
+      ) : null}
+
+      {sceneView === 'storyboard' && (lyricsSource === 'script' || lyricsSource === 'spec') ? (
+        <section className="ed-boundary-review" aria-label="Scene boundary review">
+          <div className="ed-row">
+            <strong>Boundary review</strong>
+            <span className="ed-hint">No timing changes are made automatically.</span>
+          </div>
+          {boundaryReview.invalidSceneTimingLineIds.map(id => {
+            const line = lines.find(item => item.id === id);
+            if (!line) return null;
+            return (
+              <div className="ed-boundary-item" key={`invalid-scene:${id}`} data-kind="error">
+                <span>{line.text}: scene start/end must be finite, nonnegative, and have positive duration. Adjust timing manually; no value is guessed.</span>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(line)}>Review scene</button>
+              </div>
+            );
+          })}
+          {boundaryReview.invalidWordCueLineIds.map(id => {
+            const line = lines.find(item => item.id === id);
+            if (!line) return null;
+            const repairPreview = repairWordCueBounds(line);
+            const canRepair = repairPreview.repairedCount > 0;
+            return (
+              <div className="ed-boundary-item" key={`invalid-cues:${id}`} data-kind="error">
+                <span>{line.text}: one or more word cues extend outside the scene. Repair clamps only invalid unlocked cues; valid cue timings stay unchanged.</span>
+                <span className="ed-row" style={{ gap: 4 }}>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(line)}>Review scene</button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-label={`Clamp invalid word cues: ${line.text}`}
+                    disabled={!canRepair}
+                    title={canRepair ? 'Clamp invalid cues; this action is undoable' : 'Unlock the scene or invalid word cues before repairing'}
+                    onClick={() => {
+                      const currentLine = useEditor.getState().project.lyrics.lines.find(item => item.id === id);
+                      if (!currentLine) return;
+                      const repair = repairWordCueBounds(currentLine);
+                      if (repair.repairedCount === 0) return;
+                      store.commit('Clamp out-of-scene word cues', project => ({
+                        ...project,
+                        lyrics: { ...project.lyrics, lines: project.lyrics.lines.map(item => item.id === id ? repairWordCueBounds(item).line : item) }
+                      }));
+                      store.notify({
+                        kind: 'success',
+                        title: 'Word cue bounds repaired',
+                        detail: `${repair.repairedCount} cue${repair.repairedCount === 1 ? '' : 's'} clamped and marked as estimates. ${repair.lockedCount ? `${repair.lockedCount} locked cue${repair.lockedCount === 1 ? '' : 's'} remain unchanged.` : 'Valid cue timings were preserved.'}`
+                      });
+                    }}
+                  >
+                    Clamp cues
+                  </button>
+                </span>
+              </div>
+            );
+          })}
+          {boundaryReview.untransitionedOverlaps.map(pair => (
+            <div className="ed-boundary-item" key={`overlap:${pair.before.id}:${pair.after.id}`} data-kind="warning">
+              <span>{pair.before.text} → {pair.after.text} overlap by {(pair.durationUs / 1_000_000).toFixed(2)}s without an explicit scene transition.</span>
+              <span className="ed-row" style={{ gap: 4 }}>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>Review scene</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => store.setLineScene(pair.after.id, { transition: 'fade' })}>Mark fade</button>
+              </span>
+            </div>
+          ))}
+          {boundaryReview.transitionedOverlaps.map(pair => (
+            <div className="ed-boundary-item" key={`transition:${pair.before.id}:${pair.after.id}`} data-kind="info">
+              <span>{pair.before.text} → {pair.after.text} overlap by {(pair.durationUs / 1_000_000).toFixed(2)}s; incoming scene declares {pair.after.scene?.transition}. Confirm this is intentional.</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>Review scene</button>
+            </div>
+          ))}
+          {boundaryReview.pauses.map(pair => (
+            <div className="ed-boundary-item" key={`pause:${pair.before.id}:${pair.after.id}`} data-kind="info">
+              <span>Pause of {(pair.durationUs / 1_000_000).toFixed(2)}s before “{pair.after.text}”. Pauses are preserved; review if intentional.</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>Review next scene</button>
+            </div>
+          ))}
+          {boundaryReview.invalidSceneTimingLineIds.length === 0 && boundaryReview.invalidWordCueLineIds.length === 0 && boundaryReview.untransitionedOverlaps.length === 0 && boundaryReview.transitionedOverlaps.length === 0 && boundaryReview.pauses.length === 0 ? (
+            <p className="ed-hint">No invalid scene cues or untransitioned overlaps detected.</p>
+          ) : null}
+        </section>
+      ) : null}
+
+      <div className={`ed-lines ${sceneView === 'storyboard' ? 'ed-storyboard-grid' : ''}`} ref={listRef}>
+        {sceneView === 'storyboard' ? visibleScenes.map((line) => {
+          const index = sceneOrder.get(line.id) ?? 0;
+          const spriteCount = line.scene?.sprites?.length ?? 0;
+          const backgroundKind = line.scene?.background?.kind ?? store.project.design.background.kind;
+          return (
+            <article className="ed-storyboard-card" key={line.id} data-selected={selectedIds.includes(line.id) ? 'true' : 'false'}>
+              <div className="ed-storyboard-meta">
+                <span>SHOT {String(index + 1).padStart(2, '0')}</span>
+                <span className="mono">{formatClock(line.start)}–{formatClock(line.end)}</span>
+              </div>
+              <StoryboardThumbnail scene={storyboardScene} lineId={line.id} title={line.text} />
+              <button type="button" className="ed-storyboard-preview" aria-pressed={selectedIds.includes(line.id)} aria-label={`Select scene ${index + 1}: ${line.text}`} onClick={() => selectScene(line)}>
+                <span className="ed-storyboard-layout">{line.scene?.layout ?? 'caption'}</span>
+                {line.scene?.kicker ? <span className="ed-storyboard-kicker">{line.scene.kicker}</span> : null}
+                <strong>{line.text}</strong>
+                {line.scene?.subtext ? <span className="ed-storyboard-subtext">{line.scene.subtext}</span> : null}
+              </button>
+              <StoryboardCardControls
+                line={line}
+                onSetEnd={(lineId, endUs) => store.setLineTime(lineId, 'end', endUs)}
+                onSetTransition={(lineId, transition) => store.setLineScene(lineId, { transition })}
+              />
+              <div className="ed-storyboard-footer">
+                <span>{spriteCount} {spriteCount === 1 ? 'sprite' : 'sprites'} · {backgroundKind}</span>
+                <span className="ed-row" style={{ gap: 2 }}>
+                  <button type="button" className="ed-icon-btn" aria-label={`Move scene earlier: ${line.text}`} disabled={index <= 0 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : undefined} onClick={() => store.moveLine(line.id, -1)}>↑</button>
+                  <button type="button" className="ed-icon-btn" aria-label={`Move scene later: ${line.text}`} disabled={index >= orderedScenes.length - 1 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : undefined} onClick={() => store.moveLine(line.id, 1)}>↓</button>
+                  <button type="button" className="ed-icon-btn" aria-label={`Duplicate scene: ${line.text}`} title="Duplicate scene" onClick={() => store.duplicateLines([line.id])}>⧉</button>
+                  <button type="button" className="ed-icon-btn" aria-label={`Delete scene: ${line.text}`} title="Delete scene" onClick={() => store.deleteLines([line.id])}>×</button>
+                </span>
+              </div>
+            </article>
+          );
+        }) : filtered.map((line) => {
+          const sceneIndex = sceneOrder.get(line.id) ?? -1;
           const conf =
             line.words.length === 0
               ? line.source === 'human' || line.source === 'tap' || line.source === 'tts'
@@ -609,11 +1188,7 @@ export function LyricsPanel() {
                 type="button"
                 className="ed-line-time ed-line-time-btn"
                 title="Jump playhead to scene"
-                onClick={() => {
-                  store.setSelection([line.id]);
-                  const introUs = store.project.design.intro.enabled ? store.project.design.intro.durationUs : 0;
-                  seekTo(introUs + store.project.export.globalOffsetUs + line.start + Math.min(350_000, Math.round((line.end - line.start) * 0.25)));
-                }}
+                onClick={() => selectScene(line)}
               >
                 {showHeat ? <i className="ed-conf-dot" data-conf={conf} style={{ display: 'inline-block', marginRight: 4 }} /> : null}
                 {formatClock(line.start)}
@@ -638,6 +1213,12 @@ export function LyricsPanel() {
                 <button className="ed-icon-btn" title="Split at midpoint" aria-label="Split line" onClick={() => store.splitLineAt(line.id, Math.max(1, Math.ceil(line.words.length / 2)))}>
                   ✂
                 </button>
+                <button className="ed-icon-btn" aria-label={`Move scene earlier: ${line.text}`} disabled={sceneIndex <= 0 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : 'Move scene earlier'} onClick={() => store.moveLine(line.id, -1)}>
+                  ↑
+                </button>
+                <button className="ed-icon-btn" aria-label={`Move scene later: ${line.text}`} disabled={sceneIndex < 0 || sceneIndex >= orderedScenes.length - 1 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : 'Move scene later'} onClick={() => store.moveLine(line.id, 1)}>
+                  ↓
+                </button>
                 <button className="ed-icon-btn" title="Duplicate" aria-label="Duplicate line" onClick={() => store.duplicateLines([line.id])}>
                   ⧉
                 </button>
@@ -660,8 +1241,10 @@ export function LyricsPanel() {
 
 /* ------------------------------ Design ------------------------------ */
 
-export function DesignPanel() {
+export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = {}) {
   const design = useEditor((s) => s.project.design);
+  const audioCues = useEditor((s) => s.project.audioCues);
+  const audioBuses = useEditor((s) => s.project.audioBuses);
   const store = useEditor();
   const theme = getTheme(design.themeId);
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -781,6 +1364,7 @@ export function DesignPanel() {
           ref={bgImageInputRef}
           type="file"
           accept="image/*"
+          aria-label="Choose design background image"
           className="sr-only"
           onChange={async (e) => {
             const file = e.target.files?.[0];
@@ -863,6 +1447,89 @@ export function DesignPanel() {
         ) : null}
       </div>
 
+      <div className="ed-panel-section" aria-label="Audio buses">
+        <span className="ed-panel-label">Audio buses</span>
+        <p className="ed-hint">Cue roles route to these shared buses. Solo and mute affect preview and audio export.</p>
+        {(['dialogue', 'music', 'ambience', 'sfx'] as const).map(role => (
+          <div className="ed-audio-bus" key={role}>
+            <strong>{role}</strong>
+            <label className="ed-field">Bus gain {audioBuses[role].gain.toFixed(2)}
+              <input type="range" min="0" max="2" step="0.05" value={audioBuses[role].gain} onChange={event => store.updateAudioBus(role, { gain: Number(event.target.value) })} aria-label={`${role} bus gain`} />
+            </label>
+            <div className="ed-row">
+              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].muted} onClick={() => store.updateAudioBus(role, { muted: !audioBuses[role].muted })} aria-label={`${audioBuses[role].muted ? 'Unmute' : 'Mute'} ${role} bus`}>{audioBuses[role].muted ? 'Unmute' : 'Mute'}</button>
+              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].solo} onClick={() => store.updateAudioBus(role, { solo: !audioBuses[role].solo })} aria-label={`${audioBuses[role].solo ? 'Unsolo' : 'Solo'} ${role} bus`}>{audioBuses[role].solo ? 'Unsolo' : 'Solo'}</button>
+            </div>
+          </div>
+        ))}
+        {(() => {
+          const ducking: AudioDuckingConfig = audioBuses.music.ducking ?? { enabled: false, amount: 0.35, attackUs: 120_000, releaseUs: 300_000 };
+          const seconds = (value: number) => Number.isFinite(value) ? Math.max(0, Math.round(value * 1_000_000)) : 0;
+          return (
+            <fieldset className="ed-audio-bus">
+              <legend>Music ducking</legend>
+              <p className="ed-hint">Dialogue cues lower music and ambience in exports with smoothed attack and release.</p>
+              <label className="ed-row"><span className="ed-hint">Enabled</span>
+                <input type="checkbox" checked={ducking.enabled} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, enabled: event.target.checked } })} />
+              </label>
+              <label className="ed-field">Duck amount {Math.round(ducking.amount * 100)}%
+                <input type="range" min="0" max="1" step="0.05" value={ducking.amount} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, amount: Number(event.target.value) } })} aria-label="Music duck amount" />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Attack (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="5" step="0.05" value={ducking.attackUs / 1_000_000} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, attackUs: Math.min(5_000_000, seconds(Number(event.target.value))) } })} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Release (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="10" step="0.05" value={ducking.releaseUs / 1_000_000} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, releaseUs: Math.min(10_000_000, seconds(Number(event.target.value))) } })} />
+              </label>
+            </fieldset>
+          );
+        })()}
+      </div>
+
+      <div className="ed-panel-section" aria-label="Audio layers">
+        <span className="ed-panel-label">Audio layers</span>
+        <p className="ed-hint">Independent cues are placed at the playhead when imported. They preview locally and are mixed into audio exports.</p>
+        {onAddAudioCue ? <button className="btn btn-sm btn-ghost" type="button" onClick={onAddAudioCue}>Add audio layer</button> : null}
+        {audioCues.length === 0 ? <p className="ed-hint">No independent audio layers yet.</p> : audioCues.map(cue => {
+          const update = (patch: Partial<Omit<typeof cue, 'id' | 'assetId'>>) => store.updateAudioCue(cue.id, patch);
+          const seconds = (value: number) => Number.isFinite(value) ? Math.max(0, Math.round(value * 1_000_000)) : 0;
+          return (
+            <fieldset key={cue.id} className="ed-cue-card">
+              <legend>{cue.fileName}</legend>
+              <label className="ed-field">Role
+                <select className="ed-select" value={cue.role} onChange={event => update({ role: event.target.value as AudioCueRole })}>
+                  {(['dialogue', 'music', 'ambience', 'sfx'] as const).map(role => <option key={role} value={role}>{role}</option>)}
+                </select>
+              </label>
+              <label className="ed-field">Start (seconds)
+                <input className="ed-input" type="number" min="0" max="3600" step="0.1" value={cue.startUs / 1_000_000} onChange={event => update({ startUs: seconds(Number(event.target.value)) })} />
+              </label>
+              <label className="ed-field">Duration (seconds)
+                <input className="ed-input" type="number" min="0.01" max="1200" step="0.1" value={cue.durationUs / 1_000_000} onChange={event => update({ durationUs: Math.max(10_000, seconds(Number(event.target.value))) })} />
+              </label>
+              <label className="ed-field">Source in / out (seconds)
+                <span className="ed-row">
+                  <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.sourceInUs / 1_000_000} onChange={event => update({ sourceInUs: Math.min(seconds(Number(event.target.value)), Math.max(0, cue.sourceOutUs - 10_000)) })} aria-label={`${cue.fileName} source in`} />
+                  <input className="ed-input" type="number" min="0.01" max="1200" step="0.1" value={cue.sourceOutUs / 1_000_000} onChange={event => update({ sourceOutUs: Math.max(seconds(Number(event.target.value)), cue.sourceInUs + 10_000) })} aria-label={`${cue.fileName} source out`} />
+                </span>
+              </label>
+              <label className="ed-field">Gain {cue.gain.toFixed(2)}
+                <input type="range" min="0" max="2" step="0.05" value={cue.gain} onChange={event => update({ gain: Number(event.target.value) })} aria-label={`${cue.fileName} gain`} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Fade in (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.fadeInUs / 1_000_000} onChange={event => update({ fadeInUs: seconds(Number(event.target.value)) })} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Fade out (seconds)</span>
+                <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.fadeOutUs / 1_000_000} onChange={event => update({ fadeOutUs: seconds(Number(event.target.value)) })} />
+              </label>
+              <label className="ed-row"><span className="ed-hint">Loop</span><input type="checkbox" checked={cue.loop} onChange={event => update({ loop: event.target.checked })} /></label>
+              <label className="ed-row"><span className="ed-hint">Enabled</span><input type="checkbox" checked={cue.enabled} onChange={event => update({ enabled: event.target.checked })} /></label>
+              <button className="btn btn-sm btn-ghost" type="button" onClick={() => store.removeAudioCue(cue.id)}>Remove layer</button>
+            </fieldset>
+          );
+        })}
+      </div>
+
       <div className="ed-panel-section">
         <span className="ed-panel-label">Watermark</span>
         <label className="ed-row">
@@ -886,7 +1553,7 @@ export function DesignPanel() {
 
 /* ------------------------------ Export ------------------------------ */
 
-export function ExportPanel() {
+export function ExportPanel({ support }: { support: SupportSummary | null }) {
   const project = useEditor((s) => s.project);
   const render = useEditor((s) => s.render);
   const store = useEditor();
@@ -918,9 +1585,28 @@ export function ExportPanel() {
   );
 
   const busy = render.state === 'PREPARING' || render.state === 'RENDERING' || render.state === 'ENCODING' || render.state === 'MUXING' || render.state === 'QUEUED' || render.state === 'VALIDATING';
+  const exportBlocked = project.lyrics.lines.length === 0 || Boolean(project.audio && store.audioMissing) || errors.length > 0;
+  const canRender = !busy && !exportBlocked && support?.canExportMp4 === true;
 
   return (
     <>
+      {support === null ? (
+        <p className="ed-hint" role="status">Checking export support on this device…</p>
+      ) : support.canExportMp4 ? (
+        <p className="ed-hint" role="status">Local MP4 export is available in this browser.</p>
+      ) : (
+        <div className="ed-banner" data-kind="warning" role="status">
+          <h3>MP4 export is unavailable here</h3>
+          <p>{support.blockers.find(message => message.toLowerCase().includes('webcodecs') || message.toLowerCase().includes('codec')) ?? 'This browser does not report a supported local video encoder.'}</p>
+          <p>Subtitle and project files remain exportable. Try a current Chrome or Edge browser on a secure connection, then check the <a href="/support">live browser support report</a>.</p>
+        </div>
+      )}
+      <div className="ed-panel-section">
+        <button className="btn btn-primary" type="button" onClick={() => void runExport()} disabled={!canRender}>
+          {busy ? 'Rendering…' : 'Render video'}
+        </button>
+        {exportBlocked ? <p className="ed-hint" role="status">Add valid scenes and resolve the export settings above before rendering.</p> : null}
+      </div>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Preset</span>
         <select

@@ -1,4 +1,5 @@
 import type { AssetRecord, Project } from '../core/types';
+import { collectProjectAssetIds } from '../core/project/assets';
 import { idbDelete, idbGet, idbGetAll, idbPut, STORE_ASSETS, STORE_PROJECTS, StorageQuotaError } from './idb';
 
 /**
@@ -106,20 +107,8 @@ export async function garbageCollectAssets(): Promise<number> {
   const projects = await idbGetAll<StoredProject>(STORE_PROJECTS);
   const referenced = new Set<string>();
   for (const stored of projects) {
-    const audio = stored?.project?.audio;
-    if (audio) {
-      referenced.add(audio.assetId);
-      referenced.add(audio.peaksAssetId);
-    }
-    const voiceover = stored?.project?.voiceover;
-    if (voiceover) referenced.add(voiceover.assetId);
-    const bg = stored?.project?.design?.background;
-    if (bg?.assetId) referenced.add(bg.assetId);
-    const logo = stored?.project?.design?.brand?.logoAssetId;
-    if (logo) referenced.add(logo);
-    for (const line of stored?.project?.lyrics?.lines ?? []) {
-      const sceneImg = line?.scene?.background?.assetId;
-      if (sceneImg) referenced.add(sceneImg);
+    if (stored?.project) {
+      for (const id of collectProjectAssetIds(stored.project)) referenced.add(id);
     }
   }
   const assets = await listAssets();
@@ -135,6 +124,19 @@ export async function garbageCollectAssets(): Promise<number> {
 
 export function isQuotaError(error: unknown): boolean {
   return error instanceof StorageQuotaError;
+}
+
+/**
+ * Serialize asynchronous writes whose preflight work can finish out of order.
+ * A rejected operation does not poison later saves.
+ */
+export function createSerialExecutor() {
+  let tail: Promise<void> = Promise.resolve();
+  return function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = tail.then(operation, operation);
+    tail = result.then(() => undefined, () => undefined);
+    return result;
+  };
 }
 
 /**

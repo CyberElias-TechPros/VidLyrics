@@ -94,7 +94,7 @@ test('real local speech can be transcribed into editable subtitle cues', async (
   await expect(download).toBeEnabled({timeout:120000});
   const [wav]=await Promise.all([page.waitForEvent('download'),download.click()]);
   const song=await context.newPage();await song.goto('/app');
-  await song.locator('input[type=file][accept^="audio/"]').setInputFiles({name:'spoken-word.wav',mimeType:'audio/wav',buffer:await (await import('node:fs/promises')).readFile((await wav.path())!)});
+  await song.locator('input[type=file][accept^="audio/*,video/*"]').setInputFiles({name:'spoken-word.wav',mimeType:'audio/wav',buffer:await (await import('node:fs/promises')).readFile((await wav.path())!)});
   await expect(song.getByText('Audio ready',{exact:true})).toBeVisible();
   await song.getByRole('button',{name:'Transcribe audio',exact:true}).click();
   const accept=song.getByRole('button',{name:'Use generated subtitles'});

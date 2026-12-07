@@ -1,9 +1,11 @@
 import { applyShots, planShots } from '../core/director/plan';
 import { parseLyrics } from '../core/lyrics/parse';
+import { reorderTimedLines } from '../core/lyrics/reorder';
+import { getSceneStarter, type SceneStarterId } from '../core/lyrics/sceneStarters';
 import { importLines } from '../core/lyrics/importLines';
 import { create } from 'zustand';
 import type {
-  AppError, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
+  AppError, AudioBusConfig, AudioCue, AudioCueRole, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
 } from '../core/types';
 import type { TranscriptCue } from '../core/lyrics/transcript';
 import { splitScriptToTimedScenes, timeScenesSequentially, type ScriptSplitOptions } from '../core/lyrics/script';
@@ -101,15 +103,17 @@ export interface EditorState {
   loop: { startUs: Microseconds; endUs: Microseconds } | null;
   panel: 'lyrics' | 'code' | 'design' | 'export';
   showGuides: boolean;
+  showStageGuides: boolean;
   showHeat: boolean;
   imageAssetsVersion: number;
   dirty: boolean;
   lastSavedAt: number | null;
-  notices: { id: string; kind: 'info' | 'success' | 'warning' | 'error'; title: string; detail?: string }[];
+  notices: { id: string; kind: 'info' | 'success' | 'warning' | 'error'; title: string; detail?: string; undoCommand?: Command<Project> }[];
 
   /* commands */
   commit: (label: string, mutate: (project: Project) => Project, options?: { coalesceKey?: string }) => void;
   undo: () => void;
+  undoIfCurrentCommand: (command: Command<Project>) => void;
   redo: () => void;
   canUndo: () => boolean;
   canRedo: () => boolean;
@@ -120,10 +124,15 @@ export interface EditorState {
   newProject: (options?: { title?: string; artist?: string }) => void;
   replaceProject: (project: Project, options?: { audioMissing?: boolean }) => void;
   setMeta: (patch: Partial<Project['meta']>) => void;
+  addAudioCue: (cue: AudioCue) => void;
+  updateAudioCue: (cueId: string, patch: Partial<Omit<AudioCue, 'id' | 'assetId'>>) => void;
+  removeAudioCue: (cueId: string) => void;
+  updateAudioBus: (role: AudioCueRole, patch: Partial<AudioBusConfig>) => void;
 
   /* lyrics & programmatic scenes */
   setLyricsFromText: (text: string, source: Project['lyrics']['source'], fileName?: string | null) => boolean;
   setScenesFromScript: (scriptText: string, options?: ScriptSplitOptions) => boolean;
+  addScene: (starterId?: SceneStarterId) => string;
   applyVideoSpec: (spec: VideoSpec, options?: { label?: string; coalesceKey?: string; resetPlayhead?: boolean }) => void;
   setLyricsFromTranscript: (cues: TranscriptCue[], direct?: boolean) => void;
   updateLineText: (lineId: string, text: string) => void;
@@ -165,6 +174,7 @@ export interface EditorState {
   toggleLineSelection: (lineId: string, additive: boolean) => void;
   setPanel: (panel: EditorState['panel']) => void;
   setShowGuides: (show: boolean) => void;
+  setShowStageGuides: (show: boolean) => void;
   setShowHeat: (show: boolean) => void;
   bumpImageAssets: () => void;
   setUiMode: (mode: 'simple' | 'advanced') => void;
@@ -207,6 +217,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   loop: null,
   panel: 'lyrics',
   showGuides: false,
+  showStageGuides: false,
   showHeat: true,
   imageAssetsVersion: 0,
   dirty: false,
@@ -233,6 +244,12 @@ export const useEditor = create<EditorState>((set, get) => ({
 
   undo: () => {
     const result = undoHistory(get().project, get().history);
+    if (result) set({ project: result.state, history: result.history, dirty: true });
+  },
+  undoIfCurrentCommand: (command) => {
+    const current = get();
+    if (current.history.past.at(-1) !== command) return;
+    const result = undoHistory(current.project, current.history);
     if (result) set({ project: result.state, history: result.history, dirty: true });
   },
   redo: () => {
@@ -292,6 +309,25 @@ export const useEditor = create<EditorState>((set, get) => ({
     };
     const result = applyCommand(project, history, command);
     set({ project: result.state, history: result.history, dirty: true });
+  },
+
+  addAudioCue: (cue) => {
+    get().commit('Add audio cue', project => ({ ...project, audioCues: [...project.audioCues, cue] }));
+  },
+  updateAudioCue: (cueId, patch) => {
+    get().commit('Edit audio cue', project => ({
+      ...project,
+      audioCues: project.audioCues.map(cue => cue.id === cueId ? { ...cue, ...patch } : cue)
+    }), { coalesceKey: `audio-cue:${cueId}` });
+  },
+  removeAudioCue: (cueId) => {
+    get().commit('Remove audio cue', project => ({ ...project, audioCues: project.audioCues.filter(cue => cue.id !== cueId) }));
+  },
+  updateAudioBus: (role, patch) => {
+    get().commit(`Edit ${role} audio bus`, project => ({
+      ...project,
+      audioBuses: { ...project.audioBuses, [role]: { ...project.audioBuses[role], ...patch } }
+    }), { coalesceKey: `audio-bus:${role}` });
   },
 
   setLyricsFromText: (text, source, fileName = null) => {
@@ -358,6 +394,28 @@ export const useEditor = create<EditorState>((set, get) => ({
       dirty: true
     });
     return true;
+  },
+
+  addScene: (starterId = 'title') => {
+    const { project, history } = get();
+    const starter = getSceneStarter(starterId);
+    const beforeLines = project.lyrics.lines;
+    const start = beforeLines.reduce((latest, line) => Math.max(latest, line.end), 0) + (beforeLines.length ? usFromMs(200) : 0);
+    const end = start + starter.durationUs;
+    const line = createLine(starter.text, { start, end, source: 'estimate', confidence: 0.75, scene: { ...starter.scene } });
+    line.words = interpolateWords(line, start, end);
+    const afterLines = [...beforeLines, line];
+    const beforeExport = project.export;
+    const nextExport = { ...project.export, rangeEndUs: Math.max(project.export.rangeEndUs, end + usFromMs(250)) };
+    const command: Command<Project> = {
+      label: `Add ${starter.label.toLowerCase()} scene`,
+      apply: p => ({ ...p, lyrics: { ...p.lyrics, source: 'script', lines: afterLines }, export: nextExport }),
+      revert: p => ({ ...p, lyrics: { ...p.lyrics, lines: beforeLines }, export: beforeExport })
+    };
+    const result = applyCommand(project, history, command);
+    const introUs = project.design.intro.enabled ? project.design.intro.durationUs : 0;
+    set({ project: result.state, history: result.history, selectedIds: [line.id], playheadUs: introUs + start, dirty: true });
+    return line.id;
   },
 
   applyVideoSpec: (spec, options) => {
@@ -488,7 +546,9 @@ export const useEditor = create<EditorState>((set, get) => ({
     const { project, history } = get();
     const set_ = new Set(lineIds);
     const before = project.lyrics.lines;
+    const deletedItems = before.filter((line) => set_.has(line.id));
     const after = before.filter((l) => !set_.has(l.id));
+    const deletedKind = deletedItems.every((line) => Boolean(line.scene)) ? 'scene' : 'line';
     const command: Command<Project> = {
       label: `Delete ${lineIds.length} line${lineIds.length === 1 ? '' : 's'}`,
       apply: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: after } }),
@@ -496,12 +556,21 @@ export const useEditor = create<EditorState>((set, get) => ({
     };
     const result = applyCommand(project, history, command);
     set({ project: result.state, history: result.history, selectedIds: [], dirty: true });
+    if (after.length !== before.length) {
+      get().notify({
+        kind: 'info',
+        title: `${deletedItems.length} ${deletedKind}${deletedItems.length === 1 ? '' : 's'} deleted`,
+        detail: 'Undo this deletion to restore the removed content.',
+        undoCommand: result.history.past.at(-1)
+      });
+    }
   },
 
   duplicateLines: (lineIds) => {
     const { project, history } = get();
     const before = project.lyrics.lines;
     const after = [...before];
+    const copies: Line[] = [];
     let offset = 0;
     for (const id of lineIds) {
       const index = after.findIndex((l) => l.id === id);
@@ -517,15 +586,22 @@ export const useEditor = create<EditorState>((set, get) => ({
         translation: source.translation
       });
       after.splice(index + 1 + offset, 0, copy);
+      copies.push(copy);
       offset += 1;
     }
+    if (copies.length === 0) return;
+    const beforeExport = project.export;
+    const nextRangeEndUs = Math.max(project.export.rangeEndUs, ...after.map(line => line.end));
+    const nextExport = nextRangeEndUs > project.export.rangeEndUs
+      ? { ...project.export, rangeEndUs: nextRangeEndUs }
+      : beforeExport;
     const command: Command<Project> = {
       label: 'Duplicate lines',
-      apply: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: after } }),
-      revert: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: before } })
+      apply: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: after }, export: nextExport }),
+      revert: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: before }, export: beforeExport })
     };
     const result = applyCommand(project, history, command);
-    set({ project: result.state, history: result.history, dirty: true });
+    set({ project: result.state, history: result.history, selectedIds: copies.map(copy => copy.id), dirty: true });
   },
 
   insertLine: (afterLineId, text) => {
@@ -591,12 +667,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   moveLine: (lineId, deltaIndex) => {
     const { project, history } = get();
     const before = project.lyrics.lines;
-    const from = before.findIndex((l) => l.id === lineId);
-    const to = from + deltaIndex;
-    if (from === -1 || to < 0 || to >= before.length) return;
-    const after = [...before];
-    const [item] = after.splice(from, 1);
-    after.splice(to, 0, item!);
+    const after = reorderTimedLines(before, lineId, deltaIndex);
+    if (after === before) return;
     const command: Command<Project> = {
       label: 'Reorder line',
       coalesceKey: `reorder:${lineId}`,
@@ -617,12 +689,17 @@ export const useEditor = create<EditorState>((set, get) => ({
       const end = field === 'end' ? Math.max(start, timeUs) : l.end;
       return { ...l, start, end, source: 'human' as const, confidence: 1, words: interpolateWords({ ...l, start, end }, start, end) };
     });
+    const beforeExport = project.export;
+    const nextRangeEndUs = Math.max(project.export.rangeEndUs, ...after.map(line => line.end));
+    const nextExport = nextRangeEndUs > project.export.rangeEndUs
+      ? { ...project.export, rangeEndUs: nextRangeEndUs }
+      : beforeExport;
     const command: Command<Project> = {
       label: `Adjust line ${field}`,
       coalesceKey: `time:${lineId}:${field}`,
-      apply: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: after } }),
-      revert: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: before } }),
-      merge: (previous) => ({ ...previous, apply: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: after } }) })
+      apply: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: after }, export: nextExport }),
+      revert: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: before }, export: beforeExport }),
+      merge: (previous) => ({ ...previous, apply: (p) => ({ ...p, lyrics: { ...p.lyrics, lines: after }, export: nextExport }) })
     };
     const result = applyCommand(project, history, command);
     set({ project: result.state, history: result.history, dirty: true });
@@ -891,6 +968,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     }),
   setPanel: (panel) => set({ panel }),
   setShowGuides: (show) => set({ showGuides: show }),
+  setShowStageGuides: (show) => set({ showStageGuides: show }),
   setShowHeat: (show) => set({ showHeat: show }),
   bumpImageAssets: () => set((s) => ({ imageAssetsVersion: s.imageAssetsVersion + 1 })),
   setUiMode: (mode) => {

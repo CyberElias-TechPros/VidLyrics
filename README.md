@@ -2,13 +2,21 @@
 
 [Production workflows and native rendering](docs/production-workflows.md)
 
-[Studio integration blueprint](docs/integration-blueprint.md) · [100-repository decision register](docs/integration-register.md)
+[Studio integration blueprint](docs/integration-blueprint.md) · [100-repository decision register](docs/integration-register.md) · [Cartoon Studio implementation plan](docs/cartoon-studio-implementation-plan.md) · [UI/UX audit](docs/ui-ux-audit.md)
 
 ## From a chat script to a video (web studio)
 
 1. Open **Script to video**. Paste prose and choose **Build & narrate**, or paste a complete `vidlyrics.spec` JSON object and choose **Apply & narrate**. The studio generates the voice in your browser and times each scene to its speech. No microphone or speech API key is needed.
 2. New scripts default to Norman. Set `voice.voiceId` in a spec to choose another bundled voice. Norman (`en_US-norman-medium`) and LJSpeech (`en_US-ljspeech-medium`) are [listed by their creator as public-domain models](https://brycebeattie.com/files/tts/). Other voices retain their own terms.
 3. Scrub the timeline, then **Export video**. `text` is the on-screen headline or caption; `narration` is a spoken override. Reopen saved work under **Projects**.
+
+### Experimental: add cartoon sprites to a scene
+
+Choose a starter—title/intro, establishing shot, dialogue beat, close-up, cutaway, or outro—then click **Add scene** to create a timed, editable scene. Switch between **List** and **Storyboard** to navigate shots, see shared-renderer frame thumbnails, adjust scene duration and transition, duplicate or delete shots, compare layout/sprite counts, and reorder scenes; select an existing scene in either view. Script/spec storyboards include a boundary review for long pauses, overlaps, and out-of-scene cues. It never changes timings automatically: you can navigate to a scene, explicitly mark an untransitioned overlap as a fade, or choose **Clamp cues** to repair only invalid unlocked word cues within a valid scene range. Valid cues are preserved; repaired cues are marked as low-confidence estimates, and the action is undoable. Locked cues remain flagged, and invalid scene ranges must be corrected manually. Expand **Selected scene** to override the background per shot (or inherit the project background), choose transitions, and set scene timing. Use **Characters & props → Add image** to import artwork or **Use existing art** to reuse an image already in this browser's local asset store. Use the scene-row arrows to move shots earlier or later; the timeline is reflowed while retaining scene durations and existing gaps. Adjust sprite placement, size, rotation, opacity, layer order, and simple motion; the same Canvas renderer draws sprites in preview and export. Replace or remove a sprite from its controls. In **Preview**, use **Compare aspect ratios** for a read-only 16:9, 9:16, square and 4:5 render with each safe area marked; it does not change the export setting. Transparent PNG/WebP artwork works best. This is an early whole-image sprite workflow—not a rig editor: it does not yet animate body parts, facial expressions, or lip-sync. Project files contain an asset manifest, not image bytes; moving a project to another browser/device still requires importing/relinking those image assets.
+
+An original three-scene vertical sample is available at [`examples/moonbot-explainer.vidlyricsproject`](examples/moonbot-explainer.vidlyricsproject) with the reusable character PNG at [`examples/assets/moonbot.png`](examples/assets/moonbot.png). Import the PNG into the browser's local art library first, then open the project file; the project manifest points to that exact content hash and does not embed the binary. The artwork is original and CC0-licensed; provenance and regeneration steps are in [`examples/assets/LICENSE.md`](examples/assets/LICENSE.md).
+
+A scene's optional `sprites` spec field takes an array of `{ id, assetId, assetName, x, y, width, rotation, opacity, zIndex, motion }`. `assetId` must be an exact ID of an imported local image. Coordinates and width are normalized to the composition; `motion` is one of `none`, `fade`, `float`, `bounce`, `slide-left`, or `slide-right`.
 
 To edit before synthesis, use **Apply video spec** or **Build scenes**, then **Auto-time scenes to speech → Generate & sync speech**. A single JSON code fence and Markdown-escaped brackets/underscores are supported. An invalid spec keeps the draft and existing timeline; applying a valid spec is undoable.
 

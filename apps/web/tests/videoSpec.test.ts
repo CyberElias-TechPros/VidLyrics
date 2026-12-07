@@ -25,6 +25,7 @@ function createMockContext() {
     restore: vi.fn(),
     scale: vi.fn(),
     translate: vi.fn(),
+    rotate: vi.fn(),
     beginPath: vi.fn(),
     closePath: vi.fn(),
     moveTo: vi.fn(),
@@ -144,7 +145,7 @@ describe('VideoSpec declarative DSL', () => {
       expect(project.formatVersion).toBe(PROJECT_FORMAT_VERSION);
       expect(project.lyrics.lines.length).toBe(template.spec.scenes.length);
 
-      // Must pass full project schema validation as a persisted v3 project.
+      // Must pass full project schema validation as a persisted current-format project.
       const reloaded = loadProjectJson(JSON.parse(JSON.stringify(project)));
       expect(reloaded.project.lyrics.lines.length).toBe(template.spec.scenes.length);
 
@@ -255,6 +256,23 @@ describe('VideoSpec declarative DSL', () => {
     expect(back.watermark?.text).toBe('@vidlyrics');
   });
 
+  it('validates, compiles, and round-trips local sprite layers', () => {
+    const sprite = { id: 'hero', assetId: 'img_abc123', x: 0.3, y: 0.72, width: 0.22, rotation: -5, opacity: 0.9, zIndex: 4, motion: 'float' as const, action: 'jump' as const };
+    const parsed = parseVideoSpecJson(JSON.stringify({ scenes: [{ id: 'cartoon-shot', text: 'Hello!', duration: 4, sprites: [sprite] }] }));
+    expect(parsed.ok).toBe(true);
+    const project = compileVideoSpec(parsed.spec!);
+    expect(project.lyrics.lines[0]?.scene?.sprites).toEqual([sprite]);
+    expect(projectToVideoSpec(project).scenes[0]?.sprites).toEqual([sprite]);
+
+    const invalid = parseVideoSpecJson(JSON.stringify({ scenes: [{ text: 'Bad placement', sprites: [{ ...sprite, x: 2 }] }] }));
+    expect(invalid.ok).toBe(false);
+    const duplicateIds = parseVideoSpecJson(JSON.stringify({ scenes: [{ text: 'Bad duplicate', sprites: [sprite, { ...sprite, assetId: 'img_other' }] }] }));
+    expect(duplicateIds.ok).toBe(false);
+    const actionOnLegacyVersion = parseVideoSpecJson(JSON.stringify({ version: 2, scenes: [{ text: 'Versioned action', sprites: [sprite] }] }));
+    expect(actionOnLegacyVersion.ok).toBe(false);
+    expect(actionOnLegacyVersion.issues[0]?.message).toContain('v3 or later');
+  });
+
   it('produces an AI authoring prompt documenting schema, layouts, themes, and local voices', () => {
     const prompt = buildAiSpecPrompt();
     expect(prompt).toContain('vidlyrics.spec');
@@ -266,7 +284,20 @@ describe('VideoSpec declarative DSL', () => {
   });
 });
 
-describe('multi-scene deterministic renderer & v3 migration', () => {
+describe('multi-scene deterministic renderer & project migrations', () => {
+  it('paints sprite assets through the shared frame renderer', () => {
+    const spec: VideoSpec = {
+      scenes: [{ text: 'The journey begins', start: 0, end: 4, sprites: [
+        { id: 'hero', assetId: 'hero-image', x: 0.5, y: 0.7, width: 0.24, rotation: 0, opacity: 1, zIndex: 0, motion: 'none' }
+      ] }]
+    };
+    const project = compileVideoSpec(spec);
+    const scene = buildScene(project, { assets: { images: new Map([['hero-image', { width: 400, height: 600 } as CanvasImageSource]]) } });
+    const { ctx, calls } = createMockContext();
+    renderFrame(ctx, scene, usFromSeconds(2), { measure: monoMeasure });
+    expect(calls.drawImage).toBe(1);
+  });
+
   it('computes bit-for-bit identical FrameState across all scene layouts and animates progress', () => {
     const project = compileVideoSpec({
       kind: 'vidlyrics.spec',
@@ -373,7 +404,7 @@ describe('multi-scene deterministic renderer & v3 migration', () => {
     expect(calls.drawImage).toBe(1);
   });
 
-  it('migrates v2 projects cleanly to v3 while keeping v2 lyric rendering untouched', () => {
+  it('migrates v2 projects cleanly to v9 while keeping legacy lyric rendering untouched', () => {
     const v2 = {
       ...createProject({ title: 'Legacy Song' }),
       formatVersion: 2,
@@ -382,11 +413,22 @@ describe('multi-scene deterministic renderer & v3 migration', () => {
         lines: [createLine('Sing along tonight', { start: usFromSeconds(1), end: usFromSeconds(4), source: 'human' })]
       }
     };
+    Reflect.deleteProperty(v2, 'audioBuses');
+    Reflect.deleteProperty(v2, 'audioCues');
     const { project, report } = loadProjectJson(v2);
-    expect(project.formatVersion).toBe(3);
+    expect(project.formatVersion).toBe(9);
     expect(report.fromVersion).toBe(2);
-    expect(report.toVersion).toBe(3);
+    expect(report.toVersion).toBe(9);
     expect(report.steps.some((s) => s.includes('v2 -> v3'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v3 -> v4'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v4 -> v5'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v5 -> v6'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v6 -> v7'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v7 -> v8'))).toBe(true);
+    expect(report.steps.some((s) => s.includes('v8 -> v9'))).toBe(true);
+    expect(project.characters).toEqual([]);
+    expect(project.audioCues).toEqual([]);
+    expect(project.audioBuses.music).toMatchObject({ gain: 1, muted: false, solo: false });
     expect(project.lyrics.lines[0]?.scene).toBeUndefined();
 
     const scene = buildScene(project, { pixelRatio: 1 });

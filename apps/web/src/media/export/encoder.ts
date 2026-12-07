@@ -51,7 +51,7 @@ export interface ExportRequest {
   rangeEndUs: Microseconds;
   /** Absolute music time represented by sample 0 in interleaved PCM. */
   audioStartUs?: Microseconds;
-  renderOptions: Omit<RenderOptions, 'showGuides'>;
+  renderOptions: Omit<RenderOptions, 'showGuides' | 'showStageGuides'>;
   onProgress?: (progress: ExportProgress) => void;
   onCodecFallback?: (actual: ExportRequest['codec']) => void;
   signal?: AbortSignal;
@@ -236,7 +236,7 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
     canvas.width = width;
     canvas.height = height;
   }
-  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: false });
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: false }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!ctx) throw new ExportError('Could not create a 2D rendering context.', 'ENCODER_FAILED');
 
   // Scene geometry is in composition pixels. Scale the whole composition for
