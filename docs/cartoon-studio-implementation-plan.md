@@ -32,7 +32,7 @@
 - [x] Add per-sprite replace and remove actions.
 - [x] Add a local image library picker so imported art can be reused across scenes/projects without re-uploading.
 - [x] Verify image persistence through an actual IndexedDB browser save/reopen cycle with the sprite-persistence Playwright flow; CI browser E2E passed on `385dec5`.
-- [ ] Verify sprite visibility and placement in a decoded exported MP4; a browser E2E now exports the portrait project and inspects decoded pixels, pending CI confirmation.
+- [x] Verify sprite visibility and placement in a decoded exported MP4; the portrait-export E2E samples decoded frame pixels and passed in CI on `d4a49d1`.
 - [x] Add a Playwright test covering sprite import, reuse from the local image library, asset storage, project persistence and reopen; executed successfully in CI.
 - [x] Add a licensed example cartoon project/assets (CC0 Moonbot artwork and three-scene project); browser E2E imports its artwork and opens the project successfully.
 
@@ -70,7 +70,9 @@ A selected-scene panel now supports sprite import, placement, motion, rotation, 
 
 **Implementation continuation 14 (2026-12-05):** Addressed browser-CI issues with project-scoped composer/code draft retention, an explicit export-panel render action, persistent sample artwork fallback, accessible route-error semantics, and mobile/test navigation fixes. Updated the sprite-persistence E2E to reopen into the script panel, select the intended scene, and service native preset confirmations immediately; the CI reporter now includes recent Playwright step titles for actionable timeout triage. Local `npm run verify` passes (lint, web/worker typechecks, 256 unit tests, production build), and Playwright discovers 34 tests. GitHub Actions verify E2E and production speech-export release-check both pass on `27d836d`; local Chromium remains unavailable due to missing `libnspr4.so`. The production build still reports its known large-chunk warning.
 
-**Implementation continuation 15 (2026-12-05):** Updated checkout, Node setup, and artifact-upload workflows to their v5 releases, removing the Node 20 deprecation warning. Local `npm run verify` passes with 256 tests, and the updated workflows pass on `385dec5`: 34 browser E2E tests, production speech-export release-check, Vercel preview, and CodeRabbit. The PR remains open and unmerged. Remaining acceptance work is physical-device/non-Chromium review, human listening, and sprite visibility validation in a decoded exported MP4; the bundle-size warning remains.
+**Implementation continuation 15 (2026-12-05):** Updated checkout, Node setup, and artifact-upload workflows to their v5 releases, removing the Node 20 deprecation warning. Local `npm run verify` passes with 256 tests, and the updated workflows pass on `385dec5`: 34 browser E2E tests, production speech-export release-check, Vercel preview, and CodeRabbit. The PR remains open and unmerged. Remaining acceptance work is physical-device/non-Chromium review and human listening; the bundle-size warning remains.
+
+**Implementation continuation 16 (2026-12-05):** Extended the portrait MP4 browser flow to import the CC0 Moonbot sprite, export video, decode the downloaded MP4 in Chromium, and assert expected warm sprite pixels in the frame at 0.5 seconds. Local `npm run verify` passes with 256 tests; Playwright discovers 34 tests. The new decoded-output E2E, full browser verify workflow, production speech-export release-check, Vercel preview, and CodeRabbit all pass on `d4a49d1`. Physical-device review and human listening remain separate acceptance tasks.
 
 ## 0. Repository baseline and technical decisions
 
