@@ -246,15 +246,12 @@ test('stores a cartoon sprite locally and restores its placement after reopening
     await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
     const presets = page.getByRole('region', { name: 'Reusable character presets' });
     const removePreset = page.getByRole('button', { name: 'Remove Moonbot preset' });
-    const cancelDialog = page.waitForEvent('dialog');
-    await removePreset.click();
-    const firstConfirm = await cancelDialog;
+    const [firstConfirm] = await Promise.all([page.waitForEvent('dialog'), removePreset.click()]);
     expect(firstConfirm.message()).toContain('2 scene placements remain');
     await firstConfirm.dismiss();
     await expect(presets).toBeVisible();
-    const confirmDialog = page.waitForEvent('dialog');
-    await removePreset.click();
-    await (await confirmDialog).accept();
+    const [confirmDialog] = await Promise.all([page.waitForEvent('dialog'), removePreset.click()]);
+    await confirmDialog.accept();
     await expect(presets).toBeHidden();
     await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
   });
