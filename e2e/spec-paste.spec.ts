@@ -237,7 +237,8 @@ test('stores a cartoon sprite locally and restores its placement after reopening
   await page.reload();
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Scene starting at 00:00' }).click();
+  await page.getByRole('button', { name: 'Storyboard', exact: true }).click();
+  await page.getByRole('button', { name: 'Select scene 1: A character enters the story.' }).click();
   await page.getByRole('button', { name: /^Layout:/ }).click();
   await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
   const presets = page.getByRole('region', { name: 'Reusable character presets' });
