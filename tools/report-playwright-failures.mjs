@@ -15,6 +15,14 @@ try {
 }
 
 const failures = [];
+function summarizeSteps(steps, depth = 0, collected = []) {
+  for (const step of steps ?? []) {
+    const detail = step.error?.message ? ` — ${step.error.message}` : '';
+    collected.push(`${'  '.repeat(depth)}${step.title ?? 'step'}${detail}`);
+    summarizeSteps(step.steps, depth + 1, collected);
+  }
+  return collected;
+}
 function walk(suites, parentTitles = []) {
   for (const suite of suites ?? []) {
     const titles = suite.title ? [...parentTitles, suite.title] : parentTitles;
@@ -26,7 +34,11 @@ function walk(suites, parentTitles = []) {
         failures.push({
           file: spec.file ?? suite.file ?? '',
           title: [...titles, spec.title].filter(Boolean).join(' › '),
-          message: [finalResult.error?.message, finalResult.error?.stack].filter(Boolean).join('\n') || `Expected ${expected}, got ${finalResult.status}.`
+          message: [
+            finalResult.error?.message,
+            finalResult.error?.stack,
+            ...summarizeSteps(finalResult.steps).slice(-18)
+          ].filter(Boolean).join('\n') || `Expected ${expected}, got ${finalResult.status}.`
         });
       }
     }

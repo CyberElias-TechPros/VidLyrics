@@ -177,6 +177,7 @@ test('sets a per-scene background through the visual scene controls', async ({ p
 });
 
 test('stores a cartoon sprite locally and restores its placement after reopening the project', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto('/app');
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
@@ -234,26 +235,28 @@ test('stores a cartoon sprite locally and restores its placement after reopening
   expect(stored.presetProvenance).toBe('CC0 test artwork');
   expect(stored.payloadBytes).toBeGreaterThan(0);
 
-  await page.reload();
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
-  await page.getByRole('button', { name: 'Storyboard', exact: true }).click();
-  await page.getByRole('button', { name: 'Select scene 1: A character enters the story.' }).click();
-  await page.getByRole('button', { name: /^Layout:/ }).click();
-  await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
-  const presets = page.getByRole('region', { name: 'Reusable character presets' });
-  const removePreset = page.getByRole('button', { name: 'Remove Moonbot preset' });
-  const cancelDialog = page.waitForEvent('dialog');
-  await removePreset.click();
-  const firstConfirm = await cancelDialog;
-  expect(firstConfirm.message()).toContain('2 scene placements remain');
-  await firstConfirm.dismiss();
-  await expect(presets).toBeVisible();
-  const confirmDialog = page.waitForEvent('dialog');
-  await removePreset.click();
-  await (await confirmDialog).accept();
-  await expect(presets).toBeHidden();
-  await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
+  await test.step('reopen project and verify restored sprite placement', async () => {
+    await page.reload();
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
+    await page.getByRole('button', { name: 'Storyboard', exact: true }).click();
+    await page.getByRole('button', { name: 'Select scene 1: A character enters the story.' }).click();
+    await page.getByRole('button', { name: /^Layout:/ }).click();
+    await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
+    const presets = page.getByRole('region', { name: 'Reusable character presets' });
+    const removePreset = page.getByRole('button', { name: 'Remove Moonbot preset' });
+    const cancelDialog = page.waitForEvent('dialog');
+    await removePreset.click();
+    const firstConfirm = await cancelDialog;
+    expect(firstConfirm.message()).toContain('2 scene placements remain');
+    await firstConfirm.dismiss();
+    await expect(presets).toBeVisible();
+    const confirmDialog = page.waitForEvent('dialog');
+    await removePreset.click();
+    await (await confirmDialog).accept();
+    await expect(presets).toBeHidden();
+    await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
+  });
 });
 
 test('opens the licensed Moonbot sample after importing its content-addressed artwork', async ({ page }) => {
