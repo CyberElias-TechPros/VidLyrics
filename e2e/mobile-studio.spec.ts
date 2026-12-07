@@ -126,7 +126,7 @@ test.describe('mobile marketing navigation', () => {
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
     await expect(menu).toBeFocused();
     await menu.tap();
-    await page.getByRole('heading', { level: 1 }).click();
+    await page.locator('main').click({ position: { x: 10, y: 550 } });
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
     await menu.tap();
     await page.getByRole('link', { name: 'FAQ', exact: true }).tap();
