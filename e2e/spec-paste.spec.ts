@@ -242,7 +242,7 @@ test('stores a cartoon sprite locally and restores its placement after reopening
     await page.getByRole('tab', { name: 'script', exact: true }).click();
     await page.getByRole('button', { name: 'Storyboard', exact: true }).click();
     await page.getByRole('button', { name: 'Select scene 1: A character enters the story.' }).click();
-    await page.getByRole('button', { name: /^Layout:/ }).click();
+    await expect(page.getByRole('button', { name: 'Collapse', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByText(/Sprite 1 · icon-192.png/)).toBeVisible();
     const presets = page.getByRole('region', { name: 'Reusable character presets' });
     const removePreset = page.getByRole('button', { name: 'Remove Moonbot preset' });
