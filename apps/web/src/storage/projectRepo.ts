@@ -1,20 +1,24 @@
 import type { AssetRecord, Project } from '../core/types';
-import { collectProjectAssetIds } from '../core/project/assets';
-import { idbDelete, idbGet, idbGetAll, idbPut, STORE_ASSETS, STORE_PROJECTS, StorageQuotaError } from './idb';
+import { newId } from '../core/project/factory';
+import { changeProjectRecord, idbGet, idbGetAll, idbHasKey, idbPut, putProjectWithAssets, STORE_ASSETS, STORE_PROJECTS } from './idb';
 
-/**
- * Project repository.
- *
- * Local-first: the project lives in IndexedDB and the user never needs an
- * account. Audio is stored as a separate asset keyed by content hash so that
- * re-importing the same song, or cloning a project, does not duplicate it.
- */
-
-export interface StoredProject {
+interface StoredProject {
   id: string;
   project: Project;
   updatedAt: number;
-  /** Set when the referenced audio asset is missing (e.g. after storage eviction). */
+  audioMissing: boolean;
+  /** Absent on older records. No IndexedDB schema or interchange format change. */
+  revision?: string;
+  previous?: { project: Project; updatedAt: number };
+}
+
+export interface ProjectCheckpoint {
+  revision: string;
+  savedAt: number;
+}
+
+export interface LocalProject extends ProjectCheckpoint {
+  project: Project;
   audioMissing: boolean;
 }
 
@@ -23,169 +27,122 @@ export interface ProjectSummary {
   title: string;
   artist: string;
   updatedAt: number;
+  revision: string;
+  previousSavedAt: number | null;
   lineCount: number;
   hasAudio: boolean;
   hasVoiceover: boolean;
   audioMissing: boolean;
-  durationUs: number;
-  themeId: string;
 }
 
-function summarise(stored: StoredProject): ProjectSummary {
-  const project = stored.project;
-  const lastLineEnd = project.lyrics.lines.reduce((max, l) => Math.max(max, l.end), 0);
-  return {
-    id: project.id,
-    title: project.meta.title || 'Untitled project',
-    artist: project.meta.artist,
-    updatedAt: stored.updatedAt,
-    lineCount: project.lyrics.lines.length,
-    hasAudio: project.audio !== null,
-    hasVoiceover: project.voiceover !== null,
-    audioMissing: stored.audioMissing,
-    durationUs: Math.max(project.audio?.durationUs ?? 0, project.voiceover?.durationUs ?? 0, lastLineEnd),
-    themeId: project.design.themeId
-  };
+export class ProjectConflictError extends Error {
+  constructor() {
+    super('A different tab saved or removed this project. This tab did not overwrite it.');
+    this.name = 'ProjectConflictError';
+  }
 }
 
-export async function saveProject(project: Project): Promise<void> {
-  const updated: Project = { ...project, updatedAt: Date.now() };
-  const audioMissing = updated.audio ? !(await getAsset(updated.audio.assetId)) : false;
-  await idbPut(STORE_PROJECTS, { id: updated.id, project: updated, updatedAt: updated.updatedAt, audioMissing });
+function revisionOf(stored: StoredProject): string {
+  return stored.revision ?? `legacy:${stored.updatedAt}`;
 }
 
-export async function loadProject(id: string): Promise<{ project: Project; audioMissing: boolean } | null> {
+function requireRevision(old: StoredProject | undefined, expected: string | null): void {
+  if ((old ? revisionOf(old) : null) !== expected) throw new ProjectConflictError();
+}
+
+function masterMissing(project: Project): Promise<boolean> {
+  return project.audio ? idbHasKey(STORE_ASSETS, project.audio.assetId).then(present => !present) : Promise.resolve(false);
+}
+
+export async function saveProject(project: Project, expected: string | null): Promise<ProjectCheckpoint> {
+  const audioMissing = await masterMissing(project);
+  return changeProjectRecord<StoredProject, ProjectCheckpoint>(project.id, old => {
+    requireRevision(old, expected);
+    const savedAt = Date.now();
+    const revision = newId('rev');
+    return {
+      next: { id: project.id, project: { ...project, updatedAt: savedAt }, updatedAt: savedAt, revision, audioMissing,
+        previous: old ? { project: old.project, updatedAt: old.updatedAt } : undefined },
+      result: { revision, savedAt }
+    };
+  });
+}
+
+/** Import/recovery always creates a new project ID; media are content-addressed. */
+export async function saveProjectCopy(source: Project, assets: readonly { record: AssetRecord; payload: Blob | ArrayBuffer }[] = [], signal?: AbortSignal): Promise<LocalProject> {
+  const savedAt = Date.now();
+  const project = { ...source, id: newId('prj'), createdAt: savedAt, updatedAt: savedAt };
+  const audioMissing = !assets.some(asset => asset.record.id === project.audio?.assetId) && await masterMissing(project);
+  const revision = newId('rev');
+  const record: StoredProject = { id: project.id, project, audioMissing, revision, updatedAt: savedAt };
+  await putProjectWithAssets(record,
+    assets.map(({ record, payload }) => ({ id: record.id, contentHash: record.contentHash, record, payload })), signal);
+  return { project, audioMissing, revision, savedAt };
+}
+
+export async function loadProject(id: string): Promise<LocalProject | null> {
   const stored = await idbGet<StoredProject>(STORE_PROJECTS, id);
   if (!stored?.project) return null;
-  const audioMissing = stored.project.audio ? !(await getAsset(stored.project.audio.assetId)) : false;
-  return { project: stored.project, audioMissing };
+  return { project: stored.project, audioMissing: await masterMissing(stored.project), revision: revisionOf(stored), savedAt: stored.updatedAt };
+}
+
+export async function loadPreviousProject(id: string): Promise<Project | null> {
+  return (await idbGet<StoredProject>(STORE_PROJECTS, id))?.previous?.project ?? null;
 }
 
 export async function listProjects(): Promise<ProjectSummary[]> {
   const all = await idbGetAll<StoredProject>(STORE_PROJECTS);
-  return all
-    .filter((s) => s?.project)
-    .map(summarise)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return all.filter(s => s?.project).sort((a, b) => b.updatedAt - a.updatedAt).map(stored => ({
+    id: stored.id,
+    title: stored.project.meta.title || 'Untitled project',
+    artist: stored.project.meta.artist,
+    updatedAt: stored.updatedAt,
+    revision: revisionOf(stored),
+    previousSavedAt: stored.previous?.updatedAt ?? null,
+    lineCount: stored.project.lyrics.lines.length,
+    hasAudio: stored.project.audio !== null,
+    hasVoiceover: stored.project.voiceover !== null,
+    audioMissing: stored.audioMissing
+  }));
 }
 
-export async function deleteProject(id: string): Promise<void> {
-  await idbDelete(STORE_PROJECTS, id);
+export async function deleteProject(id: string, expected: string): Promise<void> {
+  await changeProjectRecord<StoredProject, void>(id, old => {
+    requireRevision(old, expected);
+    return { next: null, result: undefined };
+  });
+  // Do not sweep assets here. Another tab may be editing a reference that has
+  // not been committed yet; previous revisions and the image library use them too.
 }
 
 export async function saveAsset(record: AssetRecord, payload: Blob | ArrayBuffer): Promise<AssetRecord> {
-  // IDs already include the asset role and a digest. Upsert by the
-  // referenced ID: equal bytes under a different role must remain addressable.
-  // The v1 store and its deduplication index use top-level key paths.
   await idbPut(STORE_ASSETS, { id: record.id, contentHash: record.contentHash, record, payload });
   return record;
 }
 
 export async function getAsset(id: string): Promise<{ record: AssetRecord; payload: Blob | ArrayBuffer } | undefined> {
-  return idbGet<{ record: AssetRecord; payload: Blob | ArrayBuffer }>(STORE_ASSETS, id);
+  return idbGet(STORE_ASSETS, id);
 }
 
 export async function getAssetPayload(id: string): Promise<Blob | ArrayBuffer | undefined> {
-  const entry = await getAsset(id);
-  return entry?.payload;
+  return (await getAsset(id))?.payload;
+}
+
+export function hasAsset(id: string): Promise<boolean> {
+  return idbHasKey(STORE_ASSETS, id);
 }
 
 export async function listAssets(): Promise<AssetRecord[]> {
   const all = await idbGetAll<{ record: AssetRecord }>(STORE_ASSETS);
-  return all.map((a) => a.record).filter(Boolean);
+  return all.map(a => a.record).filter(Boolean);
 }
 
-export async function deleteAsset(id: string): Promise<void> {
-  await idbDelete(STORE_ASSETS, id);
-}
-
-/**
- * Remove assets no project references. Called after a project is deleted, so a
- * user clearing out old work actually reclaims the space.
- */
-export async function garbageCollectAssets(): Promise<number> {
-  const projects = await idbGetAll<StoredProject>(STORE_PROJECTS);
-  const referenced = new Set<string>();
-  for (const stored of projects) {
-    if (stored?.project) {
-      for (const id of collectProjectAssetIds(stored.project)) referenced.add(id);
-    }
-  }
-  const assets = await listAssets();
-  let removed = 0;
-  for (const asset of assets) {
-    if (!referenced.has(asset.id)) {
-      await deleteAsset(asset.id);
-      removed += 1;
-    }
-  }
-  return removed;
-}
-
-export function isQuotaError(error: unknown): boolean {
-  return error instanceof StorageQuotaError;
-}
-
-/**
- * Serialize asynchronous writes whose preflight work can finish out of order.
- * A rejected operation does not poison later saves.
- */
+/** Ordered per-tab operations. A failed write does not poison the queue. */
 export function createSerialExecutor() {
-  let tail: Promise<void> = Promise.resolve();
+  let tail: Promise<unknown> = Promise.resolve();
   return function enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = tail.then(operation, operation);
-    tail = result.then(() => undefined, () => undefined);
+    tail = result.catch(() => undefined);
     return result;
-  };
-}
-
-/**
- * Autosave scheduling.
- *
- * Debounced and coalesced: a drag that changes timing sixty times per second
- * must not produce sixty IndexedDB writes. The trailing write is what makes
- * crash recovery honest — the state on disk is always the last settled state.
- */
-export function createAutosaver(projectId: () => string, getProject: () => Project | null, intervalMs = 2500) {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let dirty = false;
-  let writing = false;
-  let lastError: unknown = null;
-
-  const flush = async () => {
-    if (writing || !dirty) return;
-    writing = true;
-    try {
-      const project = getProject();
-      if (project) await saveProject(project);
-      dirty = false;
-      lastError = null;
-    } catch (error) {
-      lastError = error;
-    } finally {
-      writing = false;
-    }
-  };
-
-  return {
-    markDirty() {
-      dirty = true;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void flush(), intervalMs);
-    },
-    async flushNow() {
-      if (timer) clearTimeout(timer);
-      timer = null;
-      await flush();
-    },
-    get lastError() {
-      return lastError;
-    },
-    get isDirty() {
-      return dirty;
-    },
-    get projectId() {
-      return projectId();
-    }
   };
 }

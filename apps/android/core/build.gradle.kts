@@ -15,6 +15,7 @@ tasks.register<JavaExec>("verifyCore") {
     dependsOn(tasks.named("testClasses"))
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.vidlyrics.core.CoreSelfTestKt")
+    args(rootProject.file("app/src/androidTest/assets/web-transfer.vidlyricsbundle").absolutePath)
 }
 
 tasks.named("check") {

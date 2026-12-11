@@ -1,5 +1,10 @@
 package com.vidlyrics.core
 
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.security.MessageDigest
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -12,9 +17,8 @@ import kotlin.math.sin
  */
 private var checks = 0
 private var failures = 0
-private var group = ""
 
-private fun section(name: String) { group = name; println("\n== $name ==") }
+private fun section(name: String) { println("\n== $name ==") }
 
 private fun check(label: String, condition: Boolean, detail: () -> String = { "" }) {
     checks++
@@ -28,7 +32,7 @@ private fun eq(label: String, expected: Any?, actual: Any?) =
 private fun near(label: String, expected: Double, actual: Double, tolerance: Double) =
     check(label, abs(expected - actual) <= tolerance, { "expected=$expected actual=$actual tol=$tolerance" })
 
-fun main() {
+fun main(args: Array<String>) {
     println("VidLyrics core verification — ${APP_NAME} $APP_VERSION")
 
     section("Time: integer microseconds and exports")
@@ -342,10 +346,155 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\kf30}Sing {\kf30}along, with
     check("eta estimate", estimateRender(settings).etaSeconds > 0)
     eq("codec mime", "video/avc", codecMime(CodecId.H264))
 
+    section("Native production recipes and delivery gates")
+    val draftAudio = AudioMeta("music", "song.wav", "audio/wav", 2048, 120_000_000L, 44100, 1, "music", "music")
+    val seed = Project(audio = draftAudio, export = ExportSettings(globalOffsetUs = 400_000L))
+    val lyrics = "[00:01.00]Same chorus\n[00:03.00]Middle\n[00:05.00]Same chorus"
+    val song = composeDraft(seed, DraftSource.Song(lyrics, "chorus.lrc")).project
+    eq("repeated lyric cues preserve distinct starts", listOf(1_000_000L, 3_000_000L, 5_000_000L), song.lyrics.lines.map { it.start })
+    eq("song uses its original duration", 120_000_000L, song.export.rangeEndUs)
+    eq("new content clears old offset", 0L, song.export.globalOffsetUs)
+    eq("original project not edited", 400_000L, seed.export.globalOffsetUs)
+    val script = composeDraft(seed, DraftSource.Script("One scene. And another!\nA third line.")).project
+    eq("script splits into scenes", 3, script.lyrics.lines.size)
+    check("script does not stretch to a long music bed", bodyDurationUs(script) < 10_000_000L)
+    eq("background soundtrack remains separate", draftAudio, script.audio)
+    eq("prose has no karaoke fill", KaraokeMode.NONE, script.design.karaoke.mode)
+    check("silent script can render", deliveryPlan(composeDraft(Project(), DraftSource.Script("Silent.")).project) { false }.errors.isEmpty())
+    val slots = planNarration(script, listOf(1_000_000L, 1_250_000L, 2_000_000L))
+    eq("script cue uses measured clip length", 1_250_000L, slots[1].endUs - slots[1].startUs)
+    check("measurement advances later scenes", slots[2].startUs > slots[1].endUs)
+    val fitted = script.copy(audio = null, lyrics = script.lyrics.copy(lines = slots.map { it.line }))
+    val voice = VoiceoverMeta("voice", "voice.wav", "audio/wav", 1000, "voice", 44100,
+        slots.last().endUs, "android-tts:offline", narrationSignature(fitted), true, .3, 1.0, 1L)
+    val narrated = withFullBodyRange(fitted.copy(voiceover = voice))
+    val voicePlan = deliveryPlan(narrated) { it == "voice" }
+    check("narration-only delivery is valid and audible", voicePlan.errors.isEmpty() && voicePlan.routes.voice && !voicePlan.routes.master)
+    val stale = narrated.copy(lyrics = narrated.lyrics.copy(lines = narrated.lyrics.lines.map { it.copy(text = it.text + " Changed.") }))
+    check("stale narration blocks audible delivery", deliveryPlan(stale) { true }.errors.any { it.contains("changed") })
+    check("muted output never requires a voice file", deliveryPlan(stale.copy(export = stale.export.copy(includeAudio = false))) { false }.errors.isEmpty())
+    check("missing declared voice is not silent fallback", deliveryPlan(narrated) { false }.errors.any { it.contains("voiceover file") })
+    check("missing master is not silent fallback", deliveryPlan(song) { false }.errors.any { it.contains("original audio") })
+    val spec = """{"kind":"vidlyrics.spec","version":3,"title":"Proof","aspect":"9:16","intro":{"title":"Intro","duration":1},
+        "scenes":[{"id":"open","layout":"title","text":"Open","narration":"Spoken words","subtext":"In the field","start":0.5,"duration":2},
+        {"text":"Quote","layout":"quote","duration":2}]}"""
+    val timedCut = composeDraft(Project(), DraftSource.Spec(spec)).project
+    eq("spec retains explicit start", 500_000L, timedCut.lyrics.lines.first().start)
+    eq("spec auto-sequences the next scene", 2_500_000L, timedCut.lyrics.lines.last().start)
+    eq("spec drives portrait width", 1080, timedCut.export.width)
+    eq("title layout uses emphasis", 800, timedCut.lyrics.lines.first().style.weight)
+    eq("subtext survives as a visual companion", "In the field", timedCut.lyrics.lines.first().translation)
+    eq("spoken text survives the project codec", "Spoken words", parseProjectString(encodeProjectString(timedCut)).lyrics.lines.first().narration)
+    check("explicit spec slots are never retimed for TTS", planNarration(timedCut, listOf(1_000_000L, 1_000_000L)).map { it.line } == timedCut.lyrics.lines)
+    check("overlong TTS clip is refused", runCatching { planNarration(timedCut, listOf(3_000_000L, 1_000_000L)) }.isFailure)
+    check("unsupported layout gives explicit error", runCatching { composeDraft(seed,
+        DraftSource.Spec("""{"scenes":[{"text":"Plot","layout":"chart"}]}""")) }.exceptionOrNull()?.message?.contains("web editor") == true)
+    check("external scene scripts are refused", runCatching { composeDraft(seed,
+        DraftSource.Spec("""{"scenes":[{"text":"Never execute","javascript":"alert(1)"}]}""")) }.isFailure)
+    check("schema detects more complex web projects", unsupportedProjectFeatures(Json.parse("""{"audioCues":[{}]}""")).isNotEmpty())
+    check("poster needs real artwork", deliveryPlan(timedCut.copy(design = timedCut.design.copy(background = timedCut.design.background.copy(
+        kind = BackgroundKind.IMAGE, assetId = "missing")))) { false }.errors.any { it.contains("artwork") })
+    val proof = proofCut(timedCut, 2_000_000L)
+    eq("proof retains portrait aspect", 720 to 1280, proof.export.width to proof.export.height)
+    eq("proof begins at playhead", 2_000_000L, proof.export.rangeStartUs)
+    eq("proof doesn't mutate saved export", 0L, timedCut.export.rangeStartUs)
+    eq("proof includes the intro on the frame and estimate clocks", 105L, deliveryPlan(proof) { true }.frames)
+    val cutMoved = moveStoryScene(timedCut, timedCut.lyrics.lines.first().id, 1)
+    eq("storyboard moves a scene without changing cut length", bodyDurationUs(timedCut), bodyDurationUs(cutMoved))
+    eq("storyboard changes only the scene order", timedCut.lyrics.lines.map { it.id }.reversed(), cutMoved.lyrics.lines.map { it.id })
+    eq("storyboard keeps each line's duration", timedCut.lyrics.lines.map { it.end - it.start }.reversed(),
+        cutMoved.lyrics.lines.map { it.end - it.start })
+    val kept = composeDraft(song.copy(export = song.export.copy(globalOffsetUs = 80_000L)),
+        DraftSource.Song("", keepCurrentLyrics = true)).project
+    eq("keeping current lyrics preserves confirmed edits", song.lyrics, kept.lyrics)
+    eq("keep current timings preserves caption offset", 80_000L, kept.export.globalOffsetUs)
+    check("narrated reorder invalidates baked speech", !narrationIsCurrent(moveStoryScene(narrated, narrated.lyrics.lines.first().id, 1)))
+    check("web fenced spec can be imported as data", composeDraft(Project(), DraftSource.Spec("```json\n$spec\n```")).project.lyrics.lines.size == 2)
+    check("invalid imported range cannot render", deliveryPlan(timedCut.copy(export = timedCut.export.copy(rangeEndUs = 99_000_000))) { true }.errors.isNotEmpty())
+    check("untrimmed body and cards counted only once", totalDuration(buildScene(timedCut)) == bodyDurationUs(timedCut) + cardDurationUs(timedCut))
+    check("duplicate JSON keys flagged", Json.tryParse("""{"width":2,"width":4}""") == null)
+    check("deep JSON rejected without a stack overflow", Json.tryParse("[".repeat(5000) + "]".repeat(5000)) == null)
+
+    section("Portable project: real web bytes, ranges, media integrity, return trip")
+    verifyPortableProject(File(args.single()))
+
     println("\n---------------------------------------------")
-    println("RESULT: ${checks - failures}/$checks checks passed in group '$group'")
+    println("RESULT: ${checks - failures}/$checks checks passed")
     if (failures > 0) {
         println("$failures FAILURE(S)")
         kotlin.system.exitProcess(1)
     } else println("ALL CORE CHECKS PASSED")
+}
+
+private fun verifyPortableProject(fixture: File) {
+    val web = fixture.readBytes()
+    val opened = mutableMapOf<String, ByteArrayOutputStream>()
+    val cut = readProjectBundle(web.inputStream(), { opened.getOrPut(it.contentHash) { ByteArrayOutputStream() } })
+    val project = cut.project
+    eq("web fixture keeps text and cue positions", listOf("Ẹ jẹ́ ká lọ 🎶" to 120_000L, "Keep the editable cut" to 1_020_000L),
+        project.lyrics.lines.map { it.text to it.start })
+    eq("word lock retained", true, project.lyrics.lines.first().words.first().locked)
+    eq("theme name retained", "nocturne", project.design.themeId)
+    eq("native body range excludes cards", 2_000_000L, project.export.rangeEndUs)
+    eq("actual composed duration matches web range", 2_550_000L, deliveryPlan(project) { true }.durationUs)
+    eq("authored energy map retained", listOf(EnergyMarker(0, "steady")), project.audio?.energyMap)
+    eq("baked second voice metadata retained", "fixture-b", project.voiceover?.voiceIdB)
+    check("verified web voice stays current after rebasing", narrationIsCurrent(project) && project.voiceover?.sourceSignature?.startsWith("android-timeline:") == true)
+    check("editing a cue in Android marks speech stale", !narrationIsCurrent(project.copy(
+        lyrics = project.lyrics.copy(lines = listOf(project.lyrics.lines[0].copy(end = 600_000)) + project.lyrics.lines.drop(1)))))
+    eq("all three distinct assets verified", 3, opened.size)
+    check("no waveform cache packaged", cut.assets.none { it.kind == "peaks" })
+    eq("CSS rgba converted without losing hue or alpha", 0x805514f0.toInt(), portableColor("rgba(85, 20, 240, .5)"))
+    eq("CSS hex alpha converted", 0x44556677, portableColor("#55667744"))
+
+    val returned = ByteArrayOutputStream()
+    writeProjectBundle(project, cut.assets, returned, { opened.getValue(it.contentHash).toByteArray().inputStream() })
+    val returnBundle = readProjectBundle(returned.toByteArray().inputStream(), { ByteArrayOutputStream() })
+    eq("Android bundle keeps exact narration and body range", project.voiceover to project.export, returnBundle.project.voiceover to returnBundle.project.export)
+    eq("Android bundle retains media hashes", cut.assets.map { it.contentHash }, returnBundle.assets.map { it.contentHash })
+    System.getenv("VIDLYRICS_KOTLIN_BUNDLE")?.let { File(it).writeBytes(returned.toByteArray()) }
+
+    fun rejection(label: String, bytes: ByteArray, contains: String, noStage: Boolean = false) {
+        var staged = false
+        val message = runCatching {
+            readProjectBundle(bytes.inputStream(), { staged = true; ByteArrayOutputStream() })
+        }.exceptionOrNull()?.message
+        check(label, message?.contains(contains, ignoreCase = true) == true && (!noStage || !staged)) { "error=$message; staged=$staged" }
+    }
+    rejection("truncated payload rejected", web.copyOf(web.size - 1), "incomplete")
+    rejection("trailing payload rejected", web + 0.toByte(), "unexpected data")
+    rejection("wrong media hash rejected", web.copyOf().apply { this[lastIndex] = (last().toInt() xor 1).toByte() }, "Media bytes do not match")
+    rejection("changed metadata rejected", web.copyOf().apply { this[80] = (this[80].toInt() xor 1).toByte() }, "integrity check", true)
+    rejection("oversize metadata rejected before allocation", web.copyOf().apply { this[8] = 0x7F.toByte() }, "metadata size", true)
+    val source = DataInputStream(web.inputStream())
+    val prefix = ByteArray(8).also(source::readFully)
+    val length = source.readInt()
+    source.skipBytes(64)
+    val original = Json.parse(ByteArray(length).also(source::readFully).toString(Charsets.UTF_8))
+    val payload = source.readBytes()
+    fun mutate(change: (JsonValue) -> JsonValue): ByteArray {
+        val metadata = Json.stringify(change(original), false).toByteArray(Charsets.UTF_8)
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).use {
+            it.write(prefix); it.writeInt(metadata.size)
+            it.writeBytes(MessageDigest.getInstance("SHA-256").digest(metadata).joinToString("") { b -> "%02x".format(b) })
+            it.write(metadata); it.write(payload)
+        }
+        return out.toByteArray()
+    }
+    fun JsonValue.with(key: String, value: JsonValue): JsonValue = JsonValue.Obj(asObject!! + (key to value))
+    fun webProject(change: (JsonValue) -> JsonValue) = mutate { it.with("project", change(it.get("project")!!)) }
+    rejection("future bundle version rejected", mutate { it.with("version", jNum(2)) }, "Unsupported", true)
+    rejection("future project version rejected", webProject { it.with("formatVersion", jNum(10)) }, "Update", true)
+    rejection("advanced layers rejected before staging", webProject { it.with("audioCues", jArr(listOf(jObj()))) }, "extra audio tracks", true)
+    rejection("unknown field refused rather than stripped", webProject { it.with("futureSetting", jStr("value")) }, "cannot preserve", true)
+    rejection("additional character presets rejected", webProject { it.with("characters", jArr(listOf(jObj()))) }, "character artwork", true)
+    rejection("VP9 isn't silently switched to H.264", webProject { it.with("export", it.get("export")!!.with("codec", jStr("vp9"))) }, "Select H.264", true)
+    rejection("partial range with cards rejected", webProject { it.with("export", it.get("export")!!.with("rangeStartUs", jNum(400_000))) }, "range", true)
+    rejection("stale speech is never re-signed as fresh", webProject { it.with("voiceover", it.get("voiceover")!!.with("sourceSignature", jStr("old"))) }, "Regenerate", true)
+    rejection("undeclared artwork rejected", mutate { it.with("assets", jArr(it.array("assets").dropLast(1))) }, "artwork", true)
+    rejection("duplicate logical media references rejected", mutate { it.with("assets", jArr(it.array("assets") + it.array("assets").first())) }, "Duplicate", true)
+    val wrongSize = mutate { original -> original.with("assets", jArr(original.array("assets").mapIndexed { i, item ->
+        if (i == 0) item.with("bytes", jNum(item.long("bytes") + 1)) else item })) }
+    rejection("asset table must agree with track bytes", wrongSize, "mismatched portable audio", true)
 }

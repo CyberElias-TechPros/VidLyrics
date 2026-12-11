@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.util.LruCache
 import com.vidlyrics.core.*
 import kotlin.math.max
 import kotlin.math.min
@@ -21,6 +22,7 @@ import kotlin.math.min
  */
 class FramePainter(private val assets: AssetProvider) {
 
+    private val colours = LruCache<String, Int>(64)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -40,6 +42,8 @@ class FramePainter(private val assets: AssetProvider) {
         state.brand?.let { paintBrand(canvas, it, state) }
         if (state.showGuides) paintGuides(canvas, state)
     }
+
+    fun hasArtwork(project: Project): Boolean = assets.background(project) != null
 
     /* ---------------------------- background ---------------------------- */
 
@@ -147,6 +151,7 @@ class FramePainter(private val assets: AssetProvider) {
         val activeColor = color(line.activeColor)
         val outlineColor = color(line.outlineColor)
         val shadowColor = color(line.shadowColor)
+        val face = AndroidTextMeasurer.typefaceFor(scene.design.typography.fontStack, line.weight)
 
         for (row in line.rows) {
             var x = row.originX
@@ -158,13 +163,13 @@ class FramePainter(private val assets: AssetProvider) {
                 }
                 // Base glyph.
                 configureText(line, baseColor, alpha, outline = false,
-                    shadowColor = shadowColor)
+                    shadowColor = shadowColor, face = face)
                 if (line.outlineWidth > 0f) {
-                    configureText(line, outlineColor, alpha, outline = true, shadowColor = shadowColor)
+                    configureText(line, outlineColor, alpha, outline = true, shadowColor = shadowColor, face = face)
                     textPaint.strokeWidth = line.outlineWidth * 2f
                     canvas.drawText(token.text, 0f, 0f, textPaint)
                 }
-                configureText(line, baseColor, alpha, outline = false, shadowColor = shadowColor)
+                configureText(line, baseColor, alpha, outline = false, shadowColor = shadowColor, face = face)
                 canvas.drawText(token.text, 0f, 0f, textPaint)
 
                 // Karaoke fill: clip a horizontal sweep inside the word box.
@@ -175,11 +180,11 @@ class FramePainter(private val assets: AssetProvider) {
                         FillEase.LINEAR -> token.fill
                     }
                     canvas.clipRect(0f, -line.fontSizePx * 1.3f, fillWidth, line.fontSizePx * 0.6f)
-                    configureText(line, activeColor, alpha, outline = false, shadowColor = shadowColor,
+                    configureText(line, activeColor, alpha, outline = false, shadowColor = shadowColor, face = face,
                         glow = token.glow)
                     canvas.drawText(token.text, 0f, 0f, textPaint)
                     if (line.outlineWidth > 0f) {
-                        configureText(line, outlineColor, alpha, outline = true, shadowColor = shadowColor)
+                        configureText(line, outlineColor, alpha, outline = true, shadowColor = shadowColor, face = face)
                         textPaint.strokeWidth = line.outlineWidth * 2f
                         canvas.drawText(token.text, 0f, 0f, textPaint)
                     }
@@ -203,7 +208,7 @@ class FramePainter(private val assets: AssetProvider) {
         line.translation?.let { tr ->
             val bottom = (line.rows.lastOrNull()?.baselineY ?: 0f) + line.fontSizePx * 0.95f
             configureText(line, baseColor, (tr.opacity * 255).toInt().coerceIn(0, 255),
-                outline = false, shadowColor = shadowColor)
+                outline = false, shadowColor = shadowColor, face = face)
             textPaint.textSize = tr.fontSizePx
             textPaint.isFakeBoldText = false
             val width = textPaint.measureText(tr.text)
@@ -218,17 +223,17 @@ class FramePainter(private val assets: AssetProvider) {
     }
 
     private fun configureText(line: LineFrame, color: Int, alpha: Int, outline: Boolean,
-                              shadowColor: Int, glow: Float = 0f) {
+                              shadowColor: Int, face: android.graphics.Typeface, glow: Float = 0f) {
         textPaint.reset()
         textPaint.isAntiAlias = true
         textPaint.isSubpixelText = true
         textPaint.textSize = line.fontSizePx
-        textPaint.typeface = AndroidTextMeasurer.typefaceFor("sans-serif", line.weight)
+        textPaint.typeface = face
         textPaint.letterSpacing = if (line.fontSizePx > 0) line.letterSpacingPx / line.fontSizePx else 0f
         textPaint.style = if (outline) Paint.Style.STROKE else Paint.Style.FILL
         textPaint.strokeWidth = if (outline) max(1f, line.outlineWidth) else 0f
         textPaint.color = color
-        textPaint.alpha = alpha
+        textPaint.alpha = alpha * Color.alpha(color) / 255
         if (!outline && (line.shadowBlur > 0f || glow > 0f)) {
             val radius = line.shadowBlur * 0.5f + glow * line.fontSizePx * 0.22f
             textPaint.setShadowLayer(radius, 0f, line.shadowOffsetY,
@@ -292,11 +297,11 @@ class FramePainter(private val assets: AssetProvider) {
 
     /* ------------------------------ helpers ------------------------------ */
 
-    private fun color(hex: String): Int = try {
-        Color.parseColor(hex)
-    } catch (_: Exception) { Color.WHITE }
+    private fun color(hex: String): Int = colours.get(hex) ?: (
+        nativePaintColor(hex) ?: runCatching { Color.parseColor(hex) }.getOrDefault(Color.WHITE)
+    ).also { colours.put(hex, it) }
 
     private fun withAlpha(color: Int, alpha: Float): Int = Color.argb(
-        (alpha.coerceIn(0f, 1f) * 255).toInt().coerceIn(0, 255),
+        (alpha.coerceIn(0f, 1f) * Color.alpha(color)).toInt().coerceIn(0, 255),
         Color.red(color), Color.green(color), Color.blue(color))
 }

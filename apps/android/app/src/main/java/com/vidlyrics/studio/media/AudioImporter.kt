@@ -30,6 +30,7 @@ fun probeAudio(file: File, fallbackMime: String): AudioProbe {
     var title: String? = null; var artist: String? = null; var album: String? = null
     var art: Bitmap? = null
 
+    var audioTrack = false
     val extractor = MediaExtractor()
     try {
         extractor.setDataSource(file.absolutePath)
@@ -37,6 +38,7 @@ fun probeAudio(file: File, fallbackMime: String): AudioProbe {
             val f = extractor.getTrackFormat(i)
             val m = f.getString(MediaFormat.KEY_MIME) ?: continue
             if (!m.startsWith("audio/")) continue
+            audioTrack = true
             mime = m
             if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sampleRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -46,6 +48,7 @@ fun probeAudio(file: File, fallbackMime: String): AudioProbe {
         throw AudioDecodeException(AppError.unsupportedAudio(e.message), e)
     } finally { extractor.release() }
 
+    if (!audioTrack) throw AudioDecodeException(AppError.unsupportedAudio("No audio track was found."))
     val retriever = MediaMetadataRetriever()
     try {
         retriever.setDataSource(file.absolutePath)
@@ -57,7 +60,11 @@ fun probeAudio(file: File, fallbackMime: String): AudioProbe {
         artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
         album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
         retriever.embeddedPicture?.let { bytes ->
-            art = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (maxOf(bounds.outHeight, bounds.outWidth) / sample > 1024) sample *= 2
+            art = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         }
     } catch (_: Exception) { /* metadata is optional */ }
     finally { try { retriever.release() } catch (_: Exception) { Unit } }

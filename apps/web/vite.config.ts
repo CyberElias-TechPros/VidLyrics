@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { offlineShell } from './scripts/offline-shell';
 
 // COOP/COEP are load-bearing: SharedArrayBuffer (threaded WASM) and WebCodecs
 // both require a cross-origin-isolated document. The same headers are served in
@@ -12,7 +13,7 @@ const COOP_COEP = {
 };
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), offlineShell()],
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
   server: {
     host: '0.0.0.0',

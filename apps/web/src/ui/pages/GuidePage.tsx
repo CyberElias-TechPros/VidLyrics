@@ -18,12 +18,25 @@ const SECTIONS = [
         <p>
           Open <Link to="/app">the studio</Link> and drop an audio file anywhere in the window, or use
           the Audio button. MP3, WAV, FLAC, M4A, AAC and OGG all decode in every modern browser. The
-          file is read once, hashed, decoded in a worker, and stored in your browser so reopening the
-          project does not decode it again.
+          file is hashed, decoded and stored locally so you can reopen the project without picking
+          the file again.
         </p>
         <p>
           A project is created immediately and autosaved as you work. There is no save button to
           remember and no account to sign into.
+        </p>
+        <p>
+          Follow <strong>Create → Timing → Design → Preview → Export</strong> above the editor. Song,
+          script, storyboard and code starts all lead to the same timeline. The Timing step opens word
+          review for lyrics or scene-boundary review for a storyboard. Jump back to any step without
+          rebuilding the project. Preview and export use the last applied scenes, not unapplied drafts.
+        </p>
+        <p>
+          Choose <strong>Create → Build draft</strong> to combine the tools in one pass. Start with a
+          song, script or code template, or choose <strong>Current cut</strong> to keep your edits and
+          add only music, artwork or styling. Transcription and narration are optional and use the
+          bundled local models. A completed build opens Timing and can be undone in one step.
+          Cancellation keeps the last applied cut. Export is always a separate action.
         </p>
       </>
     )
@@ -34,9 +47,9 @@ const SECTIONS = [
     body: (
       <>
         <ol>
-          <li>From an empty project, choose <strong>Start a storyboard</strong> to create a timed title scene without importing audio. Use the scene list/storyboard to add, duplicate, reorder and delete scenes, then set their duration, transition and per-scene background.</li>
+          <li>From an empty project, choose <strong>Other ways to start → Start a storyboard</strong> to create a timed title scene without importing audio. Use the scene list/storyboard to add, duplicate, reorder and delete scenes, then set their duration, transition and per-scene background.</li>
           <li>Select a scene, open its layout controls, then use <strong>Characters &amp; props → Add image</strong> to import transparent PNG/WebP artwork. Use <strong>Use existing art</strong> to reuse images already in this browser. Adjust the image layer’s position, size, opacity, rotation, z-order and available simple motion with numeric/accessibility-labelled controls.</li>
-          <li>Use the safe-area comparison to check common output crops, then preview and export if this browser reports a supported MP4 codec. Project and artwork data stay local; export a project file for a separate backup.</li>
+          <li>Use the safe-area comparison to check common output crops, then preview and export if this browser reports a supported MP4 codec. Project and artwork data stay local; save a portable project for a separate copy with its artwork.</li>
         </ol>
         <p><strong>Current limits:</strong> whole-image sprites have simple deterministic idle-bob, walk-in-place and single-jump actions; they move as one image and do not bend limbs. There are no skeletal rigs, body-part actions, phoneme lip-sync, independent dialogue tracks or AI artwork generation.</p>
         <p><strong>Sample:</strong> download the CC0 Moonbot artwork and sample project from the <Link to="/">landing page</Link>. Import the artwork into the local image library before opening the content-addressed project.</p>
@@ -48,7 +61,7 @@ const SECTIONS = [
     title: 'Turn a script into a narrated video',
     body: (
       <ol>
-        <li>Choose <strong>Script to video</strong> in the studio. Paste a complete VidLyrics JSON spec and choose <strong>Apply &amp; narrate</strong>, or paste plain prose and choose <strong>Build &amp; narrate</strong>. VidLyrics generates speech locally and times each scene to it. First use may download the selected voice model, with progress/cancel shown; the script and media are not uploaded. No microphone or audio file is needed.</li>
+        <li>Choose <strong>Other ways to start → Script to video</strong> in the studio. Paste a complete VidLyrics JSON spec and choose <strong>Apply &amp; narrate</strong>, or paste plain prose and choose <strong>Build &amp; narrate</strong>. VidLyrics generates speech locally and times each scene to it. First use may download the selected voice model, with progress/cancel shown; the script and media are not uploaded. No microphone or audio file is needed.</li>
         <li>Check the scene count and click scenes on the timeline to preview them. The headline, kicker, subtext, bullets and chart labels are visual; <code>narration</code> is the spoken script. To edit it without JSON, expand the selected scene’s layout controls.</li>
         <li>If you applied scenes without narration, choose <strong>Auto-time scenes to speech</strong> and <strong>Generate &amp; sync speech</strong>. Before synthesis, automatic timings are estimates. Without a song or generated speech, the video is silent.</li>
         <li>Preview the outro, then export. Use <strong>Projects</strong> to reopen local work or export the project to keep a backup. If a spec fails validation, correct the reported field and try again; the previous timeline stays intact.</li>
@@ -122,23 +135,38 @@ const SECTIONS = [
     )
   },
   {
+    id: 'frame-review',
+    title: 'Review frames and make a proof',
+    body: (
+      <>
+        <p>Choose <strong>Preview → Frame review</strong> or <strong>Export → Review export frames</strong>. Step with the arrow keys or choose a numbered frame. Frame 0 starts at your export range’s in-point, and the cut-time label shows its position in the whole video. Use <strong>Show on timeline</strong> to go back to that moment in the editor.</p>
+        <ul>
+          <li><strong>Download frame PNG</strong> saves the frame at the output resolution, without guides. <strong>Download contact sheet PNG</strong> saves up to six samples together. Select a sample to check its artwork or text fit. PNGs work without an MP4 encoder.</li>
+          <li><strong>Render short proof</strong> makes up to ten seconds of MP4 from the selected frame at your output settings. Verify motion and audio before committing to the full render. The proof does not change the project’s export range.</li>
+        </ul>
+        <p>Use <strong>Full cut</strong> in advanced export settings if you want the range to include the intro and outro cards. Use <strong>Compare aspect ratios</strong> to review a different format with safe-area guides.</p>
+      </>
+    )
+  },
+  {
     id: 'export',
     title: 'Export',
     body: (
       <>
         <p>
           Export encodes offline at a constant frame rate: each frame is rendered, then handed to the
-          hardware encoder with an exact timestamp. This is why the file matches the preview frame for
-          frame, and why a slow machine produces a correct file rather than a stuttery one.
+          video encoder with an exact timestamp. Frame review uses those same timestamps before
+          compression. A slower machine takes longer to render rather than skipping frames.
         </p>
         <p>
-          AAC encoders introduce roughly 1024 samples of priming. The exporter compensates for it, so
-          audio does not land early against the video.
+          With an intro, the original song starts after the title card. Download SRT or VTT for the
+          same range and offset as your MP4; download LRC for the original song’s timestamps.
         </p>
         <p>
-          The studio tries your selected video codec first and tells you if it needs to use another. AAC audio is preferred for compatibility. If it is unavailable, the studio tries Opus for a
-          48 kHz mono or stereo track (narration is resampled if needed). Older players may not
-          support MP4/Opus. If neither encoder works, the studio exports a silent MP4 and a separate WAV.
+          <strong>Export video</strong> opens your settings. Review the planned codec before choosing
+          <strong> Render video</strong>. AAC is preferred for audio; MP4 with Opus may not play in older players.
+          If neither audio encoder is available, choose whether to allow a video-only MP4 and separate WAV.
+          Restore missing media before rendering, or explicitly turn off the unavailable audio.
         </p>
       </>
     )
@@ -186,7 +214,7 @@ const SECTIONS = [
     title: 'When something goes wrong',
     body: (
       <>
-        <p>Every failure has a designed recovery. None of them is a dead end.</p>
+        <p>Keep a separate backup so storage failures or a closed tab do not cost you your only copy.</p>
         <table>
           <thead>
             <tr><th>Failure</th><th>What happens</th><th>Recovery</th></tr>
@@ -197,9 +225,9 @@ const SECTIONS = [
               ['File too large', 'Blocked before decoding, with the practical ceiling explained', 'Export a shorter range, or use a smaller file'],
               ['WebCodecs missing', 'Export is refused with an explanation; the project stays intact', 'Use a Chromium browser, or export subtitles instead'],
               ['Out of memory mid-export', 'The render stops cleanly with timings untouched', 'Lower the resolution or shorten the range'],
-              ['Tab backgrounded during render', 'Detected and reported before it stalls', 'Keep the tab visible, or export in sections'],
-              ['Storage quota exceeded', 'Named projects to remove, with usage figures', 'Delete old projects; unreferenced audio is collected'],
-              ['Same project in two tabs', 'Warned rather than silently overwritten', 'Close the other tab, or take over explicitly'],
+              ['Tab backgrounded during render', 'Some browsers throttle or pause work', 'Keep the tab visible, or export in sections'],
+              ['Storage quota exceeded', 'The active edit stays open and is marked Not saved', 'Download a backup with media before clearing storage. Retry when space is available.'],
+              ['Save conflict', 'An older tab cannot overwrite the saved revision', 'Save this edit as a copy, or explicitly reopen the saved cut'],
               ['Project from a newer version', 'Refused outright instead of silently dropping fields', 'Update the app to open it'],
               ['Audio missing after import', 'Asked to re-link, verified by content hash', 'Choose the original file; a mismatch is rejected'],
               ['Alignment unconvincing', 'Timings marked low-confidence, never presented as certain', 'Tap-sync, which is always one keystroke away']
@@ -221,13 +249,16 @@ const SECTIONS = [
     body: (
       <>
         <p>
-          Projects live in IndexedDB in this browser. Export a project file to keep a copy or move it
-          to another machine; on import you re-link the original audio file and the app verifies it by
-          content hash, so mismatched audio cannot silently corrupt your timings.
+          Projects live in this browser. Choose <strong>Projects → Save backup with media</strong> to keep
+          the editable cut, audio, narration and artwork together. Open the <code>.vidlyricsbundle</code>
+          as a new copy in the browser or use <strong>Import</strong> in VidLyrics for Android. For Android,
+          choose H.264 and a full cut with cards, and use captions and a single project background.
+          Android explains when a cut uses unsupported layouts, artwork or extra audio tracks.
         </p>
         <p>
-          Your browser may clear site storage under pressure. Anything you need to keep should be
-          exported.
+          <strong>Export project (JSON only)</strong> remains available for a metadata-only copy or
+          desktop batch render. Keep the original files with it and re-link them when needed. Your browser
+          may clear site storage, so save a portable copy of work you want to keep.
         </p>
       </>
     )

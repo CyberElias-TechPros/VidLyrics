@@ -1,9 +1,11 @@
+import { projectIntroUs, projectOutroUs } from '../project/clock';
 import type { Design, Line, Microseconds, Project, SceneVisual, Word } from '../types';
 import { getAspect } from '../design/tokens';
 import type { SpectrumEnvelope } from '../audio/spectrum';
 import type { BeatGrid } from '../audio/beats';
 import { clampUs } from '../time';
 import { tokenize } from '../lyrics/segment';
+import { projectBodyDurationUs } from '../project/production';
 
 /**
  * The scene graph.
@@ -156,18 +158,14 @@ function usableWords(line: Line, offsetUs: number): { text: string; start: Micro
 export function buildScene(project: Project, options: BuildSceneOptions = {}): Scene {
   const { width, height } = compositionSize(project.design);
   const box = contentBox(width, height, project.design);
-  const audioDuration = project.audio?.durationUs ?? 0;
-  const voiceoverDuration = project.voiceover?.enabled ? project.voiceover.durationUs : 0;
-  const lastLineEnd = project.lyrics.lines.reduce((max, l) => Math.max(max, l.end), 0);
   const offsetUs = options.offsetUs ?? project.export.globalOffsetUs;
-  const tail = Math.max(0, audioDuration, voiceoverDuration, lastLineEnd + offsetUs);
 
-  const introUs = project.design.intro.enabled ? project.design.intro.durationUs : 0;
-  const outroUs = project.design.outro.enabled ? project.design.outro.durationUs : 0;
+  const introUs = projectIntroUs(project);
+  const outroUs = projectOutroUs(project);
 
   const requestedDuration = options.durationUs ?? null;
   const durationUs = clampUs(
-    requestedDuration ?? tail,
+    requestedDuration ?? projectBodyDurationUs(project, offsetUs),
     0,
     Number.MAX_SAFE_INTEGER
   );

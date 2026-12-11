@@ -43,6 +43,7 @@ fun mimeFor(name: String, fallback: String): String {
         "amr" -> "audio/amr"
         "aiff", "aif" -> "audio/aiff"
         "lrc", "txt", "srt", "vtt", "ass", "ssa" -> "text/plain"
+        "vidlyricsbundle" -> com.vidlyrics.core.BUNDLE_MIME
         "json", "vidlyricsproject" -> "application/json"
         "png" -> "image/png"
         "jpg", "jpeg" -> "image/jpeg"

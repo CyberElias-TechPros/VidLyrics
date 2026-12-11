@@ -18,7 +18,7 @@ interface VoiceLine {
   speaker?: 'A' | 'B' | null;
 }
 
-type IncomingMessage =
+export type VoiceoverRequest =
   | {
       type: 'SPEAK';
       id: string;
@@ -33,7 +33,7 @@ type IncomingMessage =
     }
   | { type: 'CANCEL'; id: string };
 
-type OutgoingMessage =
+export type VoiceoverMessage =
   | { type: 'STATUS'; id: string; state: 'PREPARING' | 'DOWNLOADING' | 'SYNTHESIZING'; message: string }
   | { type: 'MODEL_PROGRESS'; id: string; loaded: number; total: number }
   | { type: 'MODEL_READY'; id: string; voiceId: string; version: string; url: string; bundleId: string; bytes: number }
@@ -53,7 +53,7 @@ type OutgoingMessage =
 let activeId: string | null = null;
 let cancelled = false;
 
-function send(message: OutgoingMessage, transfer: Transferable[] = []): void {
+function send(message: VoiceoverMessage, transfer: Transferable[] = []): void {
   self.postMessage(message, transfer);
 }
 
@@ -232,7 +232,7 @@ async function loadPiperSession(
   return session;
 }
 
-async function runSpeech(message: Extract<IncomingMessage, { type: 'SPEAK' }>): Promise<void> {
+async function runSpeech(message: Extract<VoiceoverRequest, { type: 'SPEAK' }>): Promise<void> {
   activeId = message.id;
   cancelled = false;
   try {
@@ -361,7 +361,7 @@ async function runSpeech(message: Extract<IncomingMessage, { type: 'SPEAK' }>): 
   }
 }
 
-self.onmessage = (event: MessageEvent<IncomingMessage>) => {
+self.onmessage = (event: MessageEvent<VoiceoverRequest>) => {
   const message = event.data;
   if (message.type === 'CANCEL') {
     if (activeId === message.id) cancelled = true;

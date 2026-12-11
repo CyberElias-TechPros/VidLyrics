@@ -152,7 +152,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: EditorViewModel = viewModel())
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             SectionHeader("Privacy")
-            Text("VidLyrics declares no INTERNET permission. Audio decoding, analysis, alignment, rendering and encoding all happen on this device. Project files never embed your song; they carry a SHA-256 manifest so the audio can be re-linked.",
+            Text("VidLyrics declares no INTERNET permission. Audio decoding, analysis, alignment, rendering and encoding all happen on this device. Portable projects include your media. JSON-only projects carry references for re-linking instead. Share either file only with people you want to have that cut.",
                 style = MaterialTheme.typography.bodyMedium)
             note?.let { Text(it, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary) }

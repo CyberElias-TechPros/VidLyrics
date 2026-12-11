@@ -1,3 +1,4 @@
+import { lyricCompositionTime } from '../../core/project/clock';
 import { useMemo, useState } from 'react';
 import { useEditor } from '../../state/store';
 import { applyShots, planShots, treatments, type Treatment } from '../../core/director/plan';
@@ -50,9 +51,9 @@ export function TimingReview() {
     const i = pending.findIndex(t => t.word.id === id), t = pending[(i + 1) % pending.length];
     if (!t) return;
     setId(t.word.id); select([t.line.id]);
-    seekTo(Math.max(0, t.word.start - 160000 + p.export.globalOffsetUs + (p.design.intro.enabled ? p.design.intro.durationUs : 0)));
+    seekTo(Math.max(0, lyricCompositionTime(p, t.word.start) - 160_000));
   };
-  return <section className="ed-panel-section ed-generation-section" aria-label="Word timing review"><strong>Word timing review</strong>
+  return <section id="ed-word-timing" tabIndex={-1} className="ed-panel-section ed-generation-section" aria-label="Word timing review"><strong>Word timing review</strong>
     <span className="ed-hint">{pending.length} estimated or low-confidence words. Review against the track before export.</span>
     <button className="btn btn-sm btn-ghost" disabled={!pending.length} onClick={review}>{target ? 'Next uncertain word' : 'Review uncertain timings'}</button>
     {target && <WordForm key={`${target.word.id}:${target.word.start}:${target.word.end}`} {...target} />}

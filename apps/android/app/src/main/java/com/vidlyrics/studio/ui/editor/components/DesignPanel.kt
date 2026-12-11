@@ -166,8 +166,7 @@ private fun ColorHexField(label: String, value: String, isColor: Boolean, onChan
     var raw by remember(value) { mutableStateOf(value) }
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         if (isColor) {
-            val swatch = try { Color(android.graphics.Color.parseColor(raw)) }
-            catch (_: Exception) { Color.Gray }
+            val swatch = nativePaintColor(raw)?.let { Color(it) } ?: Color.Gray
             Box(Modifier.size(28.dp).background(swatch, RoundedCornerShape(6.dp)))
             Spacer(Modifier.width(8.dp))
         }

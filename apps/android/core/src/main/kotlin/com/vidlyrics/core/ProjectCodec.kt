@@ -78,13 +78,14 @@ private fun encodeLineStyle(s: LineStyle): JsonValue = jObj(
     "uppercase" to (s.uppercase?.let(::jBool) ?: jNull()),
     "align" to (s.align?.let { jStr(it.wire) } ?: jNull()))
 
-private fun encodeLine(l: Line): JsonValue = jObj(
+private fun encodeLine(l: Line): JsonValue = JsonValue.Obj(jObj(
     "id" to jStr(l.id), "text" to jStr(l.text), "words" to jArr(l.words.map(::encodeWord)),
     "start" to jNum(l.start), "end" to jNum(l.end),
     "sectionId" to (l.sectionId?.let(::jStr) ?: jNull()), "locked" to jBool(l.locked),
     "style" to encodeLineStyle(l.style), "speaker" to (l.speaker?.let(::jStr) ?: jNull()),
     "translation" to (l.translation?.let(::jStr) ?: jNull()),
-    "source" to jStr(l.source.wire), "confidence" to jNum(l.confidence))
+    "source" to jStr(l.source.wire), "confidence" to jNum(l.confidence)).value +
+    (l.narration?.let { mapOf("scene" to jObj("narration" to jStr(it))) } ?: emptyMap()))
 
 private fun encodeBackground(b: BackgroundSpec): JsonValue = jObj(
     "kind" to jStr(b.kind.wire), "assetId" to (b.assetId?.let(::jStr) ?: jNull()),
@@ -127,18 +128,24 @@ private fun encodeDesign(d: Design): JsonValue = jObj(
     "brand" to encodeBrand(d.brand), "intro" to encodeCard(d.intro), "outro" to encodeCard(d.outro),
     "accent" to (d.accent?.let(::jStr) ?: jNull()))
 
-private fun encodeAudio(a: AudioMeta): JsonValue = jObj(
+private fun encodeAudio(a: AudioMeta): JsonValue = JsonValue.Obj(jObj(
     "assetId" to jStr(a.assetId), "fileName" to jStr(a.fileName), "mimeType" to jStr(a.mimeType),
     "bytes" to jNum(a.bytes), "durationUs" to jNum(a.durationUs), "sampleRate" to jNum(a.sampleRate),
     "channels" to jNum(a.channels), "peaksAssetId" to jStr(a.peaksAssetId),
-    "contentHash" to jStr(a.contentHash))
+    "contentHash" to jStr(a.contentHash)).value + (a.energyMap?.let { markers ->
+        mapOf("energyMap" to jArr(markers.map { jObj("start" to jNum(it.start), "level" to jStr(it.level)) }))
+    } ?: emptyMap()))
 
-private fun encodeVoiceover(v: VoiceoverMeta): JsonValue = jObj(
+private fun encodeVoiceover(v: VoiceoverMeta): JsonValue = JsonValue.Obj(jObj(
     "assetId" to jStr(v.assetId), "fileName" to jStr(v.fileName), "mimeType" to jStr(v.mimeType),
     "bytes" to jNum(v.bytes), "contentHash" to jStr(v.contentHash), "sampleRate" to jNum(v.sampleRate),
     "durationUs" to jNum(v.durationUs), "voiceId" to jStr(v.voiceId),
     "sourceSignature" to jStr(v.sourceSignature), "enabled" to jBool(v.enabled),
-    "musicGain" to jNum(v.musicGain), "speechGain" to jNum(v.speechGain), "createdAt" to jNum(v.createdAt))
+    "musicGain" to jNum(v.musicGain), "speechGain" to jNum(v.speechGain), "createdAt" to jNum(v.createdAt)).value + buildMap {
+        v.mode?.let { put("mode", jStr(it)) }
+        v.pauseMs?.let { put("pauseMs", jNum(it)) }
+        v.voiceIdB?.let { put("voiceIdB", jStr(it)) }
+    })
 
 private fun encodeExport(e: ExportSettings): JsonValue = jObj(
     "presetId" to jStr(e.presetId), "width" to jNum(e.width), "height" to jNum(e.height),
@@ -205,7 +212,8 @@ private fun decodeLine(v: JsonValue, issues: MutableList<String>, path: String):
             align = if (style.has("align")) style.e("align", wireMap(TextAlign.entries.toTypedArray()) { it.wire }, TextAlign.CENTER) else null),
         speaker = r.nullableS("speaker", 8), translation = r.nullableS("translation", 4000),
         source = r.e("source", wireMap(TimingSource.entries.toTypedArray()) { it.wire }, TimingSource.ESTIMATE),
-        confidence = r.d("confidence", 0.0, 1.0, 0.3))
+        confidence = r.d("confidence", 0.0, 1.0, 0.3),
+        narration = r.r("scene").nullableS("narration", 4000))
 }
 
 private fun decodeColors(v: JsonValue?, default: List<String>): List<String> =
@@ -272,10 +280,12 @@ private fun decodeCard(v: JsonValue?): CardSpec {
 private fun decodeDesign(v: JsonValue?, issues: MutableList<String>): Design {
     val o = v?.asObject
     val r = FieldReader(o, "design", issues)
-    val base = designFromTheme(r.s("themeId", 64, "midnight-neon"))
+    val themeId = r.s("themeId", 64, "midnight-neon")
+    val base = designFromTheme(themeId)
     val custom = o?.get("customSize")?.asObject
     val brand = FieldReader(o?.get("brand")?.asObject, "design.brand", issues)
     return base.copy(
+        themeId = themeId,
         aspectId = r.e("aspectId", wireMap(AspectId.entries.toTypedArray()) { it.wire }, base.aspectId),
         customSize = custom?.let {
             val cw = FieldReader(it, "design.customSize", issues)
@@ -318,7 +328,11 @@ private fun decodeAudio(v: JsonValue?, issues: MutableList<String>): AudioMeta? 
         bytes = r.l("bytes", 0), durationUs = r.l("durationUs", 0),
         sampleRate = r.d("sampleRate", 1.0, 384000.0, 44100.0).toInt(),
         channels = r.d("channels", 1.0, 32.0, 1.0).toInt(),
-        peaksAssetId = r.s("peaksAssetId", 128), contentHash = r.s("contentHash", 128))
+        peaksAssetId = r.s("peaksAssetId", 128), contentHash = r.s("contentHash", 128),
+        energyMap = if (r.has("energyMap")) r.a("energyMap", 1000).mapIndexed { index, marker ->
+            val m = FieldReader(marker.asObject, "audio.energyMap[$index]", issues)
+            EnergyMarker(m.l("start", 0), m.e("level", mapOf("steady" to "steady", "quiet" to "quiet", "lift" to "lift"), "steady"))
+        } else null)
 }
 
 private fun decodeVoiceover(v: JsonValue?, issues: MutableList<String>): VoiceoverMeta? {
@@ -331,7 +345,10 @@ private fun decodeVoiceover(v: JsonValue?, issues: MutableList<String>): Voiceov
         durationUs = r.l("durationUs", 0), voiceId = r.s("voiceId", 128),
         sourceSignature = r.s("sourceSignature", 128), enabled = r.b("enabled"),
         musicGain = r.d("musicGain", 0.0, 2.0, 1.0), speechGain = r.d("speechGain", 0.0, 2.0, 1.0),
-        createdAt = r.l("createdAt", 0))
+        createdAt = r.l("createdAt", 0),
+        mode = if (r.has("mode")) r.e("mode", mapOf("timed" to "timed", "sequential" to "sequential"), "timed") else null,
+        pauseMs = if (r.has("pauseMs")) r.l("pauseMs", 0, 10_000).toInt() else null,
+        voiceIdB = r.nullableS("voiceIdB", 128))
 }
 
 fun decodeProject(v: JsonValue): Project {
@@ -407,3 +424,21 @@ fun summariseIssues(issues: List<String>): String =
 /** Android app also writes a compact per-project snapshot; this is the same schema. */
 fun encodeProjectString(p: Project): String = Json.stringify(encodeProject(p), pretty = false)
 fun parseProjectString(text: String): Project = decodeProject(Json.parse(text))
+
+/** Import refuses known visual/audio features that the native renderer would otherwise discard. */
+fun unsupportedProjectFeatures(project: JsonValue?): List<String> = buildList {
+    if (project == null) return@buildList
+    val design = project.get("design")
+    val lines = project.get("lyrics")?.array("lines").orEmpty()
+    if (project.array("audioCues").isNotEmpty()) add("extra audio tracks")
+    val buses = project.get("audioBuses")?.asObject.orEmpty()
+    if (buses.values.any { it.bool("muted") || it.bool("solo") || it.double("gain", 1.0) != 1.0 }) add("custom audio buses")
+    if (design?.get("background")?.string("kind") == "horizon") add("the horizon background")
+    if (design?.get("brand")?.get("logoAssetId")?.asString?.isNotBlank() == true) add("image logos")
+    if (lines.any { line ->
+            line.get("scene")?.asObject.orEmpty().any { (key, value) ->
+                key != "narration" && value != JsonValue.Null && value.asArray?.isEmpty() != true &&
+                    !(key == "layout" && value.asString == "caption")
+            }
+        }) add("advanced scene layouts or effects")
+}

@@ -13,14 +13,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vidlyrics.core.Time
+import com.vidlyrics.core.bodyDurationUs
 import com.vidlyrics.studio.R
 import com.vidlyrics.studio.ui.components.ErrorCard
 import com.vidlyrics.studio.ui.editor.components.DesignPanel
+import com.vidlyrics.studio.ui.editor.components.DraftDialog
+import com.vidlyrics.studio.ui.editor.components.ProductionBoard
 import com.vidlyrics.studio.ui.editor.components.ExportPanel
 import com.vidlyrics.studio.ui.editor.components.LyricsPanel
 import com.vidlyrics.studio.ui.editor.components.PreviewPane
@@ -38,14 +43,18 @@ fun EditorScreen(projectId: String?, onBack: () -> Unit, onGuide: () -> Unit,
     var viewStartUs by remember { mutableStateOf(0L) }
     var viewDurationUs by remember { mutableStateOf(30_000_000L) }
     val project = state.project
-    val durationUs = project.audio?.durationUs?.takeIf { it > 0 }
-        ?: project.lyrics.lines.maxOfOrNull { it.end }?.takeIf { it > 0 } ?: 60_000_000L
+    val durationUs = remember(project) { bodyDurationUs(project).coerceAtLeast(1_000_000L) }
     val introUs = if (project.design.intro.enabled) project.design.intro.durationUs else 0L
     val compositionTimeUs = introUs + state.playback.positionUs
     val scene = remember(project, state.analysis) { viewModel.sceneFor(project) }
     val measure = remember(project.design.typography.fontStack) { viewModel.measureFor(project) }
 
     LaunchedEffect(projectId) { viewModel.load(projectId ?: "default") }
+    LaunchedEffect(durationUs) {
+        viewDurationUs = minOf(viewDurationUs, durationUs)
+        viewStartUs = viewStartUs.coerceIn(0, maxOf(0L, durationUs - viewDurationUs))
+    }
+    if (state.draftOpen) DraftDialog(state, viewModel)
 
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) viewModel.importAudio(uri)
@@ -106,6 +115,8 @@ fun EditorScreen(projectId: String?, onBack: () -> Unit, onGuide: () -> Unit,
                         Icon(Icons.Default.MoreVert, contentDescription = "More options")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Build draft") }, enabled = !state.loading,
+                            onClick = { menuOpen = false; viewModel.openDraft() })
                         DropdownMenuItem(text = { Text("Import audio") },
                             onClick = { menuOpen = false; pickAudio.launch(arrayOf("audio/*", "*/*")) },
                             leadingIcon = { Icon(Icons.Default.MusicNote, contentDescription = null) })
@@ -123,6 +134,7 @@ fun EditorScreen(projectId: String?, onBack: () -> Unit, onGuide: () -> Unit,
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)
             .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || state.draftOpen) return@onPreviewKeyEvent false
                 if (event.isCtrlPressed && event.key == Key.Z) { viewModel.undo(); true }
                 else if (event.isCtrlPressed && event.key == Key.Y) { viewModel.redo(); true }
                 else if (event.key == Key.Spacebar) { viewModel.togglePlay(); true }
@@ -145,7 +157,7 @@ fun EditorScreen(projectId: String?, onBack: () -> Unit, onGuide: () -> Unit,
                                 modifier = Modifier.weight(1f))
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                            PanelTabs(state, viewModel)
+                            PanelTabs(state, viewModel, Modifier.weight(1f))
                         }
                     }
                 } else {
@@ -187,7 +199,7 @@ private fun Stage(viewModel: EditorViewModel, state: EditorState, scene: com.vid
             Modifier.fillMaxWidth().aspectRatio(ratio).weight(1f, fill = false))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { viewModel.togglePlay() }) {
+            IconButton(onClick = { viewModel.togglePlay() }, enabled = state.playback.ready && !state.previewMixing) {
                 Icon(if (state.playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = if (state.playback.playing) "Pause" else "Play")
             }
@@ -197,7 +209,7 @@ private fun Stage(viewModel: EditorViewModel, state: EditorState, scene: com.vid
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { viewModel.nudgePlayhead(-5_000_000) }) { Text("−5s") }
             TextButton(onClick = { viewModel.nudgePlayhead(5_000_000) }) { Text("+5s") }
-            TextButton(onClick = { viewModel.setLoop(state.loop?.let { null } ?: Pair(
+            TextButton(onClick = { viewModel.setLoop(if (state.loop != null) null else Pair(
                 state.playback.positionUs, minOf(durationUs, state.playback.positionUs + 8_000_000))) }) {
                 Text(if (state.loop == null) "Loop 8s" else "Clear loop")
             }
@@ -210,6 +222,8 @@ private fun Stage(viewModel: EditorViewModel, state: EditorState, scene: com.vid
                     modifier = Modifier.padding(10.dp))
             }
         }
+        if (state.previewMixing) Text("Preparing the narration and music mix…", style = MaterialTheme.typography.labelSmall)
+        (state.playback.error ?: state.previewMessage)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
         if (state.mediaPhase == MediaPhase.ANALYZING || state.mediaPhase == MediaPhase.IMPORTING) {
             LinearProgressIndicator(progress = { state.mediaProgress }, Modifier.fillMaxWidth())
             Text(state.mediaMessage, style = MaterialTheme.typography.labelMedium)
@@ -223,8 +237,9 @@ private fun Stage(viewModel: EditorViewModel, state: EditorState, scene: com.vid
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zoom", style = MaterialTheme.typography.labelMedium)
             Slider(value = viewDurationUs / 1_000_000f,
-                onValueChange = { onZoom((it * 1_000_000).toLong().coerceIn(2_000_000, durationUs)) },
-                valueRange = 2f..maxOf(3f, durationUs / 1_000_000f),
+                onValueChange = { onZoom((it * 1_000_000).toLong().coerceIn(1_000_000L, durationUs)) },
+                valueRange = 1f..maxOf(1.01f, durationUs / 1_000_000f),
+                enabled = durationUs > 1_000_000L,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
             Text("${viewDurationUs / 1_000_000}s", style = MaterialTheme.typography.labelMedium)
         }
@@ -235,13 +250,14 @@ private fun Stage(viewModel: EditorViewModel, state: EditorState, scene: com.vid
 private fun ColumnScope.PanelTabs(state: EditorState, viewModel: EditorViewModel,
                                   modifier: Modifier = Modifier) {
     TabRow(selectedTabIndex = state.panel.ordinal) {
-        listOf("Lyrics" to Panel.LYRICS, "Design" to Panel.DESIGN, "Export" to Panel.EXPORT)
-            .forEachIndexed { index, (label, panel) ->
+        listOf("Board" to Panel.BOARD, "Timing" to Panel.LYRICS, "Design" to Panel.DESIGN, "Export" to Panel.EXPORT)
+            .forEach { (label, panel) ->
                 Tab(selected = state.panel == panel, onClick = { viewModel.setPanel(panel) },
                     text = { Text(label) })
             }
     }
     when (state.panel) {
+        Panel.BOARD -> ProductionBoard(state, viewModel, modifier)
         Panel.LYRICS -> LyricsPanel(state, viewModel, viewModel.settings, modifier)
         Panel.DESIGN -> DesignPanel(state, viewModel, modifier)
         Panel.EXPORT -> ExportPanel(state, viewModel, modifier)

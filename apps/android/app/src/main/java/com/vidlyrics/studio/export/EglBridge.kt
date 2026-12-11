@@ -60,7 +60,9 @@ class EglBridge(private val surface: Surface, private val width: Int, private va
         void main() { gl_FragColor = texture2D(uTexture, vTexCoord); }
     """.trimIndent()
 
-    init { initialise() }
+    init {
+        try { initialise() } catch (error: Exception) { release(); throw error }
+    }
 
     private fun initialise() {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
@@ -70,6 +72,8 @@ class EglBridge(private val surface: Surface, private val width: Int, private va
 
         val attribs = intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+            0x3142, 1, // EGL_RECORDABLE_ANDROID for MediaCodec input surfaces
             EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8,
             EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_DEPTH_SIZE, 0, EGL14.EGL_STENCIL_SIZE, 0,

@@ -23,12 +23,12 @@ class AssetProvider(private val store: ProjectStore) {
 
     fun load(assetId: String): Bitmap? {
         cache.get(assetId)?.let { return it }
+        if (!store.hasAsset(assetId)) return null
         val file: File = store.assetFile(assetId)
-        if (!file.exists()) return null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
-            val maxDim = 2560
+            val maxDim = 1440  // bound each decoded asset to the 8 MiB cache
             var sample = 1
             while (max(bounds.outWidth, bounds.outHeight) / sample > maxDim) sample *= 2
             val opts = BitmapFactory.Options().apply {

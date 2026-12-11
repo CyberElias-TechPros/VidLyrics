@@ -126,6 +126,7 @@ export class PlaybackEngine {
   private voiceGain: GainNode | null = null;
   private cueMasterGain: GainNode | null = null;
   private voiceTimelineOffsetUs = 0;
+  private musicTimelineStartUs = 0;
   private musicMixGain = 1;
   private musicBusGain = 1;
   private musicBusEnabled = true;
@@ -144,7 +145,7 @@ export class PlaybackEngine {
   constructor(private events: PlayerEvents = {}) {}
 
   get durationUs(): Microseconds {
-    const musicUs = this.buffer ? usFromSeconds(this.buffer.duration) : 0;
+    const musicUs = this.buffer ? this.musicTimelineStartUs + usFromSeconds(this.buffer.duration) : 0;
     const voiceUs =
       this.voiceBuffer && this.speechMixGain > 0
         ? Math.max(0, this.voiceTimelineOffsetUs) + usFromSeconds(this.voiceBuffer.duration)
@@ -156,6 +157,13 @@ export class PlaybackEngine {
   /** Set composition timeline length for script-only / silent / intro+outro playback. */
   setVirtualDuration(durationUs: Microseconds): void {
     this.virtualDurationUs = Number.isFinite(durationUs) ? Math.max(0, Math.round(durationUs)) : 0;
+  }
+
+  setMusicTimelineStart(timeUs: Microseconds): void {
+    if (this.musicTimelineStartUs === timeUs) return;
+    const position = this.positionUs;
+    this.musicTimelineStartUs = timeUs;
+    if (this.state === 'playing') void this.play(position);
   }
 
   get currentState(): PlaybackState {
@@ -219,6 +227,12 @@ export class PlaybackEngine {
     this.buffer = buffer;
     this.seekOffsetUs = 0;
     this.setState('paused');
+  }
+
+  /** Drop the master buffer on audio undo/replacement without removing cue tracks. */
+  clearBuffer(): void {
+    this.pause();
+    this.buffer = null;
   }
 
   /** Install the mono TTS track; it remains independent until playback/export mix it. */
@@ -523,7 +537,8 @@ export class PlaybackEngine {
 
     if (hasMusic && this.buffer && this.gain) {
       const musicDurUs = usFromSeconds(this.buffer.duration);
-      if (clamped < musicDurUs) {
+      const musicTimeUs = clamped - this.musicTimelineStartUs;
+      if (musicTimeUs < musicDurUs) {
         const source = this.context.createBufferSource();
         source.buffer = this.buffer;
         source.playbackRate.value = this.rate;
@@ -540,7 +555,7 @@ export class PlaybackEngine {
             this.events.onEnded?.();
           }
         };
-        source.start(when, usToSeconds(clamped));
+        source.start(when + usToSeconds(Math.max(0, -musicTimeUs)) / this.rate, usToSeconds(Math.max(0, musicTimeUs)));
         this.source = source;
       }
     }

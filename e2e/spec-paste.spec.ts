@@ -1,9 +1,11 @@
+import { showOtherStarters } from './helpers/starters';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 const example = JSON.parse(readFileSync(new URL('../examples/the-sin-cycle.spec.json', import.meta.url), 'utf8'));
 
 test('compares safe-area renders in the four planned output aspect ratios', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.getByRole('button', { name: 'Add scene' }).click();
   const trigger = page.getByRole('button', { name: 'Compare aspect ratios' });
@@ -54,6 +56,7 @@ test('paste a chat spec, preview it, undo, reopen and recover from a bad paste',
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const count = page.getByRole('complementary', { name: 'Inspector' }).getByText('13 scenes', { exact: true });
   const draft = page.locator('#lyric-paste');
+  await showOtherStarters(page);
   await button('Script to video').click();
   const legacy = { ...example, voice: { ...example.voice, voiceId: 'en_US-ryan-medium' } };
   const escaped = JSON.stringify(legacy, null, 2).replace(/[\[\]_]/g, '\\$&');
@@ -91,6 +94,7 @@ test('paste a chat spec, preview it, undo, reopen and recover from a bad paste',
 
 test('reviews scene pauses and overlaps without rewriting timing, with undoable explicit fade marking', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Scene boundary review',
@@ -113,6 +117,7 @@ test('reviews scene pauses and overlaps without rewriting timing, with undoable 
 
 test('clamps an invalid word cue only on request and restores it with undo', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Cue bounds repair',
@@ -121,7 +126,7 @@ test('clamps an invalid word cue only on request and restores it with undo', asy
   await page.getByRole('button', { name: 'Apply video spec' }).click();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export project', exact: true }).click();
+  await page.getByRole('button', { name: 'Export project (JSON only)', exact: true }).click();
   const download = await downloadPromise;
   const projectFile = JSON.parse(readFileSync(await download.path(), 'utf8')) as {
     project: { lyrics: { lines: Array<{ start: number; end: number; words: Array<{ start: number; end: number }> }> } }
@@ -129,7 +134,7 @@ test('clamps an invalid word cue only on request and restores it with undo', asy
   const line = projectFile.project.lyrics.lines[0]!;
   line.words[0]!.start = line.end - 100_000;
   line.words[0]!.end = line.end + 100_000;
-  await page.locator('input[type=file][accept=".vidlyricsproject,.vlsp,.json"]').setInputFiles({
+  await page.locator('input[type=file][aria-label="Open project file"]').setInputFiles({
     name: 'cue-bounds-repair.vidlyricsproject',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(projectFile))
@@ -148,6 +153,7 @@ test('clamps an invalid word cue only on request and restores it with undo', asy
 
 test('sets a per-scene background through the visual scene controls', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Scene background check',
@@ -179,6 +185,7 @@ test('sets a per-scene background through the visual scene controls', async ({ p
 test('stores a cartoon sprite locally and restores its placement after reopening the project', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Sprite persistence check',
@@ -263,6 +270,7 @@ test('stores a cartoon sprite locally and restores its placement after reopening
 
 test('opens the licensed Moonbot sample after importing its content-addressed artwork', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Temporary art import scene',
@@ -275,7 +283,7 @@ test('opens the licensed Moonbot sample after importing its content-addressed ar
   await page.getByLabel('Add character or prop image').setInputFiles('examples/assets/moonbot.png');
   await expect(page.getByText(/Sprite 1 · moonbot.png/)).toBeVisible();
 
-  await page.locator('input[type=file][accept=".vidlyricsproject,.vlsp,.json"]')
+  await page.locator('input[type=file][aria-label="Open project file"]')
     .setInputFiles('examples/moonbot-explainer.vidlyricsproject');
   await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue('Moonbot and the Little Moon Seed');
   await page.getByRole('button', { name: 'Select scene 1: Meet Moonbot, a curious little explorer.' }).click();
@@ -285,6 +293,7 @@ test('opens the licensed Moonbot sample after importing its content-addressed ar
 
 test('trims the focused timeline scene from the keyboard by frame and supports undo', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Keyboard timeline trim',
@@ -326,6 +335,7 @@ test('trims the focused timeline scene from the keyboard by frame and supports u
 
 test('reorders timed storyboard scenes and preserves durations with undo support', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Storyboard reorder check',
@@ -411,6 +421,7 @@ test('reorders timed storyboard scenes and preserves durations with undo support
 
 test('exports and reopens a reordered storyboard project without changing scene IDs or timing order', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Project scene-order round trip',
@@ -424,7 +435,7 @@ test('exports and reopens a reordered storyboard project without changing scene 
   await page.getByRole('button', { name: 'Move scene earlier: Closing scene' }).click();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export project', exact: true }).click();
+  await page.getByRole('button', { name: 'Export project (JSON only)', exact: true }).click();
   const download = await downloadPromise;
   const projectText = readFileSync(await download.path(), 'utf8');
   const file = JSON.parse(projectText) as { project: { lyrics: { lines: Array<{ id: string; text: string; start: number; end: number }> } } };
@@ -433,7 +444,7 @@ test('exports and reopens a reordered storyboard project without changing scene 
   const exportedIds = timeline.map(line => line.id);
   expect(timeline.map(line => [line.start, line.end])).toEqual([[0, 2_000_000], [2_500_000, 3_500_000], [4_500_000, 6_000_000]]);
 
-  await page.locator('input[type=file][accept=".vidlyricsproject,.vlsp,.json"]').setInputFiles({
+  await page.locator('input[type=file][aria-label="Open project file"]').setInputFiles({
     name: download.suggestedFilename(),
     mimeType: 'application/json',
     buffer: Buffer.from(projectText)
@@ -461,6 +472,7 @@ test('exports and reopens a reordered storyboard project without changing scene 
 test('exports a pasted portrait scene and outro as an MP4 without an audio track', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video' }).click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     aspect: 'custom', customSize: { width: 320, height: 568 }, fps: 12, codec: 'vp9',
@@ -474,9 +486,10 @@ test('exports a pasted portrait scene and outro as an MP4 without an audio track
   await page.getByLabel('Add character or prop image').setInputFiles('examples/assets/moonbot.png');
   await expect(page.getByText(/Sprite 1 · moonbot.png/)).toBeVisible();
   await page.getByRole('tab', { name: 'export', exact: true }).click();
+  await page.getByRole('button', { name: 'Export video', exact: true }).click();
   const [file] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export video', exact: true }).click()
+    page.getByRole('button', { name: 'Render video', exact: true }).click()
   ]);
   expect(file.suggestedFilename()).toMatch(/\.mp4$/);
   const data = readFileSync((await file.path())!);

@@ -1,3 +1,4 @@
+import { outputFrameCount, validateFrameOutput } from '../export/frames';
 import type {
   Aspect,
   AspectId,
@@ -226,6 +227,7 @@ export const EXPORT_PRESETS: ExportPreset[] = [
   { id: 'instagram-square', label: 'Instagram Square', platform: 'Instagram', aspectId: '1:1', width: 1080, height: 1080, fps: 30, videoBitrate: 8_000_000, audioBitrate: 192_000, note: 'Legacy feed format.' },
   { id: 'facebook', label: 'Facebook', platform: 'Facebook', aspectId: '16:9', width: 1280, height: 720, fps: 30, videoBitrate: 5_000_000, audioBitrate: 128_000, note: 'Smaller upload, faster processing.' },
   { id: 'karaoke-room', label: 'Karaoke Room', platform: 'General', aspectId: '16:9', width: 1920, height: 1080, fps: 30, videoBitrate: 10_000_000, audioBitrate: 256_000, note: 'Higher audio bitrate for sing-along playback.' },
+  { id: 'lightweight', label: 'Lightweight', platform: 'General', aspectId: '16:9', width: 1280, height: 720, fps: 24, videoBitrate: 2_500_000, audioBitrate: 128_000, note: 'Lower bitrate and 24 fps for devices struggling to finish a large render.' },
   { id: 'custom', label: 'Custom', platform: 'General', aspectId: 'custom', width: 1280, height: 720, fps: 30, videoBitrate: 5_000_000, audioBitrate: 160_000, note: 'Set resolution, frame rate and bitrate yourself.' }
 ];
 
@@ -253,15 +255,11 @@ export function exportSettingsFromPreset(presetId: string, durationUs: number): 
 
 /** Compatibility checks surfaced before a render starts, not after it fails. */
 export function validateExportSettings(s: ExportSettings): string[] {
-  const errors: string[] = [];
-  if (s.width < 128 || s.height < 128) errors.push('Resolution must be at least 128px on both axes.');
-  if (s.width > 7680 || s.height > 4320) errors.push('Resolution above 8K is not supported by browser encoders.');
+  const errors = validateFrameOutput(s);
   if (s.width % 2 !== 0 || s.height % 2 !== 0) errors.push('Width and height must both be even for H.264 encoding.');
-  if (s.fps < 12 || s.fps > 60) errors.push('Frame rate must be between 12 and 60 fps.');
-  if (s.videoBitrate < 500_000) errors.push('Video bitrate below 500 kbps will look heavily compressed.');
+  if (!Number.isFinite(s.videoBitrate) || s.videoBitrate < 500_000) errors.push('Video bitrate below 500 kbps will look heavily compressed.');
   if (s.videoBitrate > 60_000_000) errors.push('Video bitrate above 60 Mbps is unlikely to encode in real time.');
-  if (s.rangeEndUs <= s.rangeStartUs) errors.push('The export range is empty or inverted.');
-  if (s.audioBitrate < 48_000) errors.push('Audio bitrate below 48 kbps will sound badly degraded.');
+  if (!Number.isFinite(s.audioBitrate) || s.audioBitrate < 48_000) errors.push('Audio bitrate below 48 kbps will sound badly degraded.');
   return errors;
 }
 
@@ -292,5 +290,5 @@ export function formatBytes(bytes: number): string {
  */
 export function estimateRender(s: ExportSettings, realtimeFactor = 3): { frames: number; etaSeconds: number } {
   const seconds = Math.max(0, (s.rangeEndUs - s.rangeStartUs) / 1_000_000);
-  return { frames: Math.round(seconds * s.fps), etaSeconds: Math.round(seconds * realtimeFactor) };
+  return { frames: outputFrameCount(s), etaSeconds: Math.round(seconds * realtimeFactor) };
 }

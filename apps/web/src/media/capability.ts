@@ -102,7 +102,6 @@ export interface SupportSummary {
   canPreview: boolean;
   canAutoAlign: boolean;
   canPersistProjects: boolean;
-  canWorkOffline: boolean;
   threadedWasm: boolean;
   blockers: string[];
   degradations: string[];
@@ -112,9 +111,9 @@ export function summariseSupport(capabilities: Capabilities, codecs: { h264: boo
   const blockers: string[] = [];
   const degradations: string[] = [];
 
-  const canExportMp4 = capabilities.webCodecs && (codecs.h264 || codecs.vp9);
+  const canExportMp4 = capabilities.webCodecs && (codecs.h264 || codecs.vp9 || !!codecs.av1);
   if (!capabilities.webCodecs) blockers.push('WebCodecs is unavailable, so local MP4 export cannot run in this browser.');
-  else if (!codecs.h264 && !codecs.vp9) blockers.push('No supported video codec was found on this device.');
+  else if (!codecs.h264 && !codecs.vp9 && !codecs.av1) blockers.push('No supported video codec was found on this device.');
 
   if (!capabilities.webAudio) blockers.push('Web Audio is unavailable, so audio cannot be decoded or played.');
   if (!capabilities.indexedDb) degradations.push('IndexedDB is unavailable — projects will not survive a reload.');
@@ -128,7 +127,6 @@ export function summariseSupport(capabilities: Capabilities, codecs: { h264: boo
     canPreview: capabilities.webAudio && capabilities.offscreenCanvas !== undefined,
     canAutoAlign: capabilities.webWorkers,
     canPersistProjects: capabilities.indexedDb,
-    canWorkOffline: capabilities.serviceWorker && capabilities.indexedDb,
     threadedWasm: capabilities.crossOriginIsolated && capabilities.sharedArrayBuffer,
     blockers,
     degradations

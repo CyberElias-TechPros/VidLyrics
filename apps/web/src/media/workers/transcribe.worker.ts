@@ -9,11 +9,11 @@ import type { SelectedWhisperModel } from '../modelBundle';
 
 const MODEL_CACHE_NAME = 'vidlyrics-whisper-models-v1';
 type ModelSize = 'tiny' | 'base';
-type IncomingMessage =
+export type WhisperRequest =
   | { type: 'TRANSCRIBE'; id: string; samples: Float32Array; side?: Float32Array; sampleRate: number; model: ModelSize; modelBundle: SelectedWhisperModel; language: string | null }
   | { type: 'CANCEL'; id: string };
 
-type OutgoingMessage =
+export type WhisperMessage =
   | { type: 'STATUS'; id: string; state: 'DOWNLOADING' | 'LOADING' | 'TRANSCRIBING'; message: string }
   | { type: 'MODEL_READY'; id: string; version: string; url: string; bundleId: string; bytes: number; sha256: string }
   | { type: 'DOWNLOAD_PROGRESS'; id: string; loaded: number; total: number }
@@ -36,7 +36,7 @@ let activeAbort: AbortController | null = null;
 let activeTranscription: { stop: () => Promise<void> } | null = null;
 let cancelled = false;
 
-function send(message: OutgoingMessage): void {
+function send(message: WhisperMessage): void {
   self.postMessage(message);
 }
 
@@ -89,7 +89,7 @@ async function cacheModelWithProgress(id: string, model: SelectedWhisperModel): 
   return cacheKey;
 }
 
-async function runTranscription(message: Extract<IncomingMessage, { type: 'TRANSCRIBE' }>): Promise<void> {
+async function runTranscription(message: Extract<WhisperRequest, { type: 'TRANSCRIBE' }>): Promise<void> {
   activeId = message.id;
   cancelled = false;
   let context: Awaited<ReturnType<typeof initWhisper>> | null = null;
@@ -157,7 +157,7 @@ async function runTranscription(message: Extract<IncomingMessage, { type: 'TRANS
   }
 }
 
-self.onmessage = (event: MessageEvent<IncomingMessage>) => {
+self.onmessage = (event: MessageEvent<WhisperRequest>) => {
   const message = event.data;
   if (message.type === 'CANCEL') {
     if (activeId === message.id) {

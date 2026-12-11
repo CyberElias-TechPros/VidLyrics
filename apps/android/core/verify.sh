@@ -9,4 +9,4 @@ mkdir -p "$OUT"
 kotlinc "$HERE/src/main/kotlin/com/vidlyrics/core/"*.kt \
         "$HERE/src/test/kotlin/com/vidlyrics/core/CoreSelfTest.kt" \
         -include-runtime -d "$OUT/coretest.jar"
-java -jar "$OUT/coretest.jar"
+java -jar "$OUT/coretest.jar" "$HERE/../app/src/androidTest/assets/web-transfer.vidlyricsbundle"

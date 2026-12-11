@@ -1,3 +1,4 @@
+import { lyricCompositionTime } from '../project/clock';
 import type { Line, Microseconds, Project } from '../types';
 import {
   formatAssTimestamp,
@@ -240,6 +241,20 @@ export function serialiseSubtitle(project: Project, format: SubtitleFormat, opti
     case 'json':
       return JSON.stringify(toTimedJson(project, options), null, 2);
   }
+}
+
+/** SRT/VTT for the MP4: map through the intro and lyric offset, then clip/rebase. */
+export function serialiseCutCaptions(project: Project, format: 'srt' | 'vtt', range: { startUs: number; endUs: number }): string {
+  const lines = project.lyrics.lines.flatMap(line => {
+    const start = Math.max(range.startUs, lyricCompositionTime(project, line.start));
+    const end = Math.min(range.endUs, lyricCompositionTime(project, line.end));
+    if (!line.text.trim() || end - start < 1_000) return [];
+    return [{ ...line, start: start - range.startUs, end: end - range.startUs,
+      // Plain accessibility captions. Enhanced LRC remains the word-timed export.
+      text: format === 'vtt' ? line.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : line.text,
+      words: [] }];
+  });
+  return serialiseSubtitle({ ...project, lyrics: { ...project.lyrics, lines } }, format);
 }
 
 export function subtitleExtension(format: SubtitleFormat): string {

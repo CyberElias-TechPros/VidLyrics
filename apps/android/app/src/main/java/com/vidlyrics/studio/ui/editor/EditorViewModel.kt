@@ -13,8 +13,13 @@ import com.vidlyrics.studio.export.OutputDelivery
 import com.vidlyrics.studio.export.RenderRepository
 import com.vidlyrics.studio.export.RenderService
 import com.vidlyrics.studio.export.RenderStatus
+import com.vidlyrics.studio.export.probeDelivery
+import com.vidlyrics.studio.media.DraftBuilder
+import com.vidlyrics.studio.media.DraftRequest
+import com.vidlyrics.studio.media.DraftRecipe
+import com.vidlyrics.studio.media.PcmWaveWriter
+import com.vidlyrics.studio.media.streamBodyMix
 import com.vidlyrics.studio.media.AudioDecodeException
-import com.vidlyrics.studio.media.AudioProbe
 import com.vidlyrics.studio.media.PlaybackController
 import com.vidlyrics.studio.media.PlaybackState
 import com.vidlyrics.studio.media.TextToSpeechVoiceover
@@ -29,7 +34,11 @@ import com.vidlyrics.studio.render.PreviewRenderer
 import com.vidlyrics.studio.speech.OnnxCtcEngine
 import com.vidlyrics.studio.speech.SpeechModelPack
 import com.vidlyrics.studio.util.displayName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Panel { LYRICS, DESIGN, EXPORT }
+enum class Panel { BOARD, LYRICS, DESIGN, EXPORT }
 enum class MediaPhase { IDLE, IMPORTING, ANALYZING, READY, FAILED }
 
 data class Notice(val id: String = newId("n"), val kind: String, val title: String, val detail: String? = null)
@@ -64,7 +73,13 @@ data class EditorState(
     val tapActive: Boolean = false,
     val selectedLineId: String? = null,
     val loop: Pair<Microseconds, Microseconds>? = null,
-    val panel: Panel = Panel.LYRICS,
+    val panel: Panel = Panel.BOARD,
+    val draftOpen: Boolean = false,
+    val draftProgress: String? = null,
+    val draftError: String? = null,
+    val previewMixing: Boolean = false,
+    val previewMessage: String? = null,
+    val projectTransfer: String? = null,
     val showGuides: Boolean = false,
     val showHeat: Boolean = true,
     val simpleMode: Boolean = true,
@@ -96,12 +111,22 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val painter: FramePainter = FramePainter(assetProvider)
     val previewRenderer = PreviewRenderer(painter)
     val speechEngine = OnnxCtcEngine(context)
-    private val tts = TextToSpeechVoiceover(context)
+    private val tts = TextToSpeechVoiceover(context, store)
+    private val drafts = DraftBuilder(context, store)
 
     private val undoStack = ArrayDeque<Project>()
     private val redoStack = ArrayDeque<Project>()
     private var saveJob: Job? = null
     private var analysisJob: Job? = null
+    private var previewJob: Job? = null
+    private var previewFile: File? = null
+    private var draftJob: Job? = null
+    private var transferJob: Job? = null
+    @Volatile private var draftEpoch = 0L
+    private val draftText = mutableMapOf<DraftRecipe, String>()
+    private var revision = 0L
+    private var loadEpoch = 0L
+    private var audioImport: Job? = null
 
     private val _state = MutableStateFlow(EditorState(
         showGuides = settings.showGuides.value, showHeat = settings.showHeat.value,
@@ -130,17 +155,33 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /* --------------------------- lifecycle --------------------------- */
 
     fun load(projectId: String) = viewModelScope.launch {
+        if (!_state.value.loading && _state.value.project.id == projectId) return@launch
+        val owner = ++loadEpoch
+        cancelDraft(close = true)
+        audioImport?.cancel()
+        analysisJob?.cancel()
+        previewJob?.cancel()
+        playbackController.clear()
         _state.update { it.copy(loading = true) }
-        val p = store.load(projectId) ?: Project(id = projectId, createdAt = System.currentTimeMillis())
-        settings.lastProjectId = p.id
-        val missing = store.audioMissing(p)
-        val cached = p.audio?.let { store.readAnalysis(it.contentHash) }
-        if (!missing) {
-            p.audio?.let { a -> playbackController.prepare(store.assetFile(a.assetId)) }
+        try {
+            saveJob?.cancel()
+            if (_state.value.dirty) store.save(_state.value.project)
+            val p = store.load(projectId) ?: Project(id = projectId, createdAt = System.currentTimeMillis())
+            if (owner != loadEpoch) return@launch
+            settings.lastProjectId = p.id
+            undoStack.clear(); redoStack.clear()
+            revision++
+            draftText.clear()
+            _state.update { it.copy(project = p, loading = false, dirty = false,
+                undoAvailable = false, redoAvailable = false, panel = Panel.BOARD,
+                lastAction = "", selectedLineId = null, syncMessage = "", tapActive = false,
+                tapSession = TapSession(compensationUs = settings.tapCompensationMs * Time.US_PER_MS)) }
+            syncProjectMedia(previous = null, next = p)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (owner == loadEpoch) _state.update { it.copy(loading = false, error = AppError("PROJECT_LOAD", "Couldn't open this project",
+                e.message ?: "Go back to the project library and try again.")) }
         }
-        _state.update { it.copy(project = p, loading = false, analysis = cached, audioMissing = missing,
-            tapSession = TapSession(compensationUs = settings.tapCompensationMs * Time.US_PER_MS)) }
-        if (!missing && cached == null && p.audio != null) reanalyse(p)
     }
 
     fun createNew() = viewModelScope.launch {
@@ -171,47 +212,127 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /* ------------------------- command stack ------------------------- */
 
     private fun commit(label: String, mutate: (Project) -> Project) {
+        if (_state.value.loading) return
         val before = _state.value.project
+        var next = mutate(before)
+        if (next == before) return
+        val oldBody = bodyDurationUs(before)
+        val newBody = bodyDurationUs(next)
+        if (oldBody != newBody && next.export == before.export) {
+            val range = next.export
+            next = if ((range.rangeStartUs == 0L && range.rangeEndUs == oldBody) || range.rangeEndUs == 0L || range.rangeStartUs >= newBody) {
+                withFullBodyRange(next)
+            } else next.copy(export = range.copy(rangeEndUs = minOf(range.rangeEndUs, newBody)))
+        }
+        cancelDraft(close = false)
+        revision++
         undoStack.addLast(before)
         while (undoStack.size > 120) undoStack.removeFirst()
         redoStack.clear()
-        val next = mutate(before).copy(updatedAt = System.currentTimeMillis())
+        next = next.copy(updatedAt = System.currentTimeMillis())
         _state.update { it.copy(project = next, dirty = true, undoAvailable = true,
             redoAvailable = false, lastAction = label) }
+        syncProjectMedia(before.takeUnless { label == "Build draft" }, next)
         scheduleSave()
+    }
+
+    internal fun draftTextFor(recipe: DraftRecipe): String = draftText[recipe].orEmpty()
+    internal fun setDraftText(recipe: DraftRecipe, text: String) { draftText[recipe] = text }
+
+    fun openDraft() {
+        _state.update { it.copy(draftOpen = true, draftError = null) }
+    }
+
+    fun cancelDraft(close: Boolean = false) {
+        draftEpoch++
+        draftJob?.cancel()
+        draftJob = null
+        _state.update { it.copy(draftProgress = null, draftOpen = if (close) false else it.draftOpen) }
+    }
+
+    internal fun buildDraft(request: DraftRequest) {
+        if (_state.value.loading || draftJob?.isActive == true) return
+        val base = _state.value.project
+        val owner = ++draftEpoch
+        val atRevision = revision
+        _state.update { it.copy(draftProgress = "Preparing the draft…", draftError = null) }
+        draftJob = viewModelScope.launch {
+            try {
+                val result = drafts.stage(base, request) { message ->
+                    _state.update { if (draftEpoch == owner) it.copy(draftProgress = message) else it }
+                }
+                ensureActive()
+                if (owner != draftEpoch || atRevision != revision) return@launch
+                // Detach this job so commit's generic stale-work guard does not cancel it.
+                draftJob = null
+                draftText.remove(request.recipe)
+                commit("Build draft") { result.project }
+                playbackController.pause()
+                seek(0)
+                _state.update { it.copy(draftOpen = false, draftProgress = null, panel = Panel.BOARD,
+                    selectedLineId = null, tapActive = false, syncMessage = "") }
+                notify("success", "Draft ready to review", result.notes.firstOrNull() ?: "${result.project.lyrics.lines.size} scenes or lyric lines. Nothing has been rendered.")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (owner == draftEpoch) _state.update { it.copy(draftProgress = null,
+                    draftError = if (e is AudioDecodeException) e.error.detail else e.message ?: "Couldn't build the draft. The previous cut is unchanged.") }
+            } finally {
+                if (owner == draftEpoch) {
+                    draftJob = null
+                    _state.update { it.copy(draftProgress = null) }
+                }
+            }
+        }
     }
 
     private fun scheduleSave() {
         val snapshot = _state.value.project
-        viewModelScope.launch { store.saveRecovery(snapshot) }
+        val savedRevision = revision
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
-            delay(900)
-            store.save(snapshot)
-            _state.update { it.copy(dirty = false, lastSavedAt = System.currentTimeMillis()) }
+            try {
+                store.saveRecovery(snapshot)
+                delay(500)
+                store.save(snapshot)
+                if (revision == savedRevision) _state.update { it.copy(dirty = false, lastSavedAt = System.currentTimeMillis()) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { notify("warning", "Project hasn't been saved", e.message) }
         }
     }
 
     fun undo() {
         val previous = undoStack.removeLastOrNull() ?: return
-        redoStack.addLast(_state.value.project)
-        _state.update { it.copy(project = previous, undoAvailable = undoStack.isNotEmpty(),
-            redoAvailable = true, lastAction = "Undo", dirty = true) }
-        scheduleSave()
+        val current = _state.value.project
+        redoStack.addLast(current)
+        restoreHistory(current, previous, "Undo")
     }
 
     fun redo() {
         val next = redoStack.removeLastOrNull() ?: return
-        undoStack.addLast(_state.value.project)
-        _state.update { it.copy(project = next, redoAvailable = redoStack.isNotEmpty(),
-            undoAvailable = true, lastAction = "Redo", dirty = true) }
+        val current = _state.value.project
+        undoStack.addLast(current)
+        restoreHistory(current, next, "Redo")
+    }
+
+    private fun restoreHistory(before: Project, after: Project, label: String) {
+        cancelDraft(close = false)
+        revision++
+        val snapshot = after.copy(updatedAt = System.currentTimeMillis())
+        _state.update { it.copy(project = snapshot, undoAvailable = undoStack.isNotEmpty(), redoAvailable = redoStack.isNotEmpty(),
+            lastAction = label, dirty = true, selectedLineId = null, tapActive = false) }
+        syncProjectMedia(before, snapshot)
         scheduleSave()
     }
 
     fun saveNow() = viewModelScope.launch {
-        store.save(_state.value.project)
-        _state.update { it.copy(dirty = false, lastSavedAt = System.currentTimeMillis()) }
-        notify("success", "Project saved", "Everything is stored on this device.")
+        val savedRevision = revision
+        try {
+            saveJob?.cancel()
+            store.save(_state.value.project)
+            if (savedRevision == revision) _state.update { it.copy(dirty = false, lastSavedAt = System.currentTimeMillis()) }
+            notify("success", "Project saved", "Everything is stored on this device.")
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { notify("warning", "Project hasn't been saved", e.message) }
     }
 
     /* --------------------------- playback --------------------------- */
@@ -227,71 +348,125 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     /* ---------------------------- audio ---------------------------- */
 
-    fun importAudio(uri: Uri) = viewModelScope.launch {
-        _state.update { it.copy(mediaPhase = MediaPhase.IMPORTING, mediaProgress = 0f,
-            mediaMessage = "Copying audio into private storage…", error = null, requestPickAudio = false) }
-        try {
-            val imported = store.importAsset(uri)
-            val probe: AudioProbe = withContext(Dispatchers.IO) { probeAudio(imported.file, imported.mimeType) }
-            val meta = audioMetaFrom(imported, probe)
-            commit("Add audio") { p ->
-                val title = if (p.meta.title.isBlank()) probe.title.orEmpty() else p.meta.title
-                val artist = if (p.meta.artist.isBlank()) probe.artist.orEmpty() else p.meta.artist
-                val album = if (p.meta.album.isBlank()) probe.album.orEmpty() else p.meta.album
-                val palette = paletteFrom(probe.embeddedArt)
-                p.copy(
-                    meta = p.meta.copy(title = title, artist = artist, album = album),
-                    audio = meta,
-                    design = if (palette.size >= 2) p.design.copy(accent = palette.last()) else p.design,
-                    export = p.export.copy(rangeStartUs = 0, rangeEndUs = meta.durationUs))
+    fun importAudio(uri: Uri) {
+        audioImport?.cancel()
+        val atRevision = revision
+        audioImport = viewModelScope.launch {
+            _state.update { it.copy(mediaPhase = MediaPhase.IMPORTING, mediaProgress = 0f,
+                mediaMessage = "Copying audio into private storage…", error = null, requestPickAudio = false) }
+            try {
+                val imported = store.importAsset(uri)
+                val probe = withContext(Dispatchers.IO) { probeAudio(imported.file, imported.mimeType) }
+                if (atRevision != revision) {
+                    notify("info", "Audio not changed", "The cut changed during import. Try again.")
+                    return@launch
+                }
+                val meta = audioMetaFrom(imported, probe)
+                val relink = _state.value.project.audio?.contentHash == meta.contentHash
+                commit(if (relink) "Re-link audio" else "Add audio") { p ->
+                    val palette = paletteFrom(probe.embeddedArt)
+                    val updated = p.copy(meta = p.meta.copy(title = p.meta.title.ifBlank { probe.title.orEmpty() }.take(300),
+                        artist = p.meta.artist.ifBlank { probe.artist.orEmpty() }.take(300), album = p.meta.album.ifBlank { probe.album.orEmpty() }.take(300)),
+                        audio = meta, design = if (palette.size >= 2 && !relink) p.design.copy(accent = palette.last()) else p.design)
+                    if (relink || isStoryboard(updated)) updated else withFullBodyRange(updated)
+                }
+                // Re-picking identical bytes can fix an out-of-date availability check even if the model didn't change.
+                if (_state.value.mediaPhase == MediaPhase.IMPORTING) syncProjectMedia(null, _state.value.project)
+                if (_state.value.mediaPhase == MediaPhase.IMPORTING) _state.update { it.copy(mediaPhase = MediaPhase.READY) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                _state.update { it.copy(mediaPhase = MediaPhase.FAILED,
+                    error = if (e is AudioDecodeException) e.error else AppError.unsupportedAudio(e.message)) }
+            } finally {
+                if (_state.value.mediaPhase == MediaPhase.IMPORTING && atRevision != revision) {
+                    _state.update { it.copy(mediaPhase = MediaPhase.IDLE, mediaMessage = "") }
+                }
             }
-            playbackController.prepare(imported.file)
-            _state.update { it.copy(audioMissing = false, mediaPhase = MediaPhase.ANALYZING,
-                mediaProgress = 0f, mediaMessage = "Reading waveform, spectrum and beat grid…") }
-            analysisJob?.cancel()
-            analysisJob = launch {
-                val analysis = computeAnalysis(imported.file, probe)
-                store.writeAnalysis(meta.contentHash, analysis)
-                _state.update { it.copy(analysis = analysis, mediaPhase = MediaPhase.READY,
-                    mediaProgress = 1f, mediaMessage = "Audio ready") }
-                notify("success", "Audio analysed",
-                    "Waveform ready${analysis.beatGrid?.let { " · ${it.bpm.toInt()} BPM detected" } ?: ""}.")
-            }
-        } catch (e: AudioDecodeException) {
-            _state.update { it.copy(mediaPhase = MediaPhase.FAILED, error = e.error) }
-        } catch (e: Exception) {
-            _state.update { it.copy(mediaPhase = MediaPhase.FAILED,
-                error = AppError.unsupportedAudio(e.message)) }
         }
     }
 
-    private suspend fun computeAnalysis(file: File, probe: AudioProbe): AudioAnalysis = withContext(Dispatchers.IO) {
-        val rate = 22050
-        val sink = AudioAnalysisSink(rate, 1)
-        val expected = (probe.durationUs / 1_000_000.0 * rate).toLong().coerceAtLeast(1)
-        var seen = 0L
-        decodeMono(file, onChunk = { chunk, length ->
-            sink.push(chunk, length)
-            seen += length
-            if (seen % (rate * 2) < length) {
-                _state.update { it.copy(mediaProgress = (seen.toFloat() / expected).coerceIn(0f, 0.99f)) }
-            }
-        }, targetRate = rate, shouldCancel = { false })
-        sink.finish()
+    private fun syncProjectMedia(previous: Project?, next: Project) {
+        if (previous?.audio != next.audio || previous == null) analyse(next)
+        if (previous != null && previous.audio == next.audio && previous.voiceover == next.voiceover &&
+            bodyDurationUs(previous) == bodyDurationUs(next) && (!audioRoutes(next, 0, true).voice || narrationIsCurrent(previous) == narrationIsCurrent(next))) return
+        val at = if (previous?.id == next.id) playbackController.state.value.positionUs else 0L
+        val duration = bodyDurationUs(next)
+        val voiceOk = audioRoutes(next, 0, true).voice && narrationIsCurrent(next)
+        val routes = audioRoutes(next, 0, true).copy(voice = voiceOk)
+        val audio = store.audioFile(next)
+        val voice = if (routes.voice) store.voiceoverFile(next) else null
+        previewJob?.cancel()
+        playbackController.clear()
+        previewFile?.delete(); previewFile = null
+        val mix = audio != null && voice != null && routes.master
+        val missing = next.audio != null && audio == null
+        val message = when {
+            audioRoutes(next, 0, true).voice && !voiceOk -> "Narration is out of date. Rebuild it to hear the complete mix."
+            routes.voice && voice == null -> "The saved narration file is missing."
+            else -> null
+        }
+        _state.update { it.copy(previewMixing = mix, previewMessage = message, audioMissing = missing, loop = null) }
+        if (!mix) {
+            if (voice != null) playbackController.prepare(voice, next.voiceover?.durationUs ?: 0L, duration, at, routes.voiceGain)
+            else if (routes.master && audio != null) playbackController.prepare(audio, next.audio?.durationUs ?: 0L, duration, at,
+                if (voiceOk) routes.musicGain else 1f)
+            else playbackController.prepare(null, 0, duration, at)
+            return
+        }
+        previewJob = viewModelScope.launch {
+            val file = File.createTempFile("preview-mix-", ".wav", context.cacheDir)
+            try {
+                withContext(Dispatchers.IO) {
+                    val active = coroutineContext
+                    PcmWaveWriter(file).use { writer -> streamBodyMix(audio, voice, routes, 0, duration,
+                        context.cacheDir, { !active.isActive }, writer::write) }
+                }
+                ensureActive()
+                previewFile = file
+                playbackController.prepare(file, duration, duration, at)
+                _state.update { it.copy(previewMixing = false) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                _state.update { it.copy(previewMixing = false, previewMessage = "The mix couldn't be played. Check the soundtrack and voiceover.") }
+                playbackController.prepare(null, 0, duration, at)
+            } finally { if (previewFile != file) file.delete() }
+        }
     }
 
-    private suspend fun reanalyse(p: Project) {
-        val a = p.audio ?: return
-        val file = store.assetFile(a.assetId)
-        if (!file.exists()) return
-        _state.update { it.copy(mediaPhase = MediaPhase.ANALYZING, mediaMessage = "Rebuilding waveform cache…") }
-        try {
-            val probe = withContext(Dispatchers.IO) { probeAudio(file, a.mimeType) }
-            val analysis = computeAnalysis(file, probe)
-            store.writeAnalysis(a.contentHash, analysis)
-            _state.update { it.copy(analysis = analysis, mediaPhase = MediaPhase.READY) }
-        } catch (e: Exception) {
-            _state.update { it.copy(mediaPhase = MediaPhase.FAILED, error = AppError.unsupportedAudio(e.message)) }
+    private fun analyse(p: Project) {
+        analysisJob?.cancel()
+        val audio = p.audio
+        val file = store.audioFile(p)
+        if (audio == null || file == null) {
+            _state.update { it.copy(analysis = null, mediaPhase = MediaPhase.IDLE, mediaMessage = "") }
+            return
+        }
+        _state.update { it.copy(analysis = null, mediaPhase = MediaPhase.ANALYZING, mediaProgress = 0f, mediaMessage = "Reading waveform and beat grid…") }
+        analysisJob = viewModelScope.launch {
+            try {
+                val analysis = store.readAnalysis(audio.contentHash) ?: withContext(Dispatchers.IO) {
+                    val active = coroutineContext
+                    val rate = 22_050
+                    val sink = AudioAnalysisSink(rate, 1)
+                    val expected = (audio.durationUs * rate / 1_000_000L).coerceAtLeast(1)
+                    var seen = 0L
+                    decodeMono(file, onChunk = { chunk, length ->
+                        sink.push(chunk, length)
+                        seen += length
+                        if (seen % (rate * 2) < length && active.isActive) {
+                            _state.update { it.copy(mediaProgress = (seen.toFloat() / expected).coerceIn(0f, .99f)) }
+                        }
+                    }, targetRate = rate, shouldCancel = { !active.isActive })
+                    active.ensureActive()
+                    require(seen > 0) { "No audio samples were decoded." }
+                    sink.finish().also { store.writeAnalysis(audio.contentHash, it) }
+                }
+                ensureActive()
+                _state.update { it.copy(analysis = analysis, mediaPhase = MediaPhase.READY, mediaProgress = 1f, mediaMessage = "Audio ready") }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                _state.update { it.copy(mediaPhase = MediaPhase.FAILED, error = AppError.unsupportedAudio(e.message)) }
+            }
         }
     }
 
@@ -308,12 +483,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun importLyrics(uri: Uri) = viewModelScope.launch {
+        val atRevision = revision
         _state.update { it.copy(requestPickLyrics = false) }
         try {
-            val name = uri.displayName(context.contentResolver)
-            val text = context.contentResolver.openInputStream(uri)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: return@launch
+            val name = withContext(Dispatchers.IO) { uri.displayName(context.contentResolver).take(512) }
+            val text = store.readText(uri, MAX_DRAFT_TEXT)
             val parsed = withContext(Dispatchers.Default) { parseLyrics(name, text) }
+            if (atRevision != revision) return@launch
             val duration = _state.value.project.audio?.durationUs
             val lines = if (parsed.lines.any { it.start != null }) {
                 val base = linesFromText(parsed.lines.joinToString("\n") { it.text }, duration).first
@@ -334,7 +510,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             parsed.warnings.forEach { notify("warning", "Import note", it) }
             notify("success", "Imported ${parsed.format.wire.uppercase()}",
                 "${lines.size} lines${if (parsed.lines.any { it.words.isNotEmpty() }) " with word timings" else ""}.")
-        } catch (e: Exception) {
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
             _state.update { it.copy(error = AppError(code = "LYRICS_IMPORT_FAILED",
                 title = "Could not read that lyric file",
                 detail = e.message ?: "Unknown error.",
@@ -457,17 +634,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun autoSync() {
         val analysis = _state.value.analysis
         val p = _state.value.project
-        if (analysis == null || p.audio == null) {
+        val audio = p.audio
+        if (analysis == null || audio == null) {
             notify("warning", "Add audio first", "Auto-sync reads the song's waveform. Tap-sync works without analysis.")
             _state.update { it.copy(requestPickAudio = true) }
             return
         }
         if (p.lyrics.lines.isEmpty()) { notify("warning", "Add lyrics first", "Paste or import the words to sync."); return }
+        val atRevision = revision
         viewModelScope.launch {
             _state.update { it.copy(syncMessage = "Detecting vocal onsets…") }
             val result = withContext(Dispatchers.Default) {
-                alignLyricsToAudio(p.lyrics.lines, analysis, p.audio.durationUs)
+                alignLyricsToAudio(p.lyrics.lines, analysis, audio.durationUs)
             }
+            if (atRevision != revision) return@launch
             commit("Auto-sync") { project ->
                 project.copy(lyrics = project.lyrics.copy(lines = result.lines))
             }
@@ -486,13 +666,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             return@launch
         }
         _state.update { it.copy(syncMessage = "Running the local speech model…") }
+        val atRevision = revision
         val result = speechEngine.transcribe(file, p.audio?.durationUs ?: 0,
             onProgress = { f -> _state.update { it.copy(syncMessage = "Local transcription ${(f * 100).toInt()}%") } })
+        if (atRevision != revision) return@launch
         if (!result.ok) {
             _state.update { it.copy(syncMessage = "", error = result.error) }
             return@launch
         }
         val aligned = withContext(Dispatchers.Default) { reconcileTranscript(p.lyrics.lines, result.words) }
+        if (atRevision != revision) return@launch
         commit("Speech alignment") { project -> project.copy(lyrics = project.lyrics.copy(lines = aligned.lines)) }
         _state.update { it.copy(syncMessage = aligned.message) }
         notify("success", "Word timings added", aligned.message)
@@ -501,6 +684,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /* --------------------------- tap-sync --------------------------- */
 
     fun startTap() {
+        if (store.audioFile(_state.value.project) == null || _state.value.previewMixing || !playbackController.state.value.ready) {
+            notify("info", "Wait for a playable track", "Tap-sync uses the original audio clock.")
+            return
+        }
         _state.update { it.copy(tapActive = true, error = null) }
         playbackController.seek(0)
         playbackController.play()
@@ -541,6 +728,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun setTheme(themeId: String) = commit("Change theme") { p ->
         p.copy(design = designFromTheme(themeId, p.design.aspectId))
     }
+    fun setRenderPreset(preset: ExportPreset) = commit("Export preset") { p ->
+        p.copy(design = p.design.copy(aspectId = preset.aspectId), export = p.export.copy(presetId = preset.id,
+            width = preset.width, height = preset.height, fps = preset.fps, videoBitrate = preset.videoBitrate, audioBitrate = preset.audioBitrate))
+    }
     fun setAspect(aspect: AspectId) = commit("Aspect ratio") { p ->
         val preset = EXPORT_PRESETS.firstOrNull { it.aspectId == aspect } ?: getExportPreset(p.export.presetId)
         p.copy(design = p.design.copy(aspectId = aspect),
@@ -552,6 +743,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun setMeta(patch: ProjectMeta.() -> ProjectMeta) = commit("Project details") { p -> p.copy(meta = patch(p.meta)) }
     fun setPanel(panel: Panel) = _state.update { it.copy(panel = panel) }
+    fun reorderScene(lineId: String, direction: Int) {
+        val original = _state.value.project
+        val updated = moveStoryScene(original, lineId, direction)
+        if (updated == original) {
+            notify("info", "Scene wasn't moved", "Unlock the scenes or resolve overlapping times, then try again.")
+            return
+        }
+        commit("Reorder scenes") { updated }
+        val start = updated.lyrics.lines.first { it.id == lineId }.start + updated.export.globalOffsetUs
+        selectLine(lineId)
+        seek(start)
+    }
     fun selectLine(id: String?) = _state.update { it.copy(selectedLineId = id) }
     fun toggleGuides() {
         val value = !_state.value.showGuides
@@ -569,20 +772,26 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun importBackgroundImage(uri: Uri) = viewModelScope.launch {
+        val atRevision = revision
         _state.update { it.copy(requestPickImage = false) }
         try {
-            val imported = store.importAsset(uri)
+            val imported = store.importAsset(uri, maxBytes = 32L * 1024 * 1024)
+            require(withContext(Dispatchers.IO) { store.hasArtwork(imported.assetId) }) { "Try a readable PNG, JPEG or WebP image." }
+            if (atRevision != revision) return@launch
             setDesign { copy(background = background.copy(kind = BackgroundKind.IMAGE, assetId = imported.assetId)) }
             notify("success", "Background added", "Ken Burns drift is applied automatically.")
-        } catch (e: Exception) {
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
             notify("warning", "Image could not be imported", e.message)
         }
     }
 
     fun setAccentFromAlbumArt() = viewModelScope.launch {
+        val atRevision = revision
         val p = _state.value.project
         val file = store.audioFile(p) ?: return@launch
         val probe = try { withContext(Dispatchers.IO) { probeAudio(file, "audio/mp4") } } catch (_: Exception) { return@launch }
+        if (atRevision != revision) return@launch
         val palette = paletteFrom(probe.embeddedArt)
         if (palette.size >= 2) {
             setDesign { copy(background = background.copy(colors = palette), accent = palette.last()) }
@@ -591,39 +800,54 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun synthesizeVoiceover() = viewModelScope.launch {
-        val p = _state.value.project
-        val text = listOf(p.design.intro.title, p.design.intro.subtitle)
-            .filter { it.isNotBlank() }.joinToString(". ").ifBlank {
-                p.lyrics.lines.take(4).joinToString(". ") { it.text }
+        val snapshot = _state.value.project
+        val atRevision = revision
+        if (draftJob?.isActive == true) return@launch
+        notify("info", "Generating voiceover", "Using an installed offline Android voice…")
+        try {
+            val result = if (isStoryboard(snapshot)) tts.narrateCut(snapshot) { _, _ -> }
+            else {
+                val text = snapshot.lyrics.lines.take(4).joinToString(". ") { it.text }
+                snapshot.copy(voiceover = tts.guide(text, snapshot.meta.language))
             }
-        notify("info", "Generating voiceover", "Using the device's offline speech engine…")
-        when (val result = tts.synthesize(text, p.meta.language, "voiceover-${p.id}.wav")) {
-            is TextToSpeechVoiceover.Result.Success -> {
-                commit("Voiceover") { it.copy(voiceover = result.meta) }
-                notify("success", "Voiceover ready", "It will be mixed into the exported audio.")
+            if (atRevision == revision) {
+                commit("Voiceover") { result }
+                notify("success", "Voiceover ready", "Listen to the mix before rendering.")
             }
-            is TextToSpeechVoiceover.Result.Failure -> {
-                _state.update { it.copy(error = result.error) }
-            }
-        }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { notify("warning", "Voiceover couldn't be generated", e.message) }
     }
 
     fun disableVoiceover() = commit("Remove voiceover") { it.copy(voiceover = null) }
 
-    /* ---------------------------- export ---------------------------- */
+    internal suspend fun inspectDelivery(project: Project): Pair<DeliveryPlan, List<String>> = withContext(Dispatchers.IO) {
+        val plan = deliveryPlan(project, store::hasAsset)
+        plan to probeDelivery(project.export, plan, context.cacheDir.usableSpace).errors
+    }
 
-    fun exportVideo(outputUri: Uri?) = viewModelScope.launch {
-        val p = _state.value.project
-        val problems = validateExportSettings(p.export)
-        if (problems.isNotEmpty()) {
-            _state.update { it.copy(error = AppError(code = "EXPORT_SETTINGS",
-                title = "Check the export settings", detail = problems.joinToString(" "),
-                recovery = listOf(RecoveryRoute.LOWER_RESOLUTION, RecoveryRoute.SHORTER_RANGE))) }
-            return@launch
-        }
-        store.save(p) // the service reloads the project from disk
-        RenderService.start(context, p.id, outputUri, suggestedFileName(p, ".mp4"))
-        setPanel(Panel.EXPORT)
+    fun exportVideo(proof: Boolean = false) = viewModelScope.launch {
+        if (_state.value.loading || draftJob?.isActive == true || RenderRepository.status.value.active) return@launch
+        val current = _state.value.project
+        val cut = if (proof) proofCut(current, _state.value.playback.positionUs) else current
+        val atRevision = revision
+        try {
+            val (_, errors) = inspectDelivery(cut)
+            if (atRevision != revision) return@launch
+            if (errors.isNotEmpty()) {
+                _state.update { it.copy(error = AppError("PREFLIGHT", "Review delivery settings", errors.first(),
+                    recovery = listOf(RecoveryRoute.LOWER_RESOLUTION, RecoveryRoute.SHORTER_RANGE))) }
+                return@launch
+            }
+            RenderService.enqueue(context, cut, proof)
+            setPanel(Panel.EXPORT)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { notify("warning", "Couldn't queue the render", e.message) }
+    }
+
+    fun saveVideoCopy(source: Uri, destination: Uri) = viewModelScope.launch {
+        val saved = withContext(Dispatchers.IO) { OutputDelivery.saveCopy(context, source, destination) }
+        notify(if (saved) "success" else "warning", if (saved) "Video copy saved" else "Couldn't save a copy",
+            if (saved) null else "Check free space and select a different destination.")
     }
 
     fun exportSubtitle(format: SubtitleFormat, uri: Uri) = viewModelScope.launch {
@@ -635,6 +859,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         notify(if (ok) "success" else "warning", if (ok) "${format.label} exported" else "Export failed",
             if (ok) "Saved to your chosen location." else "Choose another folder and try again.")
     }
+
+    fun exportPortableProject(uri: Uri) {
+        if (transferJob?.isActive == true) return
+        val snapshot = _state.value.project
+        transferJob = viewModelScope.launch {
+            _state.update { it.copy(projectTransfer = "Preparing portable project…") }
+            try {
+                store.exportPortableProject(snapshot, uri) { progress ->
+                    _state.update { it.copy(projectTransfer = progress) }
+                }
+                notify("success", "Portable project saved", "The editable cut and its media are in your chosen file.")
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { notify("error", "Couldn't save the portable project", error.message) }
+            finally { _state.update { it.copy(projectTransfer = null) } }
+        }
+    }
+
+    fun cancelProjectTransfer() { transferJob?.cancel() }
 
     fun exportProject(uri: Uri) = viewModelScope.launch {
         val text = store.exportProjectFileText(_state.value.project)
@@ -685,8 +927,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        previewJob?.cancel()
+        draftJob?.cancel()
         super.onCleared()
         playbackController.release()
+        previewFile?.delete()
         analysisJob?.cancel()
         saveJob?.cancel()
     }

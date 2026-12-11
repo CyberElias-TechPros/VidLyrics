@@ -1,26 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useEditor } from '../../state/store';
+import { OfflineStatus } from '../shared/OfflineStatus';
+import { compositionToLyricTime, lyricCompositionTime } from '../../core/project/clock';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { useEditor, type EditorState } from '../../state/store';
 import { Preview } from './Preview';
 import { Timeline } from './Timeline';
 import { DesignPanel, ExportPanel, LyricsPanel } from './Panels';
-import { CodePanel } from './CodePanel';
+import { CodePanel, type CodeDraft } from './CodePanel';
+import { BuildDraftDialog } from './BuildDraftDialog';
+import { FrameReviewDialog } from './FrameReviewDialog';
+import type { Project } from '../../core/types';
+import { ProductionWorkflow, type WorkflowDestination, type WorkflowStep } from './ProductionWorkflow';
+import { exportSettingsForTimeline, isRenderInProgress, isStoryboardSource, productionRenderBlocker } from '../../core/project/production';
 import { formatTimecode, usFromMs } from '../../core/time';
 import { tapProgress } from '../../core/timing/tap';
+import { validateExportSettings } from '../../core/design/tokens';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { VIDEO_TEMPLATES } from '../../core/spec/templates';
 import {
-  cancelExport, importAudioFile, importAudioCueFile, relinkAudioFile, importProjectFile, importVideoSpecText, importImageAsset,
-  loadStoredProject, persist, runExport, seekTo, togglePlayback, nudgePlayhead, disposeSession,
-  setLoopRegion, clearLoopRegion, projectTimelineDurationUs
+  cancelExport, cancelProjectTransfer, importAudioFile, importAudioCueFile, relinkAudioFile, importProjectFile, importVideoSpecText, importImageAsset,
+  loadStoredProject, startNewProject, openSongDemo, openRecoveryCopy, reopenSavedProject, removeStoredProject, exportPortableProject, persist, runExport, seekTo, togglePlayback, nudgePlayhead, resumeSession, disposeSession,
+  setLoopRegion, clearLoopRegion, projectTimelineDurationUs, pausePlayback
 } from '../../media/session';
-import { listProjects, deleteProject, garbageCollectAssets } from '../../storage/projectRepo';
-import { useHotkeys, useModifierHotkeys } from '../../lib/hooks';
+import { listProjects } from '../../storage/projectRepo';
+import { flushBeforeLeaving } from '../../media/projectPersistence';
+import { requestPersistentStorage } from '../../storage/idb';
+import { useEvent, useHotkeys, useModifierHotkeys } from '../../lib/hooks';
 import { useDialogFocus } from './dialogFocus';
 import { RECOVERY_LABELS } from '../../core/errors';
 import { classifyFile, validateLyricsText } from '../../core/validation/files';
 import { parseLyrics } from '../../core/lyrics/parse';
-import { detectCapabilities, probeCodecs, summariseSupport, type SupportSummary } from '../../media/capability';
+import { isExportSupported } from '../../media/export/encoder';
 import { createTabCoordinator } from '../../storage/tabLock';
 
 /**
@@ -50,6 +61,18 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl/⌘ + Shift + Z', 'Redo']
 ];
 
+type Panel = EditorState['panel'];
+const PANEL_STEP: Record<Panel, WorkflowStep> = { lyrics: 'create', code: 'create', design: 'design', export: 'export' };
+
+type FocusTarget = 'ed-start' | 'ed-relink' | 'ed-stage' | 'editor-tabpanel' |
+  'ed-composer' | 'ed-transcription' | 'ed-narration' | 'ed-word-timing' | 'ed-scene-timing' | 'ed-tap-sync';
+
+interface WorkflowVisit {
+  projectId: string;
+  step: WorkflowStep;
+  focus?: FocusTarget;
+}
+
 type RailIconName = 'script' | 'code' | 'design' | 'export' | 'safe' | 'staging' | 'confidence' | 'sync' | 'help';
 
 function RailIcon({ name }: { name: RailIconName }) {
@@ -72,14 +95,26 @@ export function Editor() {
   const store = useEditor();
   const { project, media, render, tap, tapActive, playheadUs, playing, panel, dirty, notices } = store;
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const startsWithDemo = useRef(searchParams.get('demo') === 'song');
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
+  const showDraftBuilder = draftProjectId === project.id;
+  const [frameReview, setFrameReview] = useState<{ project: Project; timeUs: number } | null>(null);
+  const showFrameReview = frameReview?.project === project;
+  useEffect(() => {
+    if (frameReview && !showFrameReview) setFrameReview(null);
+  }, [frameReview, showFrameReview]);
   const [showProjects, setShowProjects] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState<Project | null>(null);
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
-  const [exportSupport, setExportSupport] = useState<SupportSummary | null>(null);
   const [composerDraftState, setComposerDraftState] = useState({ projectId: project.id, value: '' });
   const composerDraft = composerDraftState.projectId === project.id ? composerDraftState.value : '';
-  const [codeDraftState, setCodeDraftState] = useState<{ projectId: string; value: string } | null>(null);
-  const codeDraft = codeDraftState?.projectId === project.id ? codeDraftState.value : undefined;
+  const [codeState, setCodeState] = useState<{ projectId: string; draft?: CodeDraft; live?: boolean } | null>(null);
+  const codeSession = codeState?.projectId === project.id ? codeState : null;
+  const [workflowVisit, setWorkflowVisit] = useState<WorkflowVisit | null>(null);
+  const visit = workflowVisit?.projectId === project.id ? workflowVisit : null;
+  const workflowStep = visit?.step ?? PANEL_STEP[panel];
   const shortcutsDialogRef = useDialogFocus(showShortcuts, () => setShowShortcuts(false));
   const projectsDialogRef = useDialogFocus(showProjects, () => setShowProjects(false));
   const [projects, setProjects] = useState<Awaited<ReturnType<typeof listProjects>>>([]);
@@ -90,18 +125,85 @@ export function Editor() {
   const audioCueInputRef = useRef<HTMLInputElement | null>(null);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const lyricInputRef = useRef<HTMLInputElement | null>(null);
-  const autosaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autosaveSince = useRef<number | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    const capabilities = detectCapabilities();
-    void probeCodecs().then(codecs => {
-      if (active) setExportSupport(summariseSupport(capabilities, codecs));
-    });
-    return () => { active = false; };
+  const openInspector = useCallback((next: Panel, focus?: FocusTarget, step = PANEL_STEP[next]) => {
+    const editor = useEditor.getState();
+    setWorkflowVisit({ projectId: editor.project.id, step, focus });
+    editor.setPanel(next);
+    setPanelOpen(true);
+    setActionsOpen(false);
   }, []);
 
-  // Editing remains local-first, but simultaneous tabs can still overwrite a project.
+  const showStage = (step: 'create' | 'timing' | 'preview', focus?: FocusTarget) => {
+    setWorkflowVisit({ projectId: useEditor.getState().project.id, step, focus });
+    setPanelOpen(false);
+    setActionsOpen(false);
+  };
+
+  // Wait for React to reveal the requested section (including the mobile inspector).
+  useEffect(() => {
+    const focus = visit?.focus;
+    if (!focus) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(focus);
+      if (!target) return;
+      const workspace = target.closest<HTMLElement>('.ed-panel-body, .ed-stage');
+      if (workspace === target) {
+        workspace.scrollTop = 0;
+      } else if (workspace) {
+        // Scroll only the destination workspace. scrollIntoView would also
+        // scroll the outer studio shell and push the workflow offscreen.
+        const inset = Number.parseFloat(getComputedStyle(workspace).paddingTop) || 0;
+        workspace.scrollTop += target.getBoundingClientRect().top - workspace.getBoundingClientRect().top - inset;
+      }
+      target.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visit]);
+
+  const goToWorkflow = useEvent((destination: WorkflowDestination) => {
+    switch (destination) {
+      case 'create':
+        if (store.audioMissing && project.audio) showStage('create', 'ed-relink');
+        else if (codeSession?.draft && codeSession.draft.appliedTo === undefined) openInspector('code', 'editor-tabpanel');
+        else if (composerDraft.trim()) openInspector('lyrics', 'ed-composer');
+        else if (project.lyrics.lines.length && project.lyrics.source === 'spec') openInspector('code', 'editor-tabpanel');
+        else if (project.lyrics.lines.length) openInspector('lyrics', 'editor-tabpanel');
+        else if (project.audio) openInspector('lyrics', 'ed-composer');
+        else showStage('create', 'ed-start');
+        break;
+      case 'timing':
+        openInspector('lyrics', project.lyrics.lines.length === 0 ? 'editor-tabpanel' :
+          isStoryboardSource(project.lyrics.source) ? 'ed-scene-timing' : 'ed-word-timing', 'timing');
+        break;
+      case 'tap-sync':
+        if (!tapActive) store.startTapSync();
+        showStage('timing', 'ed-tap-sync');
+        break;
+      case 'design':
+      case 'export':
+        openInspector(destination, 'editor-tabpanel');
+        break;
+      case 'preview':
+        showStage('preview', 'ed-stage');
+        break;
+      case 'paste-lyrics':
+        openInspector('lyrics', 'ed-composer');
+        break;
+      case 'import-lyrics':
+        lyricInputRef.current?.click();
+        break;
+      case 'transcription':
+        openInspector('lyrics', 'ed-transcription');
+        break;
+      case 'narration':
+        openInspector('lyrics', 'ed-narration');
+        break;
+    }
+  });
+
+  // Presence is advisory; the IndexedDB revision guard enforces safe writes.
   useEffect(() => {
     setActiveProjectPeers(0);
     const coordinator = createTabCoordinator(project.id, lock => setActiveProjectPeers(lock.peers.length));
@@ -118,24 +220,56 @@ export function Editor() {
   /* --------------------------- autosave --------------------------- */
 
   useEffect(() => {
-    if (!dirty) return;
-    if (autosaveRef.current) clearTimeout(autosaveRef.current);
-    autosaveRef.current = setTimeout(() => void persist(), 2000);
-    return () => {
-      if (autosaveRef.current) clearTimeout(autosaveRef.current);
-    };
-  }, [dirty, project]);
+    if (!dirty || store.saveIssue) { autosaveSince.current = null; return; }
+    autosaveSince.current ??= Date.now();
+    const delay = Math.max(0, Math.min(2000, autosaveSince.current + 5000 - Date.now()));
+    const timer = setTimeout(() => {
+      autosaveSince.current = null;
+      void persist();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [dirty, project, store.saveIssue]);
 
-  // Flush on unload. IndexedDB writes started in `beforeunload` are not
-  // guaranteed to finish, which is why the debounced write above is the primary
-  // mechanism and this is only the last chance.
   useEffect(() => {
-    const onUnload = () => void persist();
+    if (!dirty) return;
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (!useEditor.getState().dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') void persist(); };
     window.addEventListener('beforeunload', onUnload);
-    return () => window.removeEventListener('beforeunload', onUnload);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!startsWithDemo.current) resumeSession();
+    return () => { void persist(); disposeSession(); };
+  }, []);
+  useEffect(() => { setDraftProjectId(null); }, [project.id]);
+
+  const tryDemo = useCallback(async () => {
+    if (!await openSongDemo()) return false;
+    const editor = useEditor.getState();
+    editor.setPanel('lyrics');
+    setPanelOpen(false);
+    setWorkflowVisit({ projectId: editor.project.id, step: 'preview', focus: 'ed-stage' });
+    return true;
   }, []);
 
-  useEffect(() => () => disposeSession(), []);
+  useEffect(() => {
+    if (searchParams.get('demo') !== 'song') return;
+    // Let StrictMode's first effect cleanup finish before starting the transfer.
+    const timer = window.setTimeout(async () => {
+      if (!await tryDemo() && startsWithDemo.current) resumeSession();
+      setSearchParams({}, { replace: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [searchParams, setSearchParams, tryDemo]);
 
   // Support deep links like `/app?template=video-as-code` or `/app?panel=code`.
   useEffect(() => {
@@ -147,14 +281,12 @@ export function Editor() {
       if (match && useEditor.getState().project.lyrics.lines.length === 0 && !useEditor.getState().project.audio) {
         useEditor.getState().applyVideoSpec(match.spec, { label: `Template: ${match.name}`, resetPlayhead: true });
       }
-      useEditor.getState().setPanel('code');
-      setPanelOpen(true);
+      openInspector('code');
     } else if (requestedPanel === 'code' || requestedPanel === 'lyrics' || requestedPanel === 'design' || requestedPanel === 'export') {
-      useEditor.getState().setPanel(requestedPanel);
-      setPanelOpen(true);
+      openInspector(requestedPanel);
     }
     setSearchParams({}, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, openInspector]);
 
   /* --------------------------- shortcuts --------------------------- */
 
@@ -167,19 +299,19 @@ export function Editor() {
     const lines = [...project.lyrics.lines].sort((a, b) => a.start - b.start);
     if (lines.length === 0) return;
     let index = lines.findIndex((l) => l.id === selectedLine?.id);
-    if (index === -1) index = lines.findIndex((l) => playheadUs < l.start);
+    if (index === -1) index = lines.findIndex((l) => playheadUs < lyricCompositionTime(project, l.start));
     const next = lines[Math.max(0, Math.min(lines.length - 1, index + delta))];
     if (next) {
       store.setSelection([next.id]);
-      seekTo(next.start);
+      seekTo(lyricCompositionTime(project, next.start));
     }
   };
 
-  useHotkeys({
+  useHotkeys(showDraftBuilder || showFrameReview ? {} : {
     ' ': () => void togglePlayback(),
     t: () => {
       if (!tapActive) return;
-      store.tapAt(useEditor.getState().playheadUs);
+      store.tapAt(compositionToLyricTime(useEditor.getState().project, useEditor.getState().playheadUs));
     },
     z: () => {
       if (tapActive) store.tapUndo();
@@ -197,12 +329,12 @@ export function Editor() {
     '-': () => store.setZoom(project.ui.zoomPxPerSecond / 1.25),
     g: () => store.setShowGuides(!store.showGuides),
     h: () => store.setShowHeat(!store.showHeat),
-    c: () => { store.setPanel('code'); setPanelOpen(true); },
-    e: () => void runExport(),
+    c: () => openInspector('code'),
+    e: () => requestExport(),
     '?': () => setShowShortcuts(true)
   });
 
-  useModifierHotkeys({
+  useModifierHotkeys(showDraftBuilder || showFrameReview ? {} : {
     z: () => store.undo(),
     'shift+z': () => store.redo(),
     s: () => void persist()
@@ -243,8 +375,7 @@ export function Editor() {
     const text = await file.text();
     if (isVideoSpecJson(text)) {
       if (importVideoSpecText(text, `Import ${file.name}`)) {
-        store.setPanel('code');
-        setPanelOpen(true);
+        openInspector('code');
       }
       return;
     }
@@ -267,6 +398,7 @@ export function Editor() {
   const onDrop = (event: React.DragEvent) => {
     event.preventDefault();
     setDragOver(false);
+    if (showDraftBuilder) return;
     const file = event.dataTransfer.files?.[0];
     if (!file) return;
     const kind = classifyFile(file.name, file.type);
@@ -291,19 +423,77 @@ export function Editor() {
     } else store.notify({ kind: 'warning', title: 'Unsupported drop', detail: 'Choose an audio file, script/lyrics file, spec JSON, image, or VidLyrics project.' });
   };
 
-  const busy = render.state === 'RENDERING' || render.state === 'ENCODING' || render.state === 'PREPARING' || render.state === 'MUXING' || render.state === 'QUEUED';
-  const relinkingAudio = media.state === 'IMPORTING' || media.state === 'DECODING' || media.state === 'ANALYZING';
+  const busy = isRenderInProgress(render.state);
+  const relinkingAudio = media.state === 'IMPORTING' || media.state === 'VALIDATING' || media.state === 'DECODING' || media.state === 'ANALYZING';
+  const buildBlocked = busy || relinkingAudio || [store.transcription.state, store.voiceoverJob.state]
+    .some(state => ['PREPARING', 'DOWNLOADING', 'LOADING', 'RUNNING', 'SAVING'].includes(state));
+  const pendingCode = codeSession?.draft?.appliedTo === undefined ? codeSession?.draft?.value ?? '' : '';
+  const composerIsCode = Boolean(composerDraft.trim()) && isVideoSpecJson(composerDraft);
+  const draftStart = composerIsCode || (pendingCode && (panel === 'code' || !composerDraft.trim())) ? 'code'
+    : composerDraft.trim() ? (project.audio ? 'song' : 'script') : project.lyrics.lines.length ? 'current' : project.audio ? 'song' : 'script';
+  const openBuilder = useEvent(() => setDraftProjectId(useEditor.getState().project.id));
+  const renderBlocker = useMemo(() => productionRenderBlocker(project, {
+    audioMissing: store.audioMissing, voiceoverAvailable: store.voiceoverJob.available
+  }), [project, store.audioMissing, store.voiceoverJob.available]);
   const totalUs = projectTimelineDurationUs(project);
+  const exportSettings = useMemo(() => exportSettingsForTimeline(project.export, totalUs), [project.export, totalUs]);
+  const exportErrors = useMemo(() => validateExportSettings(exportSettings), [exportSettings]);
+  const canProof = !busy && !relinkingAudio && project.lyrics.lines.length > 0 && exportErrors.length === 0 && isExportSupported();
+  const openFrameReview = () => {
+    pausePlayback();
+    const current = useEditor.getState();
+    setFrameReview({ project: current.project, timeUs: current.playheadUs });
+  };
+  const requestExport = () => {
+    openInspector('export', 'editor-tabpanel');
+  };
   const hasTimelineContent = Boolean(project.audio) || media.state === 'READY' || project.lyrics.lines.length > 0 || Boolean(project.voiceover) || project.audioCues.length > 0;
 
   const startWithCodeTemplate = () => {
     const starter = VIDEO_TEMPLATES[0];
-    if (starter) {
+    if (starter && !hasTimelineContent) {
       store.applyVideoSpec(starter.spec, { label: `Template: ${starter.name}`, resetPlayhead: true });
     }
-    store.setPanel('code');
-    setPanelOpen(true);
+    openInspector('code', 'editor-tabpanel');
   };
+
+  const startBlankProject = async () => {
+    if (!await startNewProject()) return;
+    setShowProjects(false);
+    useEditor.getState().setPanel('lyrics');
+    showStage('create');
+  };
+
+  const openProjects = async () => {
+    setPendingProjectDeleteId(null);
+    setShowProjects(true);
+    try { setProjects(await listProjects()); }
+    catch { store.notify({ kind: 'error', title: 'Projects could not be read', detail: 'Check that this browser permits local storage.' }); }
+  };
+  const goHome = async () => { if (await flushBeforeLeaving() && !useEditor.getState().dirty) navigate('/'); };
+  const saveStatus = store.saveIssue ? (store.saveIssue.conflict ? 'Save conflict' : 'Not saved')
+    : dirty ? 'Saving…' : store.lastSavedAt ? 'Saved locally' : 'New project';
+  const saveActions = store.saveIssue ? <div className="ed-banner" data-kind="warning" role="status">
+    <h3>{store.saveIssue.conflict ? 'This edit was not saved' : 'Could not save your edit'}</h3>
+    <p>{store.saveIssue.detail}</p>
+    <div className="ed-row" style={{ flexWrap: 'wrap' }}>
+      {store.saveIssue.conflict
+        ? <button className="btn btn-sm btn-primary" type="button" onClick={async () => { if (await openRecoveryCopy()) setShowProjects(false); }}>Save this edit as a copy</button>
+        : <button className="btn btn-sm btn-primary" type="button" onClick={() => void persist()}>Retry save</button>}
+      <button className="btn btn-sm btn-ghost" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>Save backup with media</button>
+      {store.projectRevision && confirmReopen !== project ? <button className="btn btn-sm btn-ghost" type="button"
+        onClick={() => setConfirmReopen(project)}>Reopen saved cut…</button> : null}
+    </div>
+    {confirmReopen === project ? <div role="group" aria-label="Confirm discarding unsaved edits">
+      <p>Reopening the saved cut discards the unsaved edits in this tab. Save a copy first if you want to keep them.</p>
+      <div className="ed-row" style={{ flexWrap: 'wrap' }}>
+        <button className="btn btn-sm ed-btn-danger" type="button" disabled={!!store.projectTransfer} onClick={async () => {
+          if (await reopenSavedProject()) { setConfirmReopen(null); setShowProjects(false); }
+        }}>Discard unsaved edits and reopen</button>
+        <button className="btn btn-sm btn-ghost" type="button" onClick={() => setConfirmReopen(null)}>Keep editing</button>
+      </div>
+    </div> : null}
+  </div> : null;
 
   return (
     <div
@@ -319,8 +509,8 @@ export function Editor() {
     >
       <input ref={audioInputRef} type="file" accept="audio/*,video/*,application/octet-stream,.mp3,.mp2,.wav,.flac,.m4a,.m4b,.aac,.ogg,.opus,.aiff,.aif,.aifc,.caf,.amr,.gsm,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it,.mpa,.m1a,.m2a,.mkv,.mka,.avi,.mov,.m4v,.3gp,.3g2" className="sr-only" onChange={(e) => { void onAudioFiles(e.target.files); e.currentTarget.value = ''; }} />
       <input ref={audioCueInputRef} type="file" accept="audio/*,application/octet-stream,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff,.caf,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it" className="sr-only" onChange={(e) => { void onAudioCueFiles(e.target.files); e.currentTarget.value = ''; }} />
-      <input ref={projectInputRef} type="file" accept=".vidlyricsproject,.vlsp,.json" className="sr-only" onChange={(e) => void onProjectFiles(e.target.files)} />
-      <input ref={lyricInputRef} type="file" accept=".lrc,.srt,.vtt,.ass,.ssa,.txt,.json" className="sr-only" onChange={(e) => void onLyricFiles(e.target.files)} />
+      <input ref={projectInputRef} type="file" accept=".vidlyricsbundle,.vidlyricsproject,.vlsp,.json" aria-label="Open project file" className="sr-only" onChange={(e) => { void onProjectFiles(e.target.files); e.currentTarget.value = ''; }} />
+      <input ref={lyricInputRef} type="file" accept=".lrc,.srt,.vtt,.ass,.ssa,.txt,.json" className="sr-only" onChange={(e) => { void onLyricFiles(e.target.files); e.currentTarget.value = ''; }} />
 
       {/* ---------------- top bar ---------------- */}
       <header className="ed-top" onKeyDown={event => {
@@ -329,7 +519,10 @@ export function Editor() {
           event.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="studio-actions"]')?.focus();
         }
       }}>
-        <Link to="/" className="mkt-brand" style={{ fontSize: 'var(--step-0)', flex: 'none' }} aria-label="Back to home">
+        <Link to="/" className="mkt-brand" style={{ fontSize: 'var(--step-0)', flex: 'none' }} aria-label="Back to home" onClick={event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault(); void goHome();
+        }}>
           <svg width="20" height="20" viewBox="0 0 26 26" aria-hidden="true">
             <rect x="1" y="9" width="3" height="8" rx="1.5" fill="currentColor" opacity="0.55" />
             <rect x="6" y="5" width="3" height="16" rx="1.5" fill="currentColor" opacity="0.8" />
@@ -354,14 +547,15 @@ export function Editor() {
             aria-label="Artist"
           />
         </div>
-        <span className="ed-save" data-dirty={dirty ? 'true' : 'false'} role="status" aria-label={dirty ? 'Project saving to this browser' : 'Project saved in this browser only; not backed up'}>
-          {dirty ? 'Saving…' : 'Saved locally'}
+        <span className="ed-save" data-dirty={dirty ? 'true' : 'false'} role="status" aria-label={saveStatus === 'Saved locally' ? 'Project saved in this browser only; not backed up' : saveStatus}>
+          {saveStatus}
         </span>
         <details className="ed-backup-reminder">
           <summary aria-label="Project backup information">Backup</summary>
           <div className="ed-backup-popover">
-            <p>Projects are saved in this browser, not in a cloud backup. Browser storage can be cleared; export a project file to keep a separate copy.</p>
-            <button className="btn btn-sm btn-primary" type="button" onClick={() => { store.setPanel('export'); setPanelOpen(true); }}>Open export options</button>
+            <p>Projects are saved in this browser, not in a cloud backup. Browser storage can be cleared. Save a portable project to keep a separate copy with its media.</p>
+            <OfflineStatus />
+            <button className="btn btn-sm btn-primary" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>Save backup with media</button>
           </div>
         </details>
         <button className="ed-mobile-action btn btn-sm btn-ghost" aria-expanded={actionsOpen} aria-controls="studio-actions" onClick={() => setActionsOpen(!actionsOpen)}>Actions</button>
@@ -384,33 +578,37 @@ export function Editor() {
           <button className="btn btn-sm btn-ghost" onClick={() => audioInputRef.current?.click()}>
             Audio
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => { store.setPanel('design'); setPanelOpen(true); audioCueInputRef.current?.click(); }}>
+          <button className="btn btn-sm btn-ghost" onClick={() => { openInspector('design'); audioCueInputRef.current?.click(); }}>
             Audio layer
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => lyricInputRef.current?.click()}>
             Lyrics
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => { store.setPanel('code'); setPanelOpen(true); }} title="Video-as-Code spec editor (C)">
+          <button className="btn btn-sm btn-ghost" onClick={() => openInspector('code')} title="Video-as-Code spec editor (C)">
             Code
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => projectInputRef.current?.click()}>
             Open
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={async () => { setShowProjects(true); setProjects(await listProjects()); }}>
+          <button className="btn btn-sm btn-ghost" onClick={() => void openProjects()}>
             Projects
           </button>
-          <button className="btn btn-sm btn-primary" onClick={() => void runExport()} disabled={busy || hasExportBlockers(project, store.audioMissing) || exportSupport?.canExportMp4 === false} title={exportSupport?.canExportMp4 === false ? exportSupport.blockers.find(message => message.includes('WebCodecs') || message.includes('codec')) : undefined}>
+          <button className="btn btn-sm btn-primary" onClick={requestExport}>
             {busy ? 'Rendering…' : 'Export video'}
           </button>
         </div>
       </header>
 
+      <ProductionWorkflow step={workflowStep} blocker={renderBlocker} trackLoading={relinkingAudio}
+        hasPendingDraft={Boolean(composerDraft.trim()) || (codeSession?.draft !== undefined && codeSession.draft.appliedTo === undefined)}
+        onNavigate={goToWorkflow} buildBlocked={buildBlocked} onBuild={openBuilder} />
+
       {/* ---------------- rail ---------------- */}
       <nav className="ed-rail" aria-label="Tools">
-        <button className="ed-rail-btn" aria-label="Script and lyrics" aria-pressed={panel === 'lyrics'} title="Script & lyrics" onClick={() => { store.setPanel('lyrics'); setPanelOpen(true); }}><RailIcon name="script" /></button>
-        <button className="ed-rail-btn" aria-label="Video as code" aria-pressed={panel === 'code'} title="Video as code (C)" onClick={() => { store.setPanel('code'); setPanelOpen(true); }}><RailIcon name="code" /></button>
-        <button className="ed-rail-btn" aria-label="Design" aria-pressed={panel === 'design'} title="Design" onClick={() => { store.setPanel('design'); setPanelOpen(true); }}><RailIcon name="design" /></button>
-        <button className="ed-rail-btn" aria-label="Export" aria-pressed={panel === 'export'} title="Export" onClick={() => { store.setPanel('export'); setPanelOpen(true); }}><RailIcon name="export" /></button>
+        <button className="ed-rail-btn" aria-label="Script and lyrics" aria-pressed={panel === 'lyrics'} title="Script & lyrics" onClick={() => openInspector('lyrics')}><RailIcon name="script" /></button>
+        <button className="ed-rail-btn" aria-label="Video as code" aria-pressed={panel === 'code'} title="Video as code (C)" onClick={() => openInspector('code')}><RailIcon name="code" /></button>
+        <button className="ed-rail-btn" aria-label="Design" aria-pressed={panel === 'design'} title="Design" onClick={() => openInspector('design')}><RailIcon name="design" /></button>
+        <button className="ed-rail-btn" aria-label="Export" aria-pressed={panel === 'export'} title="Export" onClick={() => openInspector('export', 'editor-tabpanel')}><RailIcon name="export" /></button>
         <span className="ed-rail-sep" />
         <button className="ed-rail-btn" aria-label="Safe-area guides" aria-pressed={store.showGuides} title="Safe-area guides (G)" onClick={() => store.setShowGuides(!store.showGuides)}><RailIcon name="safe" /></button>
         <button className="ed-rail-btn" aria-label="Staging guides" aria-pressed={store.showStageGuides} title="Staging guides: thirds, center and ground line" onClick={() => store.setShowStageGuides(!store.showStageGuides)}><RailIcon name="staging" /></button>
@@ -421,9 +619,9 @@ export function Editor() {
       </nav>
 
       {/* ---------------- stage ---------------- */}
-      <main className="ed-stage">
+      <main className="ed-stage" id="ed-stage" tabIndex={-1} aria-label="Preview and timeline">
         {store.audioMissing && project.audio ? (
-          <div className="ed-empty" style={{ gridRow: '1 / 3', placeSelf: 'center' }} role="alert">
+          <div className="ed-empty" id="ed-relink" style={{ gridRow: '1 / 3', placeSelf: 'center' }} role="alert" tabIndex={-1}>
             <h2>Re-link your audio</h2>
             <p>
               This project still has its lyrics and timing, but the original track “{project.audio.fileName}”
@@ -445,16 +643,19 @@ export function Editor() {
           </div>
         ) : media.error || !hasTimelineContent ? (
           <div className="ed-empty" style={{ gridRow: '1 / 3', placeSelf: 'center' }}>
-            <h2>Choose your starting point</h2>
-            <p>
-              Drop an audio track, paste a script for local voiceover, or author scenes in declarative JSON.
-              Have artwork but no song? Start a storyboard and add timed scenes without audio. Audio analysis, speech synthesis, rendering and encoding run locally. First-use TTS may download its selected voice model; your script and media are not uploaded.
-            </p>
+            <h2 id="ed-start" tabIndex={-1}>Choose your starting point</h2>
+            <p>Start with a song, then paste or import lyrics. Timing, preview and rendering happen on this device.</p>
             <div className="ed-start-paths">
-              <button className="btn btn-ghost" onClick={() => { store.setPanel('lyrics'); setPanelOpen(true); }}>Script to video</button>
-              <button className="btn btn-ghost" onClick={() => { store.addScene('title'); store.setPanel('lyrics'); setPanelOpen(true); }}>Start a storyboard</button>
-              <button className="btn btn-ghost" onClick={() => audioInputRef.current?.click()}>Song to lyric video</button>
-              <button className="btn btn-ghost" onClick={startWithCodeTemplate}>Video as code</button>
+              <button className="btn btn-primary" onClick={() => { showStage('create'); audioInputRef.current?.click(); }}>Import a song</button>
+              <button className="btn btn-ghost" onClick={() => void tryDemo()} disabled={!!store.projectTransfer}>Try a song demo</button>
+              <details className="ed-start-other">
+                <summary>Other ways to start</summary>
+                <div className="ed-start-more">
+                  <button className="btn btn-sm btn-ghost" onClick={() => openInspector('lyrics', 'ed-composer')}>Script to video</button>
+                  <button className="btn btn-sm btn-ghost" onClick={() => { store.addScene('title'); openInspector('lyrics', 'editor-tabpanel'); }}>Start a storyboard</button>
+                  <button className="btn btn-sm btn-ghost" onClick={startWithCodeTemplate}>Video as code</button>
+                </div>
+              </details>
             </div>
             <button className="btn btn-sm btn-ghost" onClick={() => projectInputRef.current?.click()}>Open project</button>
             {media.error ? (
@@ -482,7 +683,7 @@ export function Editor() {
             ) : null}
           </div>
         ) : (
-          <Preview />
+          <Preview onFrameReview={openFrameReview} reviewDisabled={relinkingAudio || busy} />
         )}
         {hasTimelineContent && !(store.audioMissing && project.audio) ? <Timeline /> : null}
       </main>
@@ -501,7 +702,7 @@ export function Editor() {
                 aria-selected={panel === tab}
                 aria-controls="editor-tabpanel"
                 tabIndex={panel === tab ? 0 : -1}
-                onClick={() => store.setPanel(tab)}
+                onClick={() => openInspector(tab)}
                 onKeyDown={(event) => {
                   let nextIndex: number | null = null;
                   if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
@@ -511,7 +712,7 @@ export function Editor() {
                   if (nextIndex === null) return;
                   event.preventDefault();
                   const next = tabs[nextIndex]!;
-                  store.setPanel(next);
+                  openInspector(next);
                   document.getElementById(`editor-tab-${next}`)?.focus();
                 }}
               >
@@ -519,13 +720,15 @@ export function Editor() {
               </button>
             ))}
           </div>
-          <button className="ed-panel-close" type="button" onClick={() => setPanelOpen(false)} aria-label="Close panel">✕</button>
+          <button className="ed-panel-close" type="button" onClick={() => showStage(hasTimelineContent ? 'preview' : 'create', 'ed-stage')} aria-label="Close panel">✕</button>
         </div>
         <div id="editor-tabpanel" className="ed-panel-body" role="tabpanel" aria-labelledby={`editor-tab-${panel}`} tabIndex={0}>
-          {panel === 'lyrics' ? <LyricsPanel draft={composerDraft} onDraftChange={value => setComposerDraftState({ projectId: project.id, value })} /> : null}
-          {panel === 'code' ? <CodePanel key={project.id} draft={codeDraft} onDraftChange={value => setCodeDraftState({ projectId: project.id, value })} /> : null}
+          {panel === 'lyrics' ? <LyricsPanel draft={composerDraft} jump={visit} onDraftChange={value => setComposerDraftState({ projectId: project.id, value })} /> : null}
+          {panel === 'code' ? <CodePanel key={project.id} draft={codeSession?.draft} liveSync={codeSession?.live ?? true}
+            onDraftChange={draft => setCodeState(current => ({ projectId: project.id, draft, live: current?.projectId === project.id ? current.live : undefined }))}
+            onLiveSyncChange={live => setCodeState(current => ({ projectId: project.id, live, draft: current?.projectId === project.id ? current.draft : undefined }))} /> : null}
           {panel === 'design' ? <DesignPanel onAddAudioCue={() => audioCueInputRef.current?.click()} /> : null}
-          {panel === 'export' ? <ExportPanel support={exportSupport} /> : null}
+          {panel === 'export' ? <ExportPanel blocker={renderBlocker} trackLoading={relinkingAudio} effectiveExport={exportSettings} errors={exportErrors} onFrameReview={openFrameReview} /> : null}
         </div>
       </aside>
 
@@ -566,13 +769,13 @@ export function Editor() {
       </footer>
 
       <nav className="ed-workspace-switch" aria-label="Mobile workspace">
-        <button aria-pressed={!panelOpen} onClick={() => { setPanelOpen(false); setActionsOpen(false); }}>Preview &amp; timeline</button>
-        <button aria-pressed={panelOpen} onClick={() => { setPanelOpen(true); setActionsOpen(false); }}>Edit project</button>
+        <button aria-pressed={!panelOpen} onClick={() => showStage(hasTimelineContent ? 'preview' : 'create')}>Preview &amp; timeline</button>
+        <button aria-pressed={panelOpen} onClick={() => openInspector(panel)}>Edit project</button>
       </nav>
 
       {/* ---------------- tap-sync ---------------- */}
       {tapActive ? (
-        <div className="ed-tap" role="region" aria-label="Tap-sync">
+        <div id="ed-tap-sync" className="ed-tap" role="region" aria-label="Tap-sync" tabIndex={-1}>
           <div className="ed-tap-head">
             <div>
               <strong>Tap-sync</strong>{' '}
@@ -583,7 +786,7 @@ export function Editor() {
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button className="btn btn-sm btn-ghost" onClick={() => void togglePlayback()}>{playing ? 'Pause' : 'Play'}</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => store.tapAt(useEditor.getState().playheadUs)}>Mark line</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => store.tapAt(compositionToLyricTime(useEditor.getState().project, useEditor.getState().playheadUs))}>Mark line</button>
               <button className="btn btn-sm btn-ghost" onClick={() => store.tapUndo()} disabled={tap.taps.length === 0}>Undo tap (Z)</button>
               <button className="btn btn-sm btn-ghost" onClick={() => store.tapReset()}>Reset</button>
               <button className="btn btn-sm btn-primary" onClick={() => store.applyTapTimings()} disabled={tap.taps.length === 0}>Apply timings</button>
@@ -598,10 +801,16 @@ export function Editor() {
 
       {/* ---------------- toasts ---------------- */}
       <div className="ed-toasts" role="status" aria-live="polite">
+        {store.projectTransfer && <div className="ed-toast" data-kind="info">
+          <strong>{store.projectTransfer.kind === 'import' ? 'Opening project' : 'Saving portable project'}</strong>
+          <p>{store.projectTransfer.message}</p>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={cancelProjectTransfer}>Cancel transfer</button>
+        </div>}
+        {!showProjects ? saveActions : null}
         {activeProjectPeers > 0 ? (
           <div className="ed-toast" data-kind="warning" role="alert">
             <strong>This project is open in another tab</strong>
-            <p>{activeProjectPeers} other {activeProjectPeers === 1 ? 'tab is' : 'tabs are'} editing this project. Both tabs can save; the later save may replace the other tab’s changes. Close the other tab or export a backup before continuing.</p>
+            <p>{activeProjectPeers} other {activeProjectPeers === 1 ? 'tab is' : 'tabs are'} editing this project. Stale saves are blocked. If both tabs edit the same revision, save the second edit as a separate copy.</p>
           </div>
         ) : null}
         {notices.map((notice) => {
@@ -616,6 +825,34 @@ export function Editor() {
           );
         })}
       </div>
+
+      {showFrameReview && frameReview && createPortal(
+        <FrameReviewDialog project={project} output={exportSettings} initialTimeUs={frameReview.timeUs}
+          canProof={canProof && !store.projectTransfer}
+          onClose={() => setFrameReview(null)}
+          onShowFrame={timeUs => {
+            setFrameReview(null);
+            seekTo(timeUs);
+            showStage('preview', 'ed-stage');
+          }}
+          onProof={(plan, separateWav) => {
+            setFrameReview(null);
+            openInspector('export', 'editor-tabpanel');
+            void runExport(plan, { kind: 'proof', separateWav });
+          }} />,
+        document.body
+      )}
+
+      {showDraftBuilder && <BuildDraftDialog key={project.id} project={project} audioMissing={store.audioMissing}
+        initialSource={draftStart} textDraft={composerIsCode ? '' : composerDraft} codeDraft={pendingCode || (composerIsCode ? composerDraft : '')}
+        onDismiss={() => setDraftProjectId(null)}
+        onBuilt={source => {
+          setDraftProjectId(null);
+          if (source.kind !== 'current' && source.text === composerDraft && (source.kind !== 'song' || !source.fileName)) setComposerDraftState({ projectId: project.id, value: '' });
+          if (source.kind === 'code' && source.text === pendingCode) setCodeState(state => state ? { ...state, draft: undefined } : state);
+          const cut = useEditor.getState().project;
+          openInspector('lyrics', isStoryboardSource(cut.lyrics.source) ? 'ed-scene-timing' : 'ed-word-timing', 'timing');
+        }} />}
 
       {/* ---------------- shortcuts ---------------- */}
       {showShortcuts ? (
@@ -643,7 +880,12 @@ export function Editor() {
         <div className="ed-modal-backdrop" onClick={() => setShowProjects(false)}>
           <div ref={projectsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label="Projects" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
             <h2>Projects</h2>
-            <p className="ed-hint">Stored in this browser. Nothing is uploaded. Export a project file to keep a copy elsewhere.</p>
+            <p className="ed-hint">Stored in this browser, not backed up. Keep a separate copy of important cuts.</p>
+            {saveActions ?? <button className="btn btn-sm btn-primary" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>Save backup with media</button>}
+            <button className="btn btn-sm btn-ghost" type="button" onClick={async () => {
+              const granted = await requestPersistentStorage();
+              store.notify({ kind: 'info', title: granted ? 'Persistent storage granted' : 'Persistent storage not granted', detail: 'Keep a separate backup either way.' });
+            }}>Protect browser storage</button>
             <div style={{ display: 'grid', gap: 6, maxHeight: '40svh', overflowY: 'auto' }}>
               {projects.length === 0 ? <p className="ed-hint">No saved projects yet.</p> : null}
               {projects.map((p) => (
@@ -655,26 +897,25 @@ export function Editor() {
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button className="btn btn-sm btn-ghost" onClick={async () => { await loadStoredProject(p.id); setPendingProjectDeleteId(null); setShowProjects(false); }}>Open</button>
+                    <button className="btn btn-sm btn-ghost" disabled={!!store.projectTransfer} onClick={async () => { if (await loadStoredProject(p.id)) { setPendingProjectDeleteId(null); setShowProjects(false); } }}>Open</button>
                     <button className="btn btn-sm btn-ghost" onClick={() => setPendingProjectDeleteId(current => current === p.id ? null : p.id)}>
                       {pendingProjectDeleteId === p.id ? 'Cancel delete' : 'Delete'}
                     </button>
                   </div>
+                  {p.previousSavedAt ? <button className="btn btn-sm btn-ghost" type="button" style={{ gridColumn: '1 / -1', justifySelf: 'start' }}
+                    title={`Saved ${new Date(p.previousSavedAt).toLocaleString()}`} disabled={!!store.projectTransfer}
+                    onClick={async () => { if (await openRecoveryCopy(p.id)) setShowProjects(false); }}>Open previous revision as a copy</button> : null}
                   {pendingProjectDeleteId === p.id ? (
                     <div className="ed-banner" data-kind="warning" role="alert" style={{ gridColumn: '1 / -1', textAlign: 'left' }}>
                       <strong>Delete “{p.title}” from this browser?</strong>
-                      <p>This removes its saved project. If it is open now, the editing session will be replaced with a blank project. Images used only by this project may also be removed. Export a project backup first if you need a copy.</p>
+                      <p>This removes the project and its previous revision. If it is open here, unsaved edits will also be discarded. Imported media stays in this browser.</p>
                       <div className="ed-row">
                         <button className="btn btn-sm ed-btn-danger" type="button" onClick={async () => {
-                          try {
-                            const deletingActiveProject = useEditor.getState().project.id === p.id;
-                            await deleteProject(p.id);
-                            if (deletingActiveProject) store.newProject();
-                            await garbageCollectAssets();
-                            setPendingProjectDeleteId(null);
-                            setProjects(await listProjects());
-                          } catch (error) {
-                            store.notify({ kind: 'error', title: 'Project deletion failed', detail: error instanceof Error ? error.message : String(error) });
+                          await removeStoredProject(p.id, p.revision);
+                          setPendingProjectDeleteId(null);
+                          try { setProjects(await listProjects()); }
+                          catch (error) {
+                            store.notify({ kind: 'error', title: 'Could not refresh Projects', detail: error instanceof Error ? error.message : String(error) });
                           }
                         }}>
                           Delete permanently
@@ -687,7 +928,7 @@ export function Editor() {
               ))}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-sm btn-primary" onClick={() => { store.newProject(); setShowProjects(false); }}>New project</button>
+              <button className="btn btn-sm btn-primary" disabled={!!store.projectTransfer} onClick={() => void startBlankProject()}>New project</button>
               <button className="btn btn-sm btn-ghost" onClick={() => setShowProjects(false)}>Close</button>
             </div>
           </div>
@@ -705,11 +946,3 @@ export function Editor() {
     </div>
   );
 }
-
-/** Keep the export button honest: never offer a render that cannot succeed. */
-function hasExportBlockers(project: ReturnType<typeof useEditor.getState>['project'], audioMissing: boolean): boolean {
-  if (project.lyrics.lines.length === 0) return true;
-  if (project.audio && audioMissing) return true;
-  return false;
-}
-

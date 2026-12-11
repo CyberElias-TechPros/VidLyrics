@@ -20,6 +20,8 @@ export type ErrorCode =
   | 'MULTIPLE_TABS'
   | 'WEBCODECS_UNAVAILABLE'
   | 'ENCODER_FAILED'
+  | 'MISSING_RENDER_MEDIA'
+  | 'MP4_AUDIO_UNAVAILABLE'
   | 'OUT_OF_MEMORY'
   | 'RENDER_INTERRUPTED'
   | 'TAB_THROTTLED'
@@ -33,6 +35,8 @@ export type ErrorCode =
   | 'IMPORT_MISSING_ASSET'
   | 'LYRICS_EMPTY'
   | 'NO_AUDIO_FOR_RENDER'
+  | 'STALE_VOICEOVER'
+  | 'MISSING_VOICEOVER'
   | 'FONT_UNAVAILABLE'
   | 'NETWORK_OFFLINE'
   | 'WORKER_UNREACHABLE'
@@ -106,7 +110,7 @@ const CATALOGUE: Record<ErrorCode, Definition> = {
   MULTIPLE_TABS: {
     title: 'This project is open in another tab',
     detail:
-      'Two tabs editing the same project will overwrite each other. Close the other tab, or continue here and accept that its changes will be replaced.',
+      'Stale changes do not replace a newer saved revision. If both tabs edit this project, save the second edit as a copy.',
     recovery: ['close-other-tab'],
     retryable: false,
     fatal: false
@@ -114,7 +118,7 @@ const CATALOGUE: Record<ErrorCode, Definition> = {
   WEBCODECS_UNAVAILABLE: {
     title: 'This browser cannot encode MP4 locally',
     detail:
-      'WebCodecs is required for fast, frame-accurate export and is available in Chrome, Edge and Opera. Safari and Firefox cannot export here yet. Your project is saved, and you can still export subtitles and the project file.',
+      'The selected video settings need a local WebCodecs encoder. Check Support on this device or use the local FFmpeg runner. You can still export subtitles and project files.',
     recovery: ['update-browser', 'documentation'],
     retryable: false,
     fatal: false
@@ -126,6 +130,14 @@ const CATALOGUE: Record<ErrorCode, Definition> = {
     recovery: ['lower-resolution', 'shorter-range', 'retry'],
     retryable: true,
     fatal: false
+  },
+  MISSING_RENDER_MEDIA: {
+    title: 'Export blocked: media is missing', detail: 'Restore or replace the missing local media before exporting.',
+    recovery: ['try-different-file', 'documentation'], retryable: true, fatal: false
+  },
+  MP4_AUDIO_UNAVAILABLE: {
+    title: 'No audio encoder for this delivery', detail: 'Choose a separate WAV explicitly or use another local encoder.',
+    recovery: ['update-browser', 'documentation'], retryable: true, fatal: false
   },
   OUT_OF_MEMORY: {
     title: 'The browser ran out of memory during export',
@@ -220,10 +232,24 @@ const CATALOGUE: Record<ErrorCode, Definition> = {
     fatal: false
   },
   NO_AUDIO_FOR_RENDER: {
-    title: 'Add audio before exporting a video',
-    detail: 'A lyric video needs the audio track to mux into the output. Subtitle exports do not need audio.',
+    title: 'Original track is unavailable',
+    detail: 'Re-link the original track before rendering. Subtitle and project downloads do not require audio.',
     recovery: ['try-different-file', 'documentation'],
     retryable: false,
+    fatal: false
+  },
+  STALE_VOICEOVER: {
+    title: 'Narration needs updating',
+    detail: 'The spoken text or cue starts changed. Regenerate narration, or turn off voiceover inclusion to render without it.',
+    recovery: ['retry', 'documentation'],
+    retryable: true,
+    fatal: false
+  },
+  MISSING_VOICEOVER: {
+    title: 'Narration audio is unavailable',
+    detail: 'The generated audio could not be loaded here. Regenerate it, or turn off voiceover inclusion to render without it.',
+    recovery: ['retry', 'documentation'],
+    retryable: true,
     fatal: false
   },
   FONT_UNAVAILABLE: {

@@ -1,8 +1,11 @@
-import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
+import { Muxer } from 'mp4-muxer';
+import { BUFFERED_MP4_LIMIT, openMovieTarget } from './movieTarget';
+import { verifyMovie } from './verifyMovie';
 import type { Microseconds, RenderState } from '../../core/types';
 import type { Scene } from '../../core/render/scene';
-import { renderFrame, type RenderOptions } from '../../core/render/frame';
-import { frameToUs, usToSeconds } from '../../core/time';
+import type { MeasureFn } from '../../core/render/frame';
+import { outputFrameTimeUs, type VideoFramePlan } from '../../core/export/frames';
+import { createOutputCanvas, createOutputPainter, prepareSceneFonts } from './framePainter';
 
 /**
  * Offline video export.
@@ -15,9 +18,7 @@ import { frameToUs, usToSeconds } from '../../core/time';
  *      output that drifts out of sync in every player.
  *   2. BACKPRESSURE. `encoder.encodeQueueSize` is respected, or a 4-minute song
  *      buffers thousands of uncompressed frames and the tab dies.
- *   3. AAC PRIMING. An AAC-LC encoder emits 1024 samples of priming. Left
- *      unhandled the audio lands ~23 ms early against the video. We feed 1024
- *      samples of silence ahead of the real audio so the priming consumes it.
+ *   3. Audio is pulled in fixed-size PCM blocks, never as a second full track.
  *   4. FONTS BEFORE FRAME 0. `document.fonts.ready` is awaited, or frame 0
  *      renders in a fallback font and the video opens with the wrong typeface.
  *   5. ONE RENDERER. This calls the same `renderFrame` the preview calls.
@@ -36,31 +37,27 @@ export interface ExportProgress {
 
 export interface ExportRequest {
   scene: Scene;
-  /** Interleaved PCM matching `sampleRate`/`channels`, or null for video-only. */
-  interleaved: Float32Array | null;
+  /** Sequential PCM reader at the resolved range in `sampleRate`/`channels`. */
+  audio: { frames: number; read: (frames: number) => Float32Array<ArrayBuffer> } | null;
   sampleRate: number;
   channels: number;
   width: number;
   height: number;
-  fps: number;
   videoBitrate: number;
   audioBitrate: number;
   codec: 'h264' | 'vp9' | 'av1';
   audioCodec: 'aac' | 'opus' | null;
-  rangeStartUs: Microseconds;
-  rangeEndUs: Microseconds;
-  /** Absolute music time represented by sample 0 in interleaved PCM. */
-  audioStartUs?: Microseconds;
-  renderOptions: Omit<RenderOptions, 'showGuides' | 'showStageGuides'>;
+  frames: VideoFramePlan;
+  videoPlan: { codec: ExportRequest['codec']; config: VideoEncoderConfig };
+  measure: MeasureFn;
   onProgress?: (progress: ExportProgress) => void;
-  onCodecFallback?: (actual: ExportRequest['codec']) => void;
   signal?: AbortSignal;
 }
 
 export class ExportError extends Error {
   constructor(
     message: string,
-    readonly code: 'ENCODER_FAILED' | 'OUT_OF_MEMORY' | 'CANCELLED' | 'WEBCODECS_UNAVAILABLE'
+    readonly code: 'ENCODER_FAILED' | 'OUT_OF_MEMORY' | 'CANCELLED' | 'WEBCODECS_UNAVAILABLE' | 'MISSING_RENDER_MEDIA' | 'MP4_AUDIO_UNAVAILABLE'
   ) {
     super(message);
     this.name = 'ExportError';
@@ -213,74 +210,33 @@ export function encodeWav(interleaved: Float32Array, sampleRate: number, channel
  * Render and mux the video.
  * Throws ExportError with a recovery code; never resolves with a partial file.
  */
-export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob; frames: number; bytes: number; durationUs: Microseconds }> {
+export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob; frames: number; bytes: number; durationUs: Microseconds; storage: 'disk' | 'memory'; release: () => Promise<void> }> {
   if (!isExportSupported()) {
     throw new ExportError('WebCodecs is not available in this browser.', 'WEBCODECS_UNAVAILABLE');
   }
 
   const {
-    scene, interleaved, sampleRate, channels, width, height, fps, videoBitrate, audioBitrate,
-    codec, audioCodec, rangeStartUs, rangeEndUs, audioStartUs = 0, renderOptions, onProgress, signal
+    scene, audio, sampleRate, channels, width, height, videoBitrate, audioBitrate,
+    videoPlan, audioCodec, frames, measure, onProgress, signal
   } = request;
 
   const aborted = () => signal?.aborted === true;
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
-  const durationUs = Math.max(0, rangeEndUs - rangeStartUs);
-  const framesTotal = Math.max(1, Math.round(usToSeconds(durationUs) * fps));
+  const { startUs: rangeStartUs, endUs: rangeEndUs, frameCount: framesTotal, firstFrame, range } = frames;
+  const { fps } = range;
+  const durationUs = rangeEndUs - rangeStartUs;
+  const canvas = createOutputCanvas(width, height);
+  const paint = createOutputPainter(canvas, scene, measure);
+  await prepareSceneFonts(scene);
+  if (aborted()) throw new ExportError('Export was cancelled.', 'CANCELLED');
 
-  // The scene's own clock starts at 0 of the composition; the export range is
-  // expressed in the same clock, so frame i maps straight onto it.
-  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
-  if (typeof OffscreenCanvas === 'undefined') {
-    canvas.width = width;
-    canvas.height = height;
-  }
-  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: false }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-  if (!ctx) throw new ExportError('Could not create a 2D rendering context.', 'ENCODER_FAILED');
-
-  // Scene geometry is in composition pixels. Scale the whole composition for
-  // a different output preset; preserve aspect ratio instead of cropping text.
-  const fit = Math.min(width / scene.width, height / scene.height);
-  ctx.setTransform(fit, 0, 0, fit, (width - scene.width * fit) / 2, (height - scene.height * fit) / 2);
-
-  // Fonts must be resident before the first frame or frame 0 uses a fallback.
-  if (typeof document !== 'undefined' && document.fonts) {
-    try {
-      await document.fonts.ready;
-      for (const family of scene.requiredFonts) {
-        await document.fonts.load(`${scene.design.typography.weight} 100px "${family}"`).catch(() => undefined);
-      }
-      await document.fonts.ready;
-    } catch {
-      /* proceed with fallback fonts rather than failing the export */
-    }
-  }
-
-  const videoPlan = await selectMp4Video(codec, width, height, fps, videoBitrate);
-  if (videoPlan.codec !== codec) request.onCodecFallback?.(videoPlan.codec);
-  const muxer = new Muxer({
-    target: new ArrayBufferTarget(),
-    video: { codec: videoPlan.codec === 'h264' ? 'avc' : videoPlan.codec, width, height },
-    audio: audioCodec && interleaved ? { codec: audioCodec, numberOfChannels: channels, sampleRate } : undefined,
-    fastStart: 'in-memory',
-    firstTimestampBehavior: 'offset'
-  });
-
+  const sink = await openMovieTarget(Math.ceil(durationUs * (videoBitrate + (audio ? audioBitrate : 0)) / 8_000_000));
+  let completed = false;
   let bytesEncoded = 0;
   let framesDone = 0;
   let encoderFailure: ExportError | null = null;
-
-  const videoEncoder = new VideoEncoder({
-    output: (chunk, meta) => {
-      bytesEncoded += chunk.byteLength;
-      muxer.addVideoChunk(chunk, meta);
-    },
-    error: (error) => {
-      encoderFailure = new ExportError(`Video encoder failed: ${error.message}`, 'ENCODER_FAILED');
-    }
-  });
-
+  let videoEncoder: VideoEncoder | null = null;
   let audioEncoder: AudioEncoder | null = null;
 
   const report = (state: RenderState) => {
@@ -298,17 +254,43 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
     });
   };
 
+  const closeEncoders = () => {
+    if (videoEncoder && videoEncoder.state !== 'closed') videoEncoder.close();
+    if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close();
+  };
+  signal?.addEventListener('abort', closeEncoders, { once: true });
   report('PREPARING');
-
   try {
+    if (aborted()) throw new ExportError('Export was cancelled.', 'CANCELLED');
+    const muxer = new Muxer({
+      target: sink.target,
+      video: { codec: videoPlan.codec === 'h264' ? 'avc' : videoPlan.codec, width, height },
+      audio: audioCodec && audio ? { codec: audioCodec, numberOfChannels: channels, sampleRate } : undefined,
+      // Sample bytes go straight to the sink; the final index is written at EOF.
+      fastStart: false,
+      firstTimestampBehavior: 'offset'
+    });
+    const acceptChunk = (length: number, write: () => void) => {
+      if (encoderFailure || aborted()) return;
+      bytesEncoded += length;
+      try {
+        if (sink.mode === 'memory' && bytesEncoded > BUFFERED_MP4_LIMIT) {
+          throw new ExportError('The output exceeded the bounded memory fallback. Use the lightweight preset or a shorter range.', 'OUT_OF_MEMORY');
+        }
+        write();
+      } catch (error) {
+        encoderFailure = error instanceof ExportError ? error : new ExportError(String(error), 'ENCODER_FAILED');
+      }
+    };
+    videoEncoder = new VideoEncoder({
+      output: (chunk, meta) => acceptChunk(chunk.byteLength, () => muxer.addVideoChunk(chunk, meta)),
+      error: error => { encoderFailure = new ExportError(`Video encoder failed: ${error.message}`, 'ENCODER_FAILED'); }
+    });
     videoEncoder.configure(videoPlan.config);
 
-    if (audioCodec && interleaved) {
+    if (audioCodec && audio) {
       audioEncoder = new AudioEncoder({
-        output: (chunk, meta) => {
-          bytesEncoded += chunk.byteLength;
-          muxer.addAudioChunk(chunk, meta);
-        },
+        output: (chunk, meta) => acceptChunk(chunk.byteLength, () => muxer.addAudioChunk(chunk, meta)),
         error: (error) => {
           encoderFailure = new ExportError(`Audio encoder failed: ${error.message}`, 'ENCODER_FAILED');
         }
@@ -316,26 +298,16 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
       audioEncoder.configure({ codec: audioCodec === 'aac' ? 'mp4a.40.2' : 'opus', sampleRate, numberOfChannels: channels, bitrate: audioBitrate });
     }
 
-    const sampleOffset = Math.floor(((rangeStartUs - audioStartUs) / 1_000_000) * sampleRate);
-    const audioFramesTotal = Math.floor((durationUs / 1_000_000) * sampleRate);
-    // Audio is emitted in ~50 ms blocks. Small blocks keep the muxer's
-    // interleaving tight, which is what keeps long exports in sync.
-    const audioBlockSize = Math.max(1, Math.floor(sampleRate * 0.05));
+    const audioFramesTotal = audio?.frames ?? 0;
+    // Small packets bound both the mix buffer and the encoder queue.
+    const audioBlockSize = Math.max(1, Math.floor(sampleRate * .05));
     let audioCursor = 0;
-
-    const pushAudio = (uptoUs: Microseconds) => {
-      if (!audioEncoder || !interleaved || audioEncoder.state === 'closed') return;
-      const target = Math.min(audioFramesTotal, Math.floor((uptoUs / 1_000_000) * sampleRate));
+    const pushAudio = (uptoUs: Microseconds, last: boolean) => {
+      if (!audioEncoder || !audio || audioEncoder.state === 'closed') return;
+      const target = last ? audioFramesTotal : Math.min(audioFramesTotal, Math.floor((uptoUs / 1_000_000) * sampleRate));
       while (audioCursor < target) {
         const count = Math.min(audioBlockSize, target - audioCursor);
-        const absoluteStart = sampleOffset + audioCursor;
-        const data = new Float32Array(count * channels);
-        for (let i = 0; i < count; i += 1) {
-          for (let c = 0; c < channels; c += 1) {
-            const idx = (absoluteStart + i) * channels + c;
-            data[i * channels + c] = idx >= 0 && idx < interleaved.length ? (interleaved[idx] ?? 0) : 0;
-          }
-        }
+        const data = audio.read(count);
         // Priming compensation: AAC-LC emits 1024 samples of encoder delay.
         // Shifting every audio timestamp back by that amount cancels it, so the
         // audio lands where the video expects it instead of ~23 ms early.
@@ -351,39 +323,34 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
           timestamp: timestampUs,
           data: deinterleavePlanar(data, count, channels)
         });
-        audioEncoder.encode(block);
-        block.close();
+        try { audioEncoder.encode(block); } finally { block.close(); }
         audioCursor += count;
       }
     };
 
     for (let frame = 0; frame < framesTotal; frame += 1) {
       if (encoderFailure) throw encoderFailure;
-      if (aborted()) {
-        videoEncoder.close();
-        audioEncoder?.close();
-        throw new ExportError('Export was cancelled.', 'CANCELLED');
-      }
+      if (aborted()) throw new ExportError('Export was cancelled.', 'CANCELLED');
 
-      const outputTimestamp = frameToUs(frame, fps);
-      const compositionTimeUs = rangeStartUs + outputTimestamp;
-      const frameDurationUs = frameToUs(frame + 1, fps) - outputTimestamp;
+      const frameIndex = firstFrame + frame;
+      const compositionTimeUs = outputFrameTimeUs(range, frameIndex);
+      const outputTimestamp = compositionTimeUs - rangeStartUs;
+      const frameDurationUs = outputFrameTimeUs(range, frameIndex + 1) - compositionTimeUs;
+      paint(compositionTimeUs);
 
-      renderFrame(ctx as CanvasRenderingContext2D, scene, compositionTimeUs, renderOptions);
-
-      const videoFrame = new VideoFrame(canvas as CanvasImageSource, {
+      const videoFrame = new VideoFrame(canvas, {
         timestamp: outputTimestamp,
         duration: frameDurationUs
       });
       const keyFrame = frame % (fps * 2) === 0;
-      videoEncoder.encode(videoFrame, { keyFrame });
-      videoFrame.close();
+      try { videoEncoder.encode(videoFrame, { keyFrame }); } finally { videoFrame.close(); }
 
       framesDone += 1;
-      pushAudio(frame === framesTotal - 1 ? durationUs : outputTimestamp + frameDurationUs);
+      pushAudio(outputTimestamp + frameDurationUs, frame === framesTotal - 1);
       if (audioEncoder && audioEncoder.encodeQueueSize > 16) await waitForDrain(audioEncoder);
 
       if (videoEncoder.encodeQueueSize > 8) await waitForDrain(videoEncoder, 4);
+      await sink.drain();
       if (framesDone % 10 === 0 || framesDone === framesTotal) {
         report('RENDERING');
         // Yield so the progress UI can paint; a tight loop starves the main thread.
@@ -398,14 +365,13 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
     if (encoderFailure) throw encoderFailure;
     report('MUXING');
     muxer.finalize();
-    const target = muxer.target as ArrayBufferTarget;
-    const blob = new Blob([target.buffer], { type: 'video/mp4' });
-
+    const blob = await sink.finish();
+    if (aborted()) throw new ExportError('Export was cancelled.', 'CANCELLED');
     report('VALIDATING');
-    if (blob.size < 1024) throw new ExportError('The encoder produced an empty file.', 'ENCODER_FAILED');
-
-    report('COMPLETE');
-    return { blob, frames: framesDone, bytes: blob.size, durationUs };
+    await verifyMovie(blob, { video: videoPlan.codec, audio: audio ? audioCodec : null, width, height, frames: framesTotal, fps, durationUs, sampleRate, channels });
+    if (aborted()) throw new ExportError('Export was cancelled.', 'CANCELLED');
+    completed = true;
+    return { blob, frames: framesDone, bytes: blob.size, durationUs, storage: sink.mode, release: sink.remove };
   } catch (error) {
     if (encoderFailure) throw encoderFailure;
     if (error instanceof ExportError) throw error;
@@ -413,8 +379,9 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
     const code = /memory|alloc|heap/i.test(message) ? 'OUT_OF_MEMORY' : 'ENCODER_FAILED';
     throw new ExportError(message, code);
   } finally {
-    if (videoEncoder.state !== 'closed') videoEncoder.close();
-    if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close();
+    signal?.removeEventListener('abort', closeEncoders);
+    closeEncoders();
+    if (!completed) await sink.remove();
   }
 }
 
@@ -427,11 +394,11 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
  * which excludes views that could be backed by a `SharedArrayBuffer`.
  */
 function deinterleavePlanar(
-  interleaved: Float32Array,
+  interleaved: Float32Array<ArrayBuffer>,
   frames: number,
   channels: number
 ): Float32Array<ArrayBuffer> {
-  if (channels === 1) return new Float32Array(interleaved);
+  if (channels === 1) return interleaved;
   const planar: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(frames * channels * 4));
   for (let c = 0; c < channels; c += 1) {
     for (let i = 0; i < frames; i += 1) {

@@ -3,16 +3,19 @@ import { matchTranscript } from '../../core/timing/transcriptMatch';
 import { StyleLibrary } from './StyleLibrary';
 import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { AssetRecord, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
 import type { ScriptSplitMode } from '../../core/lyrics/script';
 import { reviewSceneBoundaries } from '../../core/lyrics/sceneBoundaries';
+import { isRenderInProgress, isStoryboardSource, type ProductionRenderBlocker } from '../../core/project/production';
+import { appError } from '../../core/errors';
+import { isVoiceoverCurrent } from '../../core/audio/voiceover';
 import { repairWordCueBounds } from '../../core/lyrics/repairCues';
 import { SCENE_STARTERS, type SceneStarterId } from '../../core/lyrics/sceneStarters';
-import { THEMES, ASPECTS, EXPORT_PRESETS, getExportPreset, exportSettingsFromPreset, validateExportSettings, estimateOutputBytes, estimateRender, formatBytes, getTheme } from '../../core/design/tokens';
+import { THEMES, ASPECTS, EXPORT_PRESETS, getExportPreset, exportSettingsFromPreset, estimateOutputBytes, estimateRender, formatBytes, getTheme } from '../../core/design/tokens';
 import { SUBTITLE_FORMATS } from '../../core/export/subtitles';
 import { formatClock, formatTimecode, usToSeconds } from '../../core/time';
 import { newId } from '../../core/project/factory';
@@ -21,13 +24,14 @@ import { buildScene } from '../../core/render/scene';
 import { listAssets } from '../../storage/projectRepo';
 import { detectInstrumentalRegions } from '../../core/timing/postprocess';
 import {
-  importVideoSpecText, timelineDurationUs, exportSubtitle, exportProjectFile, exportVideoSpecFile, importImageAsset, runExport,
+  importVideoSpecText, timelineDurationUs, exportSubtitle, exportProjectFile, exportPortableProject, exportVideoSpecFile, importImageAsset, runExport, downloadExportResult,
   transcribeAudio, cancelTranscription, applyGeneratedTranscript, dismissGeneratedTranscript,
   generateVoiceover, cancelVoiceoverGeneration, downloadGeneratedVoiceover, removeGeneratedVoiceover,
-  isVoiceoverCurrent, seekTo, hydrateImagesFromStorage, getSceneImages
+  seekTo, hydrateImagesFromStorage, getSceneImages
 } from '../../media/session';
 import { PIPER_VOICES, bundledVoice, DEFAULT_VOICE_B } from '../../core/audio/voices';
-import type { SupportSummary } from '../../media/capability';
+import { useDeliveryPlan } from './useDeliveryPlan';
+import { deliveryWarnings } from '../../media/export/delivery';
 
 /* ------------------------------ Lyrics ------------------------------ */
 
@@ -112,7 +116,11 @@ function StoryboardCardControls({ line, onSetEnd, onSetTransition }: {
   );
 }
 
-export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftChange: (draft: string) => void }) {
+export function LyricsPanel({ draft, onDraftChange, jump }: {
+  draft: string;
+  onDraftChange: (draft: string) => void;
+  jump: { focus?: string } | null;
+}) {
   const lines = useEditor((s) => s.project.lyrics.lines);
   const lyricsSource = useEditor((s) => s.project.lyrics.source);
   const projectId = useEditor((s) => s.project.id);
@@ -145,6 +153,10 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
   const pauseMs = pauseChoice ?? voicePrefs?.pauseMs ?? 300;
   const [sceneEditorOpen, setSceneEditorOpen] = useState(false);
   const [sceneView, setSceneView] = useState<'list' | 'storyboard'>('list');
+  useLayoutEffect(() => {
+    if (jump?.focus === 'ed-composer') setPasteOpen(true);
+    if (jump?.focus === 'ed-scene-timing') setSceneView('storyboard');
+  }, [jump]);
   const [sceneStarter, setSceneStarter] = useState<SceneStarterId>('title');
   const [replaceSpriteId, setReplaceSpriteId] = useState<string | null>(null);
   const [showSpriteLibrary, setShowSpriteLibrary] = useState(false);
@@ -417,7 +429,7 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
       </div>
 
       {pasteOpen ? (
-        <div className="ed-panel-section">
+        <section id="ed-composer" tabIndex={-1} className="ed-panel-section" aria-label="Script and lyrics composer">
           <div className="ed-seg" role="group" aria-label="Composer mode">
             <button
               type="button"
@@ -498,12 +510,12 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
                 : 'Undoable with Ctrl/⌘ + Z.'}
             </span>
           </div>
-        </div>
+        </section>
       ) : null}
 
       <TimingReview />
-      <div className="ed-panel-section ed-generation-section">
-        <span className="ed-panel-label">Generate subtitles from audio</span>
+      <section id="ed-transcription" tabIndex={-1} className="ed-panel-section ed-generation-section" aria-labelledby="ed-transcription-label">
+        <span className="ed-panel-label" id="ed-transcription-label">Generate subtitles from audio</span>
         <p className="ed-hint">Whisper models ship with this app release. First use caches the selected model locally; audio stays in this browser and is never uploaded.</p>
         <div className="ed-generation-controls">
           <label className="ed-field">
@@ -566,10 +578,10 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
             </div>
           </div>
         ) : null}
-      </div>
+      </section>
 
-      <div className="ed-panel-section ed-generation-section">
-        <span className="ed-panel-label">Local TTS voiceover &amp; sync</span>
+      <section id="ed-narration" tabIndex={-1} className="ed-panel-section ed-generation-section" aria-labelledby="ed-narration-label">
+        <span className="ed-panel-label" id="ed-narration-label">Local TTS voiceover &amp; sync</span>
         <p className="ed-hint">
           Piper voices synthesize locally in your browser. The first generation may download the selected voice model; progress and cancellation are shown, and your script/audio are not uploaded. The creator lists <a href="https://brycebeattie.com/files/tts/" target="_blank" rel="noreferrer">Norman and LJSpeech as public-domain models</a>. In <strong>Auto-time scenes</strong> mode, each scene’s exact duration is set from its synthesized audio.
         </p>
@@ -655,7 +667,7 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
                 : 'Scene text or timings changed since this voiceover was generated. Regenerate it before playback or export.'}</p>
             </div>
             <label className="ed-check-row">
-              <input type="checkbox" checked={voiceoverMeta.enabled} disabled={!voiceoverAvailable} onChange={(event) => store.setVoiceoverMix({ enabled: event.target.checked })} />
+              <input type="checkbox" checked={voiceoverMeta.enabled} disabled={!voiceoverAvailable && !voiceoverMeta.enabled} onChange={(event) => store.setVoiceoverMix({ enabled: event.target.checked })} />
               <span>Include voiceover in playback and video export</span>
             </label>
             {hasAudioTrack ? (
@@ -674,7 +686,7 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
             </div>
           </div>
         ) : null}
-      </div>
+      </section>
 
       {selectedLine ? (
         <div className="ed-panel-section">
@@ -1044,8 +1056,8 @@ export function LyricsPanel({ draft, onDraftChange }: { draft: string; onDraftCh
         <p className="ed-hint" role="status">Scene reordering is disabled until every scene has a finite start and positive duration. Correct the flagged timing, then try again.</p>
       ) : null}
 
-      {sceneView === 'storyboard' && (lyricsSource === 'script' || lyricsSource === 'spec') ? (
-        <section className="ed-boundary-review" aria-label="Scene boundary review">
+      {sceneView === 'storyboard' && isStoryboardSource(lyricsSource) ? (
+        <section id="ed-scene-timing" tabIndex={-1} className="ed-boundary-review" aria-label="Scene boundary review">
           <div className="ed-row">
             <strong>Boundary review</strong>
             <span className="ed-hint">No timing changes are made automatically.</span>
@@ -1553,59 +1565,60 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
 
 /* ------------------------------ Export ------------------------------ */
 
-export function ExportPanel({ support }: { support: SupportSummary | null }) {
+export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, onFrameReview }: {
+  blocker: ProductionRenderBlocker | null;
+  trackLoading: boolean;
+  effectiveExport: ExportSettings;
+  errors: string[];
+  onFrameReview: () => void;
+}) {
   const project = useEditor((s) => s.project);
   const render = useEditor((s) => s.render);
   const store = useEditor();
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  const effectiveDuration = timelineDurationUs();
-  const effectiveExport = useMemo(
-    () => ({
-      ...project.export,
-      rangeEndUs: project.export.rangeEndUs > project.export.rangeStartUs ? project.export.rangeEndUs : effectiveDuration
-    }),
-    [project.export, effectiveDuration]
-  );
-  const errors = validateExportSettings(effectiveExport);
   const bytes = estimateOutputBytes(effectiveExport);
   const plan = estimateRender(effectiveExport);
-  const audioModeLabel = !project.export.includeAudio
-    ? 'Muted'
-    : project.audio && project.voiceover?.enabled && isVoiceoverCurrent(project)
-      ? 'Track + local TTS'
-      : project.audio
-        ? 'Imported track'
-        : project.voiceover?.enabled && isVoiceoverCurrent(project)
-          ? 'Local TTS voiceover'
-          : 'Silent (motion only)';
+  const { frames, delivery } = useDeliveryPlan(project, effectiveExport, !trackLoading && errors.length === 0);
+  const [wavConsent, setWavConsent] = useState<typeof delivery>(null);
+  const wantsWav = Boolean(delivery?.plan?.placements.length && !delivery.plan.audio);
+  const separateWav = wantsWav && wavConsent === delivery;
+  const warnings = deliveryWarnings(effectiveExport, frames);
+  const audioModeLabel = !project.export.includeAudio ? 'Muted'
+    : blocker && blocker !== 'LYRICS_EMPTY' ? 'Needs attention'
+    : delivery?.plan?.placements.map(p => p.kind === 'song' ? 'Imported track' : p.kind === 'narration' ? 'Narration' : p.fileName).join(' + ') || 'None in this range';
   const regions = useMemo(
     () => detectInstrumentalRegions(project.lyrics.lines, project.audio?.durationUs ?? 0),
     [project.lyrics.lines, project.audio?.durationUs]
   );
 
-  const busy = render.state === 'PREPARING' || render.state === 'RENDERING' || render.state === 'ENCODING' || render.state === 'MUXING' || render.state === 'QUEUED' || render.state === 'VALIDATING';
-  const exportBlocked = project.lyrics.lines.length === 0 || Boolean(project.audio && store.audioMissing) || errors.length > 0;
-  const canRender = !busy && !exportBlocked && support?.canExportMp4 === true;
+  const busy = isRenderInProgress(render.state);
+  const blockerMessage = blocker && blocker !== 'LYRICS_EMPTY' ? appError(blocker) : null;
+  const canRender = !busy && !store.projectTransfer && !blocker && !trackLoading && errors.length === 0 && Boolean(delivery?.plan) && (!wantsWav || separateWav);
 
   return (
     <>
-      {support === null ? (
-        <p className="ed-hint" role="status">Checking export support on this device…</p>
-      ) : support.canExportMp4 ? (
-        <p className="ed-hint" role="status">Local MP4 export is available in this browser.</p>
-      ) : (
-        <div className="ed-banner" data-kind="warning" role="status">
-          <h3>MP4 export is unavailable here</h3>
-          <p>{support.blockers.find(message => message.toLowerCase().includes('webcodecs') || message.toLowerCase().includes('codec')) ?? 'This browser does not report a supported local video encoder.'}</p>
-          <p>Subtitle and project files remain exportable. Try a current Chrome or Edge browser on a secure connection, then check the <a href="/support">live browser support report</a>.</p>
-        </div>
-      )}
+      {delivery?.plan ? <p className="ed-hint" role="status">Planned delivery: <strong>{delivery.plan.format}</strong>{delivery.plan.audio?.codec === 'opus' ? ' · Some players require AAC.' : ''}</p>
+        : delivery?.error ? <div className="ed-banner" data-kind="warning" role="status">
+          <h3>MP4 export unavailable at these settings</h3><p>{delivery.error}</p>
+          <p>Choose a smaller preset, save PNG frames or captions, or use the local FFmpeg runner below. See the <a href="/support">live browser support report</a>.</p>
+        </div> : errors.length === 0 ? <p className="ed-hint" role="status">Checking the encoder for this cut and preset…</p> : null}
+      {wantsWav ? <label className="ed-row">
+        <input type="checkbox" checked={separateWav} onChange={e => setWavConsent(e.target.checked ? delivery : null)} />
+        <span>Allow a video-only MP4 and a separate WAV</span>
+      </label> : null}
+      {warnings.length > 0 ? <div className="ed-banner" data-kind="warning">{warnings.map(w => <p key={w}>{w}</p>)}</div> : null}
       <div className="ed-panel-section">
-        <button className="btn btn-primary" type="button" onClick={() => void runExport()} disabled={!canRender}>
-          {busy ? 'Rendering…' : 'Render video'}
+        <button className="btn btn-primary" type="button" onClick={() => { if (delivery?.plan) void runExport(delivery.plan, { separateWav }); }} disabled={!canRender}>
+          {busy ? render.kind === 'proof' ? 'Rendering proof…' : 'Rendering…' : 'Render video'}
         </button>
-        {exportBlocked ? <p className="ed-hint" role="status">Add valid scenes and resolve the export settings above before rendering.</p> : null}
+        <button className="btn btn-sm btn-ghost" type="button" onClick={event => { event.currentTarget.focus(); onFrameReview(); }} disabled={busy || trackLoading || blocker === 'LYRICS_EMPTY'}>Review export frames</button>
+        <p className="ed-hint">Step through the cut, save stills and a contact sheet, or render a short proof.</p>
+        {blocker === 'LYRICS_EMPTY' ? <p className="ed-hint">Add lyrics or scenes before rendering.</p> : null}
+        {blockerMessage ? <div className="ed-banner" data-kind="warning">
+          <h3>{blockerMessage.title}</h3>
+          <p>{blockerMessage.detail}</p>
+        </div> : null}
       </div>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Preset</span>
@@ -1614,13 +1627,13 @@ export function ExportPanel({ support }: { support: SupportSummary | null }) {
           value={project.export.presetId}
           onChange={(e) => {
             const preset = getExportPreset(e.target.value);
-            const duration = timelineDurationUs();
-            store.setExport({
-              ...exportSettingsFromPreset(preset.id, duration),
-              fileName: project.export.fileName,
-              globalOffsetUs: project.export.globalOffsetUs
-            });
-            store.setAspect(preset.aspectId);
+            store.commit('Change export preset', p => ({ ...p,
+              design: preset.id === 'custom' ? p.design : { ...p.design, aspectId: preset.aspectId },
+              export: preset.id === 'custom' ? { ...p.export, presetId: preset.id } : {
+                ...p.export, presetId: preset.id, width: preset.width, height: preset.height,
+                fps: preset.fps, videoBitrate: preset.videoBitrate, audioBitrate: preset.audioBitrate
+              }
+            }));
           }}
           aria-label="Export preset"
         >
@@ -1693,17 +1706,20 @@ export function ExportPanel({ support }: { support: SupportSummary | null }) {
             </select>
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Global offset (ms) — applied at render only</span>
+            <span className="ed-panel-label">Lyric / narration offset (ms)</span>
             <input className="ed-input" type="number" step={10} value={Math.round(project.export.globalOffsetUs / 1000)} onChange={(e) => store.setExport({ globalOffsetUs: Number(e.target.value) * 1000 })} />
           </label>
           <label className="ed-field">
             <span className="ed-panel-label">Range start (s)</span>
-            <input className="ed-input" type="number" min={0} step={0.5} value={Math.round(project.export.rangeStartUs / 10000) / 100} onChange={(e) => store.setExport({ rangeStartUs: Math.round(Number(e.target.value) * 1_000_000) })} />
+            <input className="ed-input" type="number" min={0} step="any" value={usToSeconds(project.export.rangeStartUs)} onChange={(e) => store.setExport({ rangeStartUs: Math.round(Number(e.target.value) * 1_000_000) })} />
           </label>
           <label className="ed-field">
             <span className="ed-panel-label">Range end (s)</span>
-            <input className="ed-input" type="number" min={0} step={0.5} value={Math.round(project.export.rangeEndUs / 10000) / 100} onChange={(e) => store.setExport({ rangeEndUs: Math.round(Number(e.target.value) * 1_000_000) })} />
+            <input className="ed-input" type="number" min={0} step="any" value={usToSeconds(project.export.rangeEndUs)} onChange={(e) => store.setExport({ rangeEndUs: Math.round(Number(e.target.value) * 1_000_000) })} />
           </label>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={() => store.setExport({ rangeStartUs: 0, rangeEndUs: timelineDurationUs() })}>
+            Full cut
+          </button>
           <label className="ed-row">
             <span className="ed-hint">Include audio</span>
             <input type="checkbox" checked={project.export.includeAudio} onChange={(e) => store.setExport({ includeAudio: e.target.checked })} />
@@ -1722,10 +1738,18 @@ export function ExportPanel({ support }: { support: SupportSummary | null }) {
       ) : null}
 
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Subtitles, spec &amp; project</span>
-        <details><summary>Need a native H.264 / AAC render?</summary><p className="ed-hint">Export the project below. On a computer with the VidLyrics checkout, Chromium and FFmpeg, run <code>npm run render:native -- project.vidlyricsproject video.mp4</code>. Append paths to the original track, downloaded narration WAV and any images. Files are matched by hash, not uploaded.</p></details>
+        <span className="ed-panel-label">Captions for this video cut</span>
+        <p className="ed-hint">SRT and VTT include the intro and offset, then clip and reset timestamps to the selected range.</p>
+        <details><summary>Need a native H.264 / AAC render?</summary><p className="ed-hint">Export the metadata-only project below. On a computer with the VidLyrics checkout, Chromium and FFmpeg, run <code>npm run render:native -- project.vidlyricsproject video.mp4</code>. Append paths to the original track, downloaded narration WAV and any images. Files are matched by hash, not uploaded.</p></details>
         <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {SUBTITLE_FORMATS.map((f) => (
+          {SUBTITLE_FORMATS.filter(f => f.id === 'srt' || f.id === 'vtt').map(f => (
+            <button key={f.id} className="btn btn-sm btn-ghost" onClick={() => exportSubtitle(f.id)}>{f.label}</button>
+          ))}
+        </div>
+        <span className="ed-panel-label">Lyrics for the original track</span>
+        <p className="ed-hint">Original timing, without the video intro, trim or delivery offset.</p>
+        <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+          {SUBTITLE_FORMATS.filter(f => f.id !== 'srt' && f.id !== 'vtt').map((f) => (
             <button key={f.id} className="btn btn-sm btn-ghost" title={f.description} onClick={() => exportSubtitle(f.id)}>
               {f.label}
             </button>
@@ -1735,16 +1759,21 @@ export function ExportPanel({ support }: { support: SupportSummary | null }) {
           <button className="btn btn-sm btn-ghost" onClick={() => exportVideoSpecFile()} disabled={project.lyrics.lines.length === 0}>
             Export spec (.json)
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => exportProjectFile()}>
-            Export project
+          <button className="btn btn-sm btn-primary" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>
+            Save portable project
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => void exportProjectFile()}>
+            Export project (JSON only)
           </button>
         </div>
       </div>
 
+      <p className="ed-hint">Portable projects include media. Open them in this browser or in VidLyrics for Android when the cut uses supported features.</p>
+
       {render.error ? (
         <div className="ed-banner" data-kind="error">
           <h3>{render.error.title}</h3>
-          <p>{render.error.detail}</p>
+          <p>{render.error.technical ?? render.error.detail}</p>
         </div>
       ) : null}
 
@@ -1761,11 +1790,13 @@ export function ExportPanel({ support }: { support: SupportSummary | null }) {
 
       {render.result && !busy ? (
         <div className="ed-banner" data-kind="success">
-          <h3>Export complete</h3>
+          <h3>{render.kind === 'proof' ? 'Proof complete · range unchanged' : 'Export complete'}</h3>
           <p>
             {render.result.fileName} · {formatBytes(render.result.bytes)} · {render.result.frames} frames ·{' '}
-            {formatTimecode(project.export.rangeEndUs - project.export.rangeStartUs)}
+            {formatTimecode(render.result.endUs - render.result.startUs)} · {render.result.format}
           </p>
+          <p className="ed-hint">Verified tracks and duration · {render.result.storage === 'disk' ? 'temporary disk output' : 'bounded memory output'}</p>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={downloadExportResult}>Download again</button>
         </div>
       ) : null}
     </>

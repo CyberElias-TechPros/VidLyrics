@@ -1,37 +1,49 @@
-import type { AssetRecord, AudioCueRole, Line, Project, VoiceoverMeta, VoiceoverMode } from '../core/types';
-import { usFromMs, usFromSeconds } from '../core/time';
+import type { AssetRecord, AudioCueRole, Project } from '../core/types';
+import { usFromMs } from '../core/time';
 import { bundledVoice, DEFAULT_VOICE_B } from '../core/audio/voices';
 import { decodeWav } from '../core/audio/wav';
 import { effectiveAudioBusGain, isAudioBusAudible } from '../core/audio/buses';
-import { mixAudioLayers, mixVoiceover, renderStandaloneVoiceover, voiceoverSourceSignature, type AudioLayerInput } from '../core/audio/voiceover';
-import { whisperSegmentsToCues, untimedTranscriptCue } from '../core/lyrics/transcript';
-import { applyMeasuredVoiceoverCues, spokenTextForScene } from '../core/lyrics/script';
-import { isInstrumentalMarker } from '../core/lyrics/normalize';
+import { isVoiceoverCurrent, createAudioMixer, mixVoiceover, renderStandaloneVoiceover, voiceoverSourceSignature, type AudioLayerInput } from '../core/audio/voiceover';
 import { appError, type ErrorCode } from '../core/errors';
-import { sha256Hex, sanitizeFileName, validateAudioFile, validateAudioDuration, extensionOf, MAX_AUDIO_BYTES, IMAGE_EXTENSIONS } from '../core/validation/files';
-import { decodeAudioFile, DecodeError } from './audio/decode';
+import { sha256Hex, sanitizeFileName, validateAudioFile, extensionOf, MAX_AUDIO_BYTES } from '../core/validation/files';
+import { decodeAudioFile, DecodeError, type DecodeResult } from './audio/decode';
 import { PlaybackEngine, type AudioCuePlaybackInput, type AudioDuckingInterval } from './audio/player';
-import { exportVideo, downloadBlob, isExportSupported, selectMp4Audio, encodeWav, ExportError } from './export/encoder';
+import { exportVideo, downloadBlob, ExportError } from './export/encoder';
+import type { DeliveryPlan } from './export/delivery';
+import { encodeWavBlocks } from './export/wavBlocks';
+import type { AudioPlacement } from '../core/export/audioPlan';
 import { createMeasureFn } from './canvasMeasurer';
+import { prepareSceneFonts } from './export/framePainter';
+import { planVideoFrames } from '../core/export/frames';
 import { buildScene } from '../core/render/scene';
 import { detectBeatGrid } from '../core/audio/beats';
-import { computePeaks, serialisePeaks, deserialisePeaks, type PeakData } from '../core/audio/peaks';
+import { computePeaks, deserialisePeaks, type PeakData } from '../core/audio/peaks';
 import { computeSpectrum } from '../core/audio/spectrum';
 import { newId } from '../core/project/factory';
-import { collectProjectAssetIds, collectProjectImageAssetIds } from '../core/project/assets';
-import { loadProjectJson, ProjectFormatError } from '../core/project/migrate';
+import { narrationStartUs, lyricCompositionTime, projectIntroUs } from '../core/project/clock';
+import { exportSettingsForTimeline, isRenderInProgress, productionRenderBlocker, projectTimelineDurationUs } from '../core/project/production';
+import { collectPlacedArtwork, collectProjectAssetIds, collectProjectImageAssetIds } from '../core/project/assets';
+import { loadProjectJson } from '../core/project/migrate';
+import { BUNDLE_EXTENSION } from '../core/project/portable';
+import { isProjectBundle, readProjectBundle, writeProjectBundle, type PortableAsset } from './projectBundle';
 import { isVideoSpecJson, parseVideoSpecJson } from '../core/spec/schema';
 import { serialiseVideoSpec } from '../core/spec/compiler';
-import { buildProjectFile, serialiseProjectFile, suggestedFileName, serialiseSubtitle, type SubtitleFormat } from '../core/export/subtitles';
-import { createSerialExecutor, saveProject, saveAsset, getAssetPayload, loadProject, listAssets } from '../storage/projectRepo';
+import { buildProjectFile, serialiseProjectFile, suggestedFileName, serialiseSubtitle, serialiseCutCaptions, subtitleExtension, type SubtitleFormat } from '../core/export/subtitles';
+import { saveProjectCopy, deleteProject, saveAsset, getAsset, getAssetPayload, hasAsset, loadProject, loadPreviousProject, type LocalProject } from '../storage/projectRepo';
 import { estimateStorage, StorageQuotaError } from '../storage/idb';
-import { useEditor, type GenerationState } from '../state/store';
+import { flushBeforeLeaving, persist, queueProjectWrite } from './projectPersistence';
+export { persist } from './projectPersistence';
+import { useEditor, type MediaStatus } from '../state/store';
 import { getEdgeClient } from '../backend/edge';
-import { estimateRender, formatBytes } from '../core/design/tokens';
 import {
-  rememberInstalledModel, selectBundledPiperModel, selectBundledWhisperModel,
-  type SelectedPiperModel, type SelectedWhisperModel
-} from './modelBundle';
+  attachVoiceover, createAudioCue, decodeImageBlob, prepareAudioAsset, prepareImageAsset,
+  prepareMasterTrack, prepareVoiceoverAsset, releaseImage
+} from './assets';
+import { recognizeAudio, synthesizeVoiceover, voiceoverRequest, type GenerateVoiceoverOptions } from './generation';
+import { stageProductionDraft, type DraftProgress, type DraftRequest } from './draft';
+
+export type { GenerateVoiceoverOptions } from './generation';
+export { projectTimelineDurationUs } from '../core/project/production';
 
 /**
  * Session orchestration.
@@ -42,114 +54,74 @@ import {
  */
 
 let engine: PlaybackEngine | null = null;
-let decoded: { pcm: Float32Array; interleaved: Float32Array; sampleRate: number; channels: number; durationUs: number } | null = null;
+let decoded: (DecodeResult & { assetId: string }) | null = null;
 let voiceoverAudio: { pcm: Float32Array; sampleRate: number; assetId: string } | null = null;
 const sceneImages = new Map<string, CanvasImageSource>();
-const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 let importController: AbortController | null = null;
 let exportController: AbortController | null = null;
 let projectEpoch = 0;
-let generationWorker: Worker | null = null;
-let activeGenerationId: string | null = null;
-let activeGenerationKind: 'transcription' | 'voiceover' | null = null;
-let generationStartToken: symbol | null = null;
-const enqueueProjectPersistence = createSerialExecutor();
+type GenerationKind = 'transcription' | 'voiceover';
+let activeGeneration: { kind: GenerationKind; controller: AbortController } | null = null;
+let activeDraft: AbortController | null = null;
+let activeTransfer: AbortController | null = null;
 
-function reserveGenerationStart(): symbol | null {
-  if (generationWorker || generationStartToken) return null;
-  const token = Symbol('generation-start');
-  generationStartToken = token;
-  return token;
-}
-
-function releaseGenerationStart(token: symbol): void {
-  if (generationStartToken === token) generationStartToken = null;
-}
-
-interface WhisperWorkerMessage {
-  type: 'STATUS' | 'DOWNLOAD_PROGRESS' | 'TRANSCRIBE_PROGRESS' | 'MODEL_READY' | 'RESULT' | 'ERROR' | 'CANCELLED';
-  id: string;
-  version?: string;
-  url?: string;
-  bundleId?: string;
-  bytes?: number;
-  sha256?: string;
-  state?: 'DOWNLOADING' | 'LOADING' | 'TRANSCRIBING';
-  message?: string;
-  loaded?: number;
-  total?: number;
-  progress?: number;
-  language?: string | null;
-  text?: string;
-  segments?: { text: string; t0: number; t1: number }[];
-}
-
-interface VoiceoverWorkerMessage {
-  type: 'STATUS' | 'MODEL_PROGRESS' | 'MODEL_READY' | 'LINE_PROGRESS' | 'RESULT' | 'ERROR' | 'CANCELLED';
-  id: string;
-  voiceId?: string;
-  version?: string;
-  url?: string;
-  bundleId?: string;
-  bytes?: number;
-  state?: 'PREPARING' | 'DOWNLOADING' | 'SYNTHESIZING';
-  message?: string;
-  loaded?: number;
-  total?: number;
-  completed?: number;
-  pcm?: Float32Array;
-  sampleRate?: number;
-  durationUs?: number;
-  lineCount?: number;
-  cues?: { lineId: string; startUs: number; endUs: number }[];
-}
-
-function stopActiveGeneration(markCancelled = true): void {
-  if (!generationWorker) return;
-  const worker = generationWorker;
-  const id = activeGenerationId;
-  const kind = activeGenerationKind;
-  if (id) worker.postMessage({ type: 'CANCEL', id });
-  worker.terminate();
-  generationWorker = null;
-  activeGenerationId = null;
-  activeGenerationKind = null;
-  if (!markCancelled) return;
-  if (kind === 'transcription') {
-    useEditor.getState().setTranscription({ state: 'CANCELLED', progress: 0, message: 'Transcription cancelled.', error: null });
-  } else if (kind === 'voiceover') {
-    useEditor.getState().setVoiceoverJob({ state: 'CANCELLED', progress: 0, message: 'Speech generation cancelled.', error: null });
+function beginProjectTransfer(kind: 'import' | 'export') {
+  const state = useEditor.getState();
+  if (activeTransfer || activeDraft || activeGeneration || trackIsLoading(state.media.state) || isRenderInProgress(state.render.state)) {
+    state.notify({ kind: 'warning', title: 'Wait for the current job to finish', detail: 'Then try the project transfer again.' });
+    return null;
   }
+  const controller = new AbortController();
+  activeTransfer = controller;
+  const report = (message: string) => {
+    if (activeTransfer === controller) useEditor.setState({ projectTransfer: { kind, message } });
+  };
+  const finish = () => {
+    if (activeTransfer !== controller) return;
+    activeTransfer = null;
+    useEditor.setState({ projectTransfer: null });
+  };
+  report(kind === 'import' ? 'Opening project…' : 'Preparing a portable project…');
+  return { controller, signal: controller.signal, report, finish };
+}
+
+export function cancelProjectTransfer(): void { activeTransfer?.abort(); }
+
+function reserveGeneration(kind: GenerationKind): AbortController | null {
+  if (activeGeneration || activeDraft) {
+    useEditor.getState().notify({ kind: 'warning', title: 'A generation or draft build is already running', detail: 'Wait for it to finish or cancel it first.' });
+    return null;
+  }
+  const controller = new AbortController();
+  activeGeneration = { kind, controller };
+  return controller;
+}
+
+function stopActiveGeneration(kind?: GenerationKind): void {
+  if (activeGeneration && (!kind || activeGeneration.kind === kind)) activeGeneration.controller.abort();
+}
+
+function trackIsLoading(state: MediaStatus['state']): boolean {
+  return state === 'IMPORTING' || state === 'VALIDATING' || state === 'DECODING' || state === 'ANALYZING';
 }
 
 export function getEngine(): PlaybackEngine | null {
   return engine;
 }
 
-export function getDecodedAudio(): { pcm: Float32Array; interleaved: Float32Array; sampleRate: number; channels: number; durationUs: number } | null {
-  return decoded;
+export function getDecodedAudio(): DecodeResult | null {
+  return decoded && decoded.assetId === useEditor.getState().project.audio?.assetId ? decoded : null;
 }
 
 export function getSceneImages(): Map<string, CanvasImageSource> {
   return sceneImages;
 }
 
-export function isVoiceoverCurrent(project: Project): boolean {
-  if (!project.voiceover) return false;
-  return (
-    project.voiceover.sourceSignature ===
-    voiceoverSourceSignature(project.lyrics.lines, { voiceIdB: project.voiceover.voiceIdB ?? null })
-  );
-}
-
-function voiceoverTimelineOffsetUs(project: Project): number {
-  return (project.design.intro.enabled ? project.design.intro.durationUs : 0) + project.export.globalOffsetUs;
-}
-
 function syncVoiceoverPlayback(): void {
   if (!engine) return;
   const project = useEditor.getState().project;
   engine.setVirtualDuration(timelineDurationUs());
+  engine.setMusicTimelineStart(projectIntroUs(project));
   const musicBus = project.audioBuses.music;
   const meta = project.voiceover;
   const loaded = voiceoverAudio;
@@ -161,7 +133,7 @@ function syncVoiceoverPlayback(): void {
     .filter(cue => cue.enabled && cue.role === 'dialogue' && cue.gain > 0 && dialogueAudible && project.audioBuses.dialogue.gain > 0 && audioCuePcmCache.has(cue.assetId))
     .map(cue => ({ startUs: cue.startUs, endUs: cue.startUs + cue.durationUs }));
   if (current && meta?.enabled && dialogueAudible && meta.speechGain > 0 && project.audioBuses.dialogue.gain > 0) {
-    const startUs = voiceoverTimelineOffsetUs(project);
+    const startUs = narrationStartUs(project);
     duckingIntervals.push({ startUs, endUs: startUs + meta.durationUs });
   }
   engine.setAudioDucking(duckingIntervals, musicBus.ducking ?? null);
@@ -179,55 +151,29 @@ function syncVoiceoverPlayback(): void {
   }
   engine.setVoiceoverMix({
     enabled: meta.enabled,
-    timelineOffsetUs: voiceoverTimelineOffsetUs(project),
+    timelineOffsetUs: narrationStartUs(project),
     musicGain: project.audio ? 1 : 0,
     speechGain: isAudioBusAudible(project.audioBuses, 'dialogue') ? effectiveAudioBusGain(meta.speechGain, project.audioBuses.dialogue.gain) : 0
   });
 }
 
-async function analyseStandaloneVoiceover(pcm: Float32Array, sampleRate: number, expectedProjectId: string, expectedEpoch: number): Promise<void> {
+async function analyseStandaloneVoiceover(voice: NonNullable<typeof voiceoverAudio>, epoch: number): Promise<void> {
+  const isCurrent = () => {
+    const project = useEditor.getState().project;
+    return projectEpoch === epoch && !project.audio && project.voiceover?.assetId === voice.assetId;
+  };
   try {
-    const peaks = await computePeaks(pcm, sampleRate, 1);
-    if (projectEpoch !== expectedEpoch || useEditor.getState().project.id !== expectedProjectId) return;
-    if (useEditor.getState().project.audio) return;
-    const spectrum = await computeSpectrum(pcm, sampleRate);
-    if (projectEpoch !== expectedEpoch || useEditor.getState().project.id !== expectedProjectId) return;
-    if (useEditor.getState().project.audio) return;
-    useEditor.getState().setAnalysis({ peaks, spectrum, beatGrid: null });
+    const peaks = await computePeaks(voice.pcm, voice.sampleRate, 1);
+    if (!isCurrent()) return;
+    const spectrum = await computeSpectrum(voice.pcm, voice.sampleRate);
+    if (isCurrent()) useEditor.getState().setAnalysis({ peaks, spectrum, beatGrid: null });
   } catch {
     /* non-fatal: timeline falls back to scene blocks without waveform */
   }
 }
 
-async function decodeImageBlob(blob: Blob): Promise<CanvasImageSource> {
-  if (typeof createImageBitmap === 'function') {
-    return await createImageBitmap(blob);
-  }
-  return await new Promise<HTMLImageElement>((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Could not decode that image file.'));
-    };
-    img.src = url;
-  });
-}
-
 function disposeSceneImages(): void {
-  for (const img of sceneImages.values()) {
-    if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) {
-      try {
-        img.close();
-      } catch {
-        /* ignore */
-      }
-    }
-  }
+  for (const image of sceneImages.values()) releaseImage(image);
   sceneImages.clear();
 }
 
@@ -250,7 +196,9 @@ export async function hydrateImagesFromStorage(): Promise<void> {
       }
       const blob = payload instanceof Blob ? payload : new Blob([payload]);
       const source = await decodeImageBlob(blob);
-      if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
+      if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) { releaseImage(source); return; }
+      // A simultaneous preview/export may have hydrated the same image while we waited.
+      if (sceneImages.has(id)) { releaseImage(source); continue; }
       sceneImages.set(id, source);
       loadedAny = true;
     } catch {
@@ -270,47 +218,43 @@ export async function hydrateImagesFromStorage(): Promise<void> {
 /** Import a local background image (global or per-scene) into IndexedDB and the renderer cache. */
 export async function importImageAsset(file: File): Promise<AssetRecord | null> {
   const store = useEditor.getState();
-  const ext = extensionOf(file.name);
-  if (!file.type.startsWith('image/') && !IMAGE_EXTENSIONS.includes(ext)) {
-    store.notify({ kind: 'error', title: 'Unsupported image', detail: 'Choose a PNG, JPEG, WebP, AVIF or GIF image.' });
-    return null;
-  }
-  if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
-    store.notify({ kind: 'error', title: 'Image size out of range', detail: 'Choose an image smaller than 25 MB.' });
-    return null;
-  }
+  const epoch = projectEpoch;
+  let prepared: Awaited<ReturnType<typeof prepareImageAsset>> | undefined;
   try {
-    const buffer = await file.arrayBuffer();
-    const contentHash = await sha256Hex(buffer);
-    const blob = new Blob([buffer], { type: file.type || 'image/png' });
-    const bitmap = await decodeImageBlob(blob);
-    const record: AssetRecord = {
-      id: `img_${contentHash.slice(0, 24)}`,
-      kind: 'image',
-      fileName: sanitizeFileName(file.name, 'background.png'),
-      mimeType: file.type || 'image/png',
-      bytes: file.size,
-      contentHash,
-      createdAt: Date.now()
-    };
-    const saved = await saveAsset(record, blob);
-    sceneImages.set(saved.id, bitmap);
-    store.bumpImageAssets();
+    prepared = await prepareImageAsset(file);
+    if (epoch !== projectEpoch) return null;
+    const saved = await saveAsset(prepared.record, prepared.payload);
+    if (epoch !== projectEpoch) return null;
+    cacheImageAsset(saved.id, prepared.image);
+    prepared = undefined;
     return saved;
   } catch (error) {
-    store.notify({
-      kind: 'error',
-      title: 'Could not import image',
-      detail: error instanceof Error ? error.message : String(error)
-    });
+    if (epoch === projectEpoch) store.notify({ kind: 'error', title: 'Could not import image', detail: errorMessage(error) });
     return null;
+  } finally {
+    if (prepared) releaseImage(prepared.image);
   }
+}
+
+function cacheImageAsset(id: string, image: CanvasImageSource): void {
+  const old = sceneImages.get(id);
+  if (old && old !== image) releaseImage(old);
+  sceneImages.set(id, image);
+  useEditor.getState().bumpImageAssets();
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 let engineVoiceoverAssetId: string | null = null;
 let audioCueHydrationSignature = '';
 let audioCueHydrationEpoch = 0;
 const audioCuePcmCache = new Map<string, Omit<AudioCuePlaybackInput, 'cue'>>();
+
+function cacheAudioCuePcm(id: string, { interleaved, sampleRate, channels }: DecodeResult): void {
+  audioCuePcmCache.set(id, { interleaved, sampleRate, channels });
+}
 
 async function hydrateAudioCuesFromStorage(): Promise<void> {
   const project = useEditor.getState().project;
@@ -335,13 +279,13 @@ async function hydrateAudioCuesFromStorage(): Promise<void> {
       if (hydrationId !== audioCueHydrationEpoch || epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
       if (!payload) continue;
       const buffer = payload instanceof ArrayBuffer ? payload : await payload.arrayBuffer();
-      const decodedCue = await decodeAudioFile(buffer, { formatHint: extensionOf(cue.fileName), mimeType: '' });
+      const decodedCue = await decodeAudioFile(buffer, { formatHint: extensionOf(cue.fileName), mimeType: '', withSpectrum: false });
       if (hydrationId !== audioCueHydrationEpoch || epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
       const pcm = { interleaved: decodedCue.interleaved, sampleRate: decodedCue.sampleRate, channels: decodedCue.channels };
       audioCuePcmCache.set(cue.assetId, pcm);
       hydrated.push({ cue: routedCue, ...pcm });
     } catch {
-      // Keep unavailable cues in project data; export emits a warning for them.
+      // Keep unavailable cues in project data; planned but unreadable cues block export.
     }
   }
   const referencedAssetIds = new Set(project.audioCues.map(cue => cue.assetId));
@@ -364,12 +308,23 @@ export function ensureEngine(): PlaybackEngine {
   return engine;
 }
 
+function releaseExportLater(): void {
+  const previous = useEditor.getState().render.result;
+  if (previous?.storage === 'disk') setTimeout(() => void previous.release(), 35_000);
+}
+
 function resetProjectRuntime(): void {
   projectEpoch += 1;
-  generationStartToken = null;
+  cancelProjectTransfer();
+  activeDraft?.abort();
+  activeDraft = null;
   stopActiveGeneration();
+  activeGeneration = null;
   importController?.abort();
+  importController = null;
   exportController?.abort();
+  releaseExportLater();
+  if (useEditor.getState().render.result) useEditor.getState().setRender({ result: null, state: 'IDLE' });
   engine?.dispose();
   engine = null;
   decoded = null;
@@ -381,224 +336,117 @@ function resetProjectRuntime(): void {
   disposeSceneImages();
 }
 
+function installMasterAudio(assetId: string, result: DecodeResult): void {
+  const player = ensureEngine();
+  player.pause();
+  player.setBuffer(result.interleaved, result.sampleRate, result.channels);
+  player.setLoop(useEditor.getState().loop);
+  decoded = { ...result, assetId };
+}
+
+function updateMasterAnalysis(result: DecodeResult) {
+  const beatGrid = result.spectrum ? detectBeatGrid(result.spectrum) : null;
+  const store = useEditor.getState();
+  store.setAnalysis({ peaks: result.peaks, spectrum: result.spectrum, beatGrid });
+  store.setAudioMissing(false);
+  store.setMedia({ state: 'READY', stage: 'idle', progress: 1, error: null });
+  return beatGrid;
+}
+
 useEditor.subscribe((state, previous) => {
   if (state.project.id !== previous.project.id) {
     resetProjectRuntime();
-    audioCueHydrationSignature = '';
     void hydrateAudioCuesFromStorage();
-  } else if (state.project.voiceover?.assetId !== previous.project.voiceover?.assetId) {
-    void hydrateVoiceoverFromStorage();
+  } else if (state.project !== previous.project) {
+    const audioChanged = state.project.audio?.assetId !== previous.project.audio?.assetId;
+    const voiceChanged = state.project.voiceover?.assetId !== previous.project.voiceover?.assetId;
+    if (audioChanged) {
+      stopActiveGeneration('transcription');
+      dismissGeneratedTranscript();
+      if (!getDecodedAudio()) {
+        // Undo/redo can restore a different master or remove it entirely. Do
+        // not keep playing or exporting PCM from the previous project snapshot.
+        decoded = null;
+        engine?.clearBuffer();
+        state.setAnalysis({ peaks: null, spectrum: null, beatGrid: null });
+        state.setAudioMissing(false);
+        if (state.project.audio) void hydrateAudioFromStorage();
+        else state.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: null });
+      }
+    }
+    if (voiceChanged || (audioChanged && !state.project.audio)) void hydrateVoiceoverFromStorage();
   }
   if (state.project.audioCues !== previous.project.audioCues || state.project.audioBuses !== previous.project.audioBuses) void hydrateAudioCuesFromStorage();
   if (state.project !== previous.project && engine) syncVoiceoverPlayback();
 });
 
-function compactAudioWaveform(peaks: PeakData, bucketCount = 192): number[] {
-  const count = Math.max(1, Math.min(256, Math.floor(bucketCount)));
-  const output: number[] = [];
-  for (let bucket = 0; bucket < count; bucket += 1) {
-    const first = Math.floor(bucket * peaks.buckets / count);
-    const last = Math.max(first + 1, Math.floor((bucket + 1) * peaks.buckets / count));
-    let amplitude = 0;
-    for (let index = first; index < Math.min(last, peaks.buckets); index += 1) {
-      const offset = index * 3;
-      amplitude = Math.max(amplitude, Math.abs(peaks.data[offset] ?? 0), Math.abs(peaks.data[offset + 1] ?? 0));
-    }
-    output.push(Math.max(0, Math.min(1, amplitude / Math.max(peaks.peakAmplitude, 0.001))));
-  }
-  return output;
-}
-
 export async function importAudioCueFile(file: File, role: AudioCueRole = 'sfx'): Promise<void> {
   const store = useEditor.getState();
-  const projectId = store.project.id;
   const epoch = projectEpoch;
   try {
-    const check = validateAudioFile(file.name, file.type, file.size);
-    if (!check.ok) throw new Error(check.errorCode === 'AUDIO_TOO_LARGE' ? 'File exceeds the audio size limit.' : 'Unsupported or empty audio file.');
-    if (file.size > MAX_AUDIO_BYTES) throw new Error('File exceeds the audio size limit.');
-    const buffer = await file.arrayBuffer();
-    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
-    const decodedCue = await decodeAudioFile(buffer, { formatHint: extensionOf(file.name), mimeType: file.type });
-    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
-    const durationCheck = validateAudioDuration(decodedCue.durationUs);
-    if (!durationCheck.ok) throw new Error('Audio cue duration exceeds the supported limit.');
-    const contentHash = await sha256Hex(buffer);
-    const assetId = `aud_${contentHash.slice(0, 24)}`;
-    await saveAsset({
-      id: assetId, kind: 'audio', fileName: sanitizeFileName(file.name), mimeType: file.type || 'audio/mpeg',
-      bytes: file.size, contentHash, createdAt: Date.now()
-    }, buffer);
-    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
-    const durationUs = decodedCue.durationUs;
-    audioCuePcmCache.set(assetId, { interleaved: decodedCue.interleaved, sampleRate: decodedCue.sampleRate, channels: decodedCue.channels });
-    store.addAudioCue({
-      id: newId('cue'), assetId, fileName: sanitizeFileName(file.name), role,
-      startUs: Math.max(0, useEditor.getState().playheadUs), durationUs,
-      sourceInUs: 0, sourceOutUs: durationUs, gain: 1, fadeInUs: 0, fadeOutUs: 0,
-      loop: false, enabled: true, waveform: compactAudioWaveform(decodedCue.peaks), waveformDurationUs: durationUs
-    });
+    const prepared = await prepareAudioAsset(file);
+    if (epoch !== projectEpoch) return;
+    await saveAsset(prepared.record, prepared.payload);
+    if (epoch !== projectEpoch) return;
+    cacheAudioCuePcm(prepared.record.id, prepared.audio);
+    store.addAudioCue(createAudioCue(prepared, role, useEditor.getState().playheadUs));
+    if (prepared.warning) store.notify({ kind: 'warning', title: 'Long audio cue', detail: prepared.warning });
     await persist();
-    if (durationCheck.warning) store.notify({ kind: 'warning', title: 'Long audio cue', detail: durationCheck.warning });
   } catch (error) {
-    if (epoch !== projectEpoch || useEditor.getState().project.id !== projectId) return;
-    store.notify({ kind: 'error', title: 'Could not add audio cue', detail: error instanceof Error ? error.message : String(error) });
+    if (epoch === projectEpoch) store.notify({ kind: 'error', title: 'Could not add audio cue', detail: errorMessage(error) });
   }
 }
 
 export async function importAudioFile(file: File, preloaded?: { buffer: ArrayBuffer; contentHash: string }): Promise<void> {
   const store = useEditor.getState();
-  const projectId = store.project.id;
-  const runtimeEpoch = projectEpoch;
-  if (generationWorker) stopActiveGeneration();
+  const epoch = projectEpoch;
+  stopActiveGeneration();
   const edge = getEdgeClient();
-  store.setMedia({ state: 'IMPORTING', stage: 'reading', progress: 0, error: null });
-
-  const check = validateAudioFile(file.name, file.type, file.size);
-  if (!check.ok && check.errorCode) {
-    store.setMedia({ state: 'FAILED', stage: 'idle', progress: 0, error: appError(check.errorCode, `${file.name} ${file.type} ${file.size}b`) });
-    return;
-  }
-
   importController?.abort();
   exportController?.abort();
-  importController = new AbortController();
-  const signal = importController.signal;
-  const isCurrentImport = () => !signal.aborted && projectEpoch === runtimeEpoch && useEditor.getState().project.id === projectId;
-
+  const controller = new AbortController();
+  importController = controller;
+  const signal = controller.signal;
+  const isCurrentImport = () => !signal.aborted && projectEpoch === epoch && importController === controller;
+  store.setMedia({ state: 'IMPORTING', stage: 'reading', progress: 0, error: null });
   try {
-    const buffer = preloaded?.buffer ?? await file.arrayBuffer();
+    const prepared = await prepareAudioAsset(file, { preloaded, signal, onProgress: (stage, progress) => {
+      if (!isCurrentImport()) return;
+      store.setMedia({ state: stage === 'decoding' ? 'DECODING' : 'ANALYZING', stage,
+        progress: stage === 'peaks' ? 0.35 + progress * 0.3 : stage === 'spectrum' ? 0.65 + progress * 0.3 : progress * 0.3 });
+    } });
+    const { meta, peaks } = await prepareMasterTrack(prepared, useEditor.getState().project.audio);
     if (!isCurrentImport()) return;
-    if (buffer.byteLength > MAX_AUDIO_BYTES) throw new DecodeError('File exceeds the size limit.', 'AUDIO_TOO_LARGE');
-
-    const contentHash = preloaded?.contentHash ?? await sha256Hex(buffer);
-
-    store.setMedia({ state: 'DECODING', stage: 'decoding', progress: 0.05 });
-    const result = await decodeAudioFile(buffer, {
-      signal,
-      formatHint: extensionOf(file.name),
-      mimeType: file.type,
-      onProgress: (stage, progress) => {
-        if (!isCurrentImport()) return;
-        store.setMedia({
-          state: stage === 'decoding' ? 'DECODING' : 'ANALYZING',
-          stage,
-          progress: stage === 'peaks' ? 0.35 + progress * 0.3 : stage === 'spectrum' ? 0.65 + progress * 0.3 : progress * 0.3
-        });
-      }
-    });
+    await saveAsset(prepared.record, prepared.payload);
+    if (!isCurrentImport()) return;
+    await saveAsset(peaks.record, peaks.payload);
     if (!isCurrentImport()) return;
 
-    const durationCheck = validateAudioDuration(result.durationUs);
-    if (!durationCheck.ok && durationCheck.errorCode) {
-      store.setMedia({ state: 'FAILED', stage: 'idle', progress: 0, error: appError(durationCheck.errorCode) });
-      return;
-    }
-
-    const audioAssetId = `aud_${contentHash.slice(0, 24)}`;
-    const peaksAssetId = `pk_${contentHash.slice(0, 24)}`;
-    const audioRecord: AssetRecord = {
-      id: audioAssetId,
-      kind: 'audio',
-      fileName: sanitizeFileName(file.name),
-      mimeType: file.type || 'audio/mpeg',
-      bytes: file.size,
-      contentHash,
-      createdAt: Date.now()
-    };
-    const peakData = peaksBlob(result.peaks);
-    const peaksRecord: AssetRecord = { ...audioRecord, id: peaksAssetId, kind: 'peaks', mimeType: peakData.type,
-      bytes: peakData.size, contentHash: await sha256Hex(await peakData.arrayBuffer()) };
-    if (!isCurrentImport()) return;
-
-    // Assets are stored only after a successful decode, so a rejected file never
-    // leaves an orphan in IndexedDB.
-    await saveAsset(audioRecord, buffer);
-    if (!isCurrentImport()) return;
-    await saveAsset(peaksRecord, peakData);
-    if (!isCurrentImport()) return;
-
-    const beatGrid = result.spectrum ? detectBeatGrid(result.spectrum) : null;
-    store.setAnalysis({ peaks: result.peaks, spectrum: result.spectrum, beatGrid });
-
-    decoded = { pcm: result.pcm, interleaved: result.interleaved, sampleRate: result.sampleRate, channels: result.channels, durationUs: result.durationUs };
-    const player = ensureEngine();
-    player.setBuffer(result.interleaved, result.sampleRate, result.channels);
-    const loop = useEditor.getState().loop;
-    player.setLoop(loop);
-
-    const project = useEditor.getState().project;
-    const preserveVoiceover = project.audio?.contentHash === contentHash;
-    if (!preserveVoiceover) {
-      voiceoverAudio = null;
-      store.setVoiceoverJob({ state: 'IDLE', progress: 0, message: '', error: null, available: false });
-    }
-    store.commit('Import audio', (p) => ({
-      ...p,
-      voiceover: preserveVoiceover ? p.voiceover : null,
-      audio: {
-        ...(p.audio?.contentHash === contentHash && p.audio.energyMap ? { energyMap: p.audio.energyMap } : {}),
-        assetId: audioAssetId,
-        fileName: sanitizeFileName(file.name),
-        mimeType: file.type || 'audio/mpeg',
-        bytes: file.size,
-        durationUs: result.durationUs,
-        sampleRate: result.sampleRate,
-        channels: result.channels,
-        peaksAssetId,
-        contentHash
-      },
-      export: preloaded && preserveVoiceover ? p.export : { ...p.export, rangeStartUs: 0, rangeEndUs: result.durationUs },
-      meta: {
-        ...p.meta,
-        title: p.meta.title || sanitizeFileName(file.name).replace(/\.[^.]+$/, ''),
-        artist: p.meta.artist
-      }
+    const preserveVoiceover = useEditor.getState().project.audio?.contentHash === meta.contentHash;
+    installMasterAudio(meta.assetId, prepared.audio);
+    store.commit('Import audio', p => ({
+      ...p, voiceover: preserveVoiceover ? p.voiceover : null, audio: meta,
+      export: preloaded && preserveVoiceover ? p.export : { ...p.export, rangeStartUs: 0, rangeEndUs: meta.durationUs },
+      meta: { ...p.meta, title: p.meta.title || meta.fileName.replace(/\.[^.]+$/, '') }
     }));
-
-    // Re-time untyped lyrics against the real duration now that we know it.
+    // Re-time untyped lyrics now that the real track duration is known.
     const lines = useEditor.getState().project.lyrics.lines;
-    if (lines.length > 0 && lines.every((l) => l.start === 0 && l.end === 0)) {
-      useEditor.getState().generateTimings();
-    }
-
-    store.setAudioMissing(false);
+    if (lines.length && lines.every(line => line.start === 0 && line.end === 0)) store.generateTimings();
+    const beatGrid = updateMasterAnalysis(prepared.audio);
     if (preserveVoiceover) await hydrateVoiceoverFromStorage();
     if (!isCurrentImport()) return;
-    store.setMedia({ state: 'READY', stage: 'idle', progress: 1, error: null });
-    if (durationCheck.warning) {
-      store.notify({ kind: 'warning', title: 'Long track', detail: durationCheck.warning });
-    }
-    if (beatGrid) {
-      store.notify({
-        kind: 'info',
-        title: `Detected ${Math.round(beatGrid.bpm)} BPM`,
-        detail: `Confidence ${Math.round(beatGrid.confidence * 100)}%. Beat snapping stays off until you turn it on.`
-      });
-    }
+    if (prepared.warning) store.notify({ kind: 'warning', title: 'Long track', detail: prepared.warning });
+    if (beatGrid) store.notify({ kind: 'info', title: `Detected ${Math.round(beatGrid.bpm)} BPM`,
+      detail: `Confidence ${Math.round(beatGrid.confidence * 100)}%. Beat snapping stays off until you turn it on.` });
     edge.track('audio_imported', { bucket: bucketBytes(file.size), outcome: 'success' });
     await persist();
-    void project;
   } catch (error) {
-    if (signal.aborted) {
-      if (projectEpoch === runtimeEpoch && useEditor.getState().project.id === projectId) {
-        store.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: appError('CANCELLED') });
-      }
-      return;
-    }
-    const code: ErrorCode =
-      error instanceof DecodeError
-        ? error.errorCode
-        : error instanceof StorageQuotaError
-          ? 'STORAGE_QUOTA'
-          : 'AUDIO_DECODE_FAILED';
-    store.setMedia({
-      state: 'FAILED',
-      stage: 'idle',
-      progress: 0,
-      error: appError(code, error instanceof Error ? error.message : String(error))
-    });
+    if (!isCurrentImport()) return;
+    const code = error instanceof DecodeError ? error.errorCode : error instanceof StorageQuotaError ? 'STORAGE_QUOTA' : 'AUDIO_DECODE_FAILED';
+    store.setMedia({ state: 'FAILED', stage: 'idle', progress: 0, error: appError(code, errorMessage(error)) });
     edge.track('audio_imported', { outcome: 'failure' });
+  } finally {
+    if (importController === controller) importController = null;
   }
 }
 
@@ -650,16 +498,6 @@ export async function relinkAudioFile(file: File, expectedHash: string): Promise
   }
 }
 
-/** Restore the decoded audio for a project loaded from disk. */
-/**
- * Peaks are stored as JSON rather than a binary blob: they are small (about
- * 250 KB for a three-minute track) and the same serialised form is already used
- * by project export, so one code path covers both.
- */
-function peaksBlob(peaks: PeakData): Blob {
-  return new Blob([JSON.stringify(serialisePeaks(peaks))], { type: 'application/json' });
-}
-
 /**
  * Read a stored waveform back, or null if it is absent or unreadable.
  *
@@ -680,252 +518,89 @@ async function loadStoredPeaks(peaksAssetId: string): Promise<PeakData | null> {
   }
 }
 
+/** Restore the active master track without letting a late decode replace a newer track. */
 export async function hydrateAudioFromStorage(): Promise<boolean> {
   const store = useEditor.getState();
-  const projectId = store.project.id;
-  const runtimeEpoch = projectEpoch;
   const audio = store.project.audio;
+  const epoch = projectEpoch;
+  const importAtStart = importController;
   if (!audio) return false;
-  const isCurrentAudio = () => {
-    const current = useEditor.getState().project;
-    return projectEpoch === runtimeEpoch && current.id === projectId && current.audio?.assetId === audio.assetId;
-  };
-  const payload = await getAssetPayload(audio.assetId);
-  if (!isCurrentAudio()) return false;
-  if (!payload) {
-    store.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: appError('IMPORT_MISSING_ASSET') });
-    await hydrateVoiceoverFromStorage();
-    return false;
-  }
-  // Paint the stored waveform immediately so the timeline is usable during the
-  // decode, then overwrite it with the freshly computed one.
-  const storedPeaks = await loadStoredPeaks(audio.peaksAssetId);
-  if (!isCurrentAudio()) return false;
-  if (storedPeaks) store.setAnalysis({ peaks: storedPeaks, spectrum: store.spectrum, beatGrid: store.beatGrid });
-  store.setMedia({ state: 'DECODING', stage: 'decoding', progress: 0.1, error: null });
+  if (getDecodedAudio()) return true;
+  const isCurrentAudio = () => projectEpoch === epoch && importController === importAtStart && useEditor.getState().project.audio?.assetId === audio.assetId;
+  store.setMedia({ state: 'DECODING', stage: 'reading', progress: 0, error: null });
   try {
+    const payload = await getAssetPayload(audio.assetId);
+    if (!isCurrentAudio()) return false;
+    if (!payload) {
+      store.setAudioMissing(true);
+      store.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: appError('IMPORT_MISSING_ASSET') });
+      await hydrateVoiceoverFromStorage();
+      return false;
+    }
+    const storedPeaks = await loadStoredPeaks(audio.peaksAssetId);
+    if (!isCurrentAudio()) return false;
+    if (storedPeaks) store.setAnalysis({ peaks: storedPeaks });
     const buffer = payload instanceof ArrayBuffer ? payload : await payload.arrayBuffer();
     if (!isCurrentAudio()) return false;
-    const result = await decodeAudioFile(buffer, {
-      formatHint: extensionOf(audio.fileName),
-      mimeType: audio.mimeType,
-      onProgress: (stage, progress) => { if (isCurrentAudio()) store.setMedia({ stage, progress }); }
-    });
+    const result = await decodeAudioFile(buffer, { formatHint: extensionOf(audio.fileName), mimeType: audio.mimeType,
+      onProgress: (stage, progress) => { if (isCurrentAudio()) store.setMedia({ stage, progress }); } });
     if (!isCurrentAudio()) return false;
-    decoded = { pcm: result.pcm, interleaved: result.interleaved, sampleRate: result.sampleRate, channels: result.channels, durationUs: result.durationUs };
-    const beatGrid = result.spectrum ? detectBeatGrid(result.spectrum) : null;
-    store.setAnalysis({ peaks: result.peaks, spectrum: result.spectrum, beatGrid });
-    ensureEngine().setBuffer(result.interleaved, result.sampleRate, result.channels);
-    store.setMedia({ state: 'READY', stage: 'idle', progress: 1, error: null });
+    const playhead = useEditor.getState().playheadUs;
+    installMasterAudio(audio.assetId, result);
+    updateMasterAnalysis(result);
+    seekTo(playhead);
     await hydrateVoiceoverFromStorage();
-    return true;
+    return isCurrentAudio();
   } catch (error) {
-    if (!isCurrentAudio()) return false;
-    store.setMedia({
-      state: 'FAILED',
-      stage: 'idle',
-      progress: 0,
-      error: appError('AUDIO_DECODE_FAILED', error instanceof Error ? error.message : String(error))
-    });
+    if (isCurrentAudio()) store.setMedia({ state: 'FAILED', stage: 'idle', progress: 0, error: appError('AUDIO_DECODE_FAILED', errorMessage(error)) });
     return false;
   }
 }
 
 /* ------------------------ transcription + speech ------------------------ */
 
-function finishGenerationWorker(worker: Worker, id: string): void {
-  if (generationWorker !== worker || activeGenerationId !== id) return;
-  worker.terminate();
-  generationWorker = null;
-  activeGenerationId = null;
-  activeGenerationKind = null;
-}
-
-function showGenerationError(kind: 'transcription' | 'voiceover', id: string, message: string): void {
-  if (activeGenerationId !== id || activeGenerationKind !== kind) return;
-  if (kind === 'transcription') {
-    useEditor.getState().setTranscription({ state: 'FAILED', progress: 0, error: message, message: 'Transcription did not finish.' });
-  } else {
-    useEditor.getState().setVoiceoverJob({ state: 'FAILED', progress: 0, error: message, message: 'Speech generation did not finish.' });
-  }
-  useEditor.getState().notify({ kind: 'error', title: kind === 'transcription' ? 'Subtitle generation failed' : 'Speech generation failed', detail: message });
-}
-
-function bytesProgress(loaded: number, total: number): string {
-  return total > 0 ? `${formatBytes(loaded)} of ${formatBytes(total)}` : `${formatBytes(loaded)} received`;
-}
-
 /** Generate a reviewable, line-timed transcript without uploading the audio. */
 export async function transcribeAudio(model: 'tiny' | 'base', language = 'auto', options: { centre?: boolean; draft?: boolean } = {}): Promise<void> {
   const store = useEditor.getState();
-  const token = reserveGenerationStart();
-  if (!token) {
-    store.notify({ kind: 'warning', title: 'A generation task is already starting or running', detail: 'Wait for it to finish or cancel it first.' });
-    return;
-  }
-  try {
-    await runTranscription(model, language, options);
-  } finally {
-    releaseGenerationStart(token);
-  }
-}
-
-async function runTranscription(model: 'tiny' | 'base', language: string, options: { centre?: boolean; draft?: boolean }): Promise<void> {
-  const store = useEditor.getState();
-  const generationEpoch = projectEpoch;
-  if (generationWorker) {
-    store.notify({ kind: 'warning', title: 'A generation task is already running', detail: 'Wait for it to finish or cancel it first.' });
-    return;
-  }
-  if (!store.project.audio || store.audioMissing) {
-    store.setTranscription({ state: 'FAILED', progress: 0, error: 'Import or relink the original audio track before generating subtitles.', message: 'Audio is required.' });
-    return;
-  }
-  const projectId = store.project.id;
-  const audioHash = store.project.audio.contentHash;
-  if (!decoded && !(await hydrateAudioFromStorage())) {
-    const latest = useEditor.getState();
-    if (generationEpoch === projectEpoch && latest.project.id === projectId && latest.project.audio?.contentHash === audioHash) {
-      store.setTranscription({ state: 'FAILED', progress: 0, error: 'The project audio could not be loaded from local storage.', message: 'Audio is unavailable.' });
-    }
-    return;
-  }
-  if (generationEpoch !== projectEpoch) return;
-  const latestBeforeModel = useEditor.getState();
-  if (latestBeforeModel.project.id !== projectId || latestBeforeModel.project.audio?.contentHash !== audioHash) {
-    store.setTranscription({ state: 'CANCELLED', progress: 0, message: 'The project audio changed before transcription started.', error: null });
-    return;
-  }
-  let modelBundle: SelectedWhisperModel;
-  try {
-    modelBundle = await selectBundledWhisperModel(model);
-  } catch (error) {
-    const latest = useEditor.getState();
-    if (generationEpoch === projectEpoch && latest.project.id === projectId && latest.project.audio?.contentHash === audioHash) {
-      const detail = error instanceof Error ? error.message : String(error);
-      store.setTranscription({ state: 'FAILED', progress: 0, message: 'The bundled Whisper model is unavailable.', error: detail, result: null });
-      store.notify({ kind: 'error', title: 'Subtitle generation failed', detail });
-    }
-    return;
-  }
-  if (generationEpoch !== projectEpoch) return;
-  const latestBeforeWorker = useEditor.getState();
-  if (latestBeforeWorker.project.id !== projectId || latestBeforeWorker.project.audio?.contentHash !== audioHash) {
-    store.setTranscription({ state: 'CANCELLED', progress: 0, message: 'The project audio changed before transcription started.', error: null });
-    return;
-  }
-  const audio = decoded;
-  if (!audio) return;
-  const id = newId('asr');
-  let worker: Worker;
-  try {
-    worker = new Worker(new URL('./workers/transcribe.worker.ts', import.meta.url), { type: 'module' });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    store.setTranscription({ state: 'FAILED', progress: 0, message: 'The local transcription worker could not start.', error: detail, result: null });
-    store.notify({ kind: 'error', title: 'Subtitle generation failed', detail });
-    return;
-  }
-  const samples = audio.pcm.slice();
-  const side = options.centre && audio.channels === 2 ? new Float32Array(samples.length) : undefined;
-  if (side) for (let i = 0; i < side.length; i++) side[i] = (audio.interleaved[i*2]! - audio.interleaved[i*2+1]!) / 2;
-  generationWorker = worker;
-  activeGenerationId = id;
-  activeGenerationKind = 'transcription';
+  const controller = reserveGeneration('transcription');
+  if (!controller) return;
+  const { signal } = controller;
+  const epoch = projectEpoch;
+  const audioId = store.project.audio?.assetId;
+  const isCurrent = () => epoch === projectEpoch && useEditor.getState().project.audio?.assetId === audioId;
   store.setTranscription({ state: 'PREPARING', progress: 0, message: 'Preparing local transcription…', error: null, result: null });
-
-  worker.onmessage = (event: MessageEvent<WhisperWorkerMessage>) => {
-    const message = event.data;
-    if (message.id !== id || activeGenerationId !== id || activeGenerationKind !== 'transcription') return;
-    const current = useEditor.getState();
-
-    if (message.type === 'MODEL_READY') {
-      if (message.version && message.url && message.bundleId) {
-        rememberInstalledModel('whisper', model, {
-          version: message.version,
-          url: message.url,
-          bundleId: message.bundleId,
-          bytes: message.bytes ?? modelBundle.bytes,
-          sha256: message.sha256 ?? modelBundle.sha256
-        });
-      }
-      return;
-    }
-    if (message.type === 'STATUS') {
-      const state: GenerationState = message.state === 'DOWNLOADING' ? 'DOWNLOADING' : message.state === 'LOADING' ? 'LOADING' : 'RUNNING';
-      const progress = message.state === 'LOADING' ? Math.max(current.transcription.progress, 0.72) : current.transcription.progress;
-      store.setTranscription({ state, progress, message: message.message ?? 'Transcribing audio…', error: null });
-      return;
-    }
-    if (message.type === 'DOWNLOAD_PROGRESS') {
-      const ratio = message.total && message.total > 1 ? Math.max(0, Math.min(1, message.loaded! / message.total)) : 1;
-      store.setTranscription({
-        state: 'DOWNLOADING',
-        progress: message.total && message.total > 1 ? ratio * 0.68 : Math.max(current.transcription.progress, 0.68),
-        message: message.total && message.total > 1 ? `Loading bundled Whisper model · ${bytesProgress(message.loaded ?? 0, message.total)}` : 'Whisper model is cached locally.',
-        error: null
-      });
-      return;
-    }
-    if (message.type === 'TRANSCRIBE_PROGRESS') {
-      const fraction = Math.max(0, Math.min(1, message.progress ?? 0));
-      store.setTranscription({ state: 'RUNNING', progress: 0.72 + fraction * 0.28, message: `Transcribing · ${Math.round(fraction * 100)}%`, error: null });
-      return;
-    }
-    if (message.type === 'ERROR') {
-      showGenerationError('transcription', id, message.message ?? 'The local Whisper model could not transcribe this audio.');
-      finishGenerationWorker(worker, id);
-      return;
-    }
-    if (message.type === 'CANCELLED') {
-      store.setTranscription({ state: 'CANCELLED', progress: 0, message: 'Transcription cancelled.', error: null });
-      finishGenerationWorker(worker, id);
-      return;
-    }
-    if (message.type !== 'RESULT') return;
-
-    finishGenerationWorker(worker, id);
+  try {
+    if (!audioId || store.audioMissing) throw new Error('Import or relink the original audio track before generating subtitles.');
+    if (!getDecodedAudio() && !(await hydrateAudioFromStorage())) throw new Error('The project audio could not be loaded from local storage.');
+    if (!isCurrent()) return;
+    const audio = getDecodedAudio();
+    if (!audio) throw new Error('The project audio is unavailable.');
+    const result = await recognizeAudio(audio, { model, language, centre: options.centre }, signal,
+      status => { if (isCurrent()) store.setTranscription(status); });
+    signal.throwIfAborted();
+    if (!isCurrent()) return;
     const latest = useEditor.getState();
-    if (latest.project.id !== projectId || latest.project.audio?.contentHash !== audioHash) {
-      store.setTranscription({ state: 'CANCELLED', progress: 0, message: 'The project audio changed before transcription finished.', error: null, result: null });
-      return;
+    if (options.draft && !latest.project.lyrics.lines.length) {
+      latest.setLyricsFromTranscript(result.cues, true);
+      store.setTranscription({ state: 'COMPLETE', progress: 1, message: 'Editable lyric video draft ready.', error: null, result: null });
+      store.notify({ kind: 'success', title: 'Lyric video draft ready', detail: 'Review uncertain timings or change the treatment under Design.' });
+      await persist();
+    } else store.setTranscription({ state: 'COMPLETE', progress: 1,
+      message: `Transcript ready · ${result.cues.length} timed ${result.cues.length === 1 ? 'line' : 'lines'}${result.language ? ` · ${result.language}` : ''}`, error: null, result });
+  } catch (error) {
+    if (!isCurrent()) return;
+    if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      store.setTranscription({ state: 'CANCELLED', progress: 0, message: 'Transcription cancelled.', error: null, result: null });
+    } else {
+      store.setTranscription({ state: 'FAILED', progress: 0, message: 'Transcription did not finish.', error: errorMessage(error), result: null });
+      store.notify({ kind: 'error', title: 'Subtitle generation failed', detail: errorMessage(error) });
     }
-    const durationUs = latest.project.audio?.durationUs ?? audio.durationUs;
-    let cues = whisperSegmentsToCues(message.segments ?? [], durationUs);
-    if (cues.length === 0 && message.text) {
-      const fallback = untimedTranscriptCue(message.text, durationUs);
-      if (fallback) cues = [fallback];
-    }
-    if (cues.length === 0) {
-      store.setTranscription({ state: 'FAILED', progress: 0, message: 'No speech was detected.', error: 'Whisper returned no readable lyric lines.', result: null });
-      return;
-    }
-    if (options.draft && latest.project.lyrics.lines === store.project.lyrics.lines && !latest.project.lyrics.lines.length) {
-      latest.setLyricsFromTranscript(cues, true);
-      latest.setTranscription({ state: 'COMPLETE', progress: 1, message: 'Editable lyric video draft ready.', error: null, result: null });
-      latest.notify({ kind: 'success', title: 'Lyric video draft ready', detail: 'Review uncertain timings or change the treatment under Design.' });
-      void persist();
-      return;
-    }
-    store.setTranscription({
-      state: 'COMPLETE',
-      progress: 1,
-      message: `Transcript ready · ${cues.length} timed line${cues.length === 1 ? '' : 's'}${message.language ? ` · ${message.language}` : ''}`,
-      error: null,
-      result: { cues, language: message.language ?? null }
-    });
-  };
-
-  worker.onerror = (event) => {
-    showGenerationError('transcription', id, event.message || 'The transcription worker stopped unexpectedly.');
-    finishGenerationWorker(worker, id);
-  };
-  worker.postMessage({ type: 'TRANSCRIBE', id, samples, side, sampleRate: audio.sampleRate, model, modelBundle, language }, side ? [samples.buffer,side.buffer] : [samples.buffer]);
+  } finally {
+    if (activeGeneration?.controller === controller) activeGeneration = null;
+  }
 }
 
-export function cancelTranscription(): void {
-  if (activeGenerationKind === 'transcription') stopActiveGeneration();
-}
+export function cancelTranscription(): void { stopActiveGeneration('transcription'); }
 
 export async function applyGeneratedTranscript(): Promise<void> {
   const store = useEditor.getState();
@@ -944,22 +619,23 @@ export function dismissGeneratedTranscript(): void {
 /** Load the generated WAV asset for playback/export after a project is reopened. */
 export async function hydrateVoiceoverFromStorage(): Promise<boolean> {
   const store = useEditor.getState();
-  const projectId = store.project.id;
   const runtimeEpoch = projectEpoch;
   const meta = store.project.voiceover;
   if (!meta) {
     voiceoverAudio = null;
+    if (!store.project.audio) store.setAnalysis({ peaks: null, spectrum: null, beatGrid: null });
     store.setVoiceoverJob({ state: 'IDLE', progress: 0, message: '', error: null, available: false });
     syncVoiceoverPlayback();
     return false;
   }
   const isCurrentVoiceover = () => {
     const current = useEditor.getState();
-    return projectEpoch === runtimeEpoch && current.project.id === projectId && current.project.voiceover?.assetId === meta.assetId;
+    return projectEpoch === runtimeEpoch && current.project.voiceover?.assetId === meta.assetId;
   };
   if (voiceoverAudio?.assetId === meta.assetId) {
     store.setVoiceoverJob({ state: 'COMPLETE', progress: 1, message: 'Generated voiceover is available locally.', error: null, available: true });
     syncVoiceoverPlayback();
+    if (!store.project.audio && !store.peaks) void analyseStandaloneVoiceover(voiceoverAudio, runtimeEpoch);
     return true;
   }
 
@@ -989,7 +665,7 @@ export async function hydrateVoiceoverFromStorage(): Promise<boolean> {
     store.setVoiceoverJob({ state: 'COMPLETE', progress: 1, message: 'Generated voiceover is available locally.', error: null, available: true });
     syncVoiceoverPlayback();
     if (!useEditor.getState().project.audio) {
-      void analyseStandaloneVoiceover(mono, wav.sampleRate, projectId, runtimeEpoch);
+      void analyseStandaloneVoiceover(voiceoverAudio, runtimeEpoch);
     }
     return true;
   } catch (error) {
@@ -1000,286 +676,55 @@ export async function hydrateVoiceoverFromStorage(): Promise<boolean> {
   }
 }
 
-export interface GenerateVoiceoverOptions {
-  /** `'sequential'` times each visual scene directly from its synthesized audio duration. */
-  mode?: VoiceoverMode;
-  /** Pause between consecutive scenes in milliseconds when `mode === 'sequential'`. */
-  pauseMs?: number;
-  /** Optional second Piper voice for lines assigned to Speaker 'B'. */
-  voiceIdB?: string | null;
-}
-
-/** Synthesize script scenes or timed lyrics as one locally stored voiceover track. */
+/** Synthesize and save a voiceover for the currently applied cut. */
 export async function generateVoiceover(voiceId: string, options: GenerateVoiceoverOptions = {}): Promise<void> {
   const store = useEditor.getState();
-  const token = reserveGenerationStart();
-  if (!token) {
-    store.notify({ kind: 'warning', title: 'A generation task is already starting or running', detail: 'Wait for it to finish or cancel it first.' });
-    return;
-  }
+  const controller = reserveGeneration('voiceover');
+  if (!controller) return;
+  const { signal } = controller;
+  const epoch = projectEpoch;
+  const audioId = store.project.audio?.assetId;
+  const isCurrent = () => projectEpoch === epoch && audioId === useEditor.getState().project.audio?.assetId;
   try {
-    await runVoiceoverGeneration(voiceId, options);
-  } finally {
-    releaseGenerationStart(token);
-  }
-}
-
-async function runVoiceoverGeneration(voiceId: string, options: GenerateVoiceoverOptions = {}): Promise<void> {
-  const store = useEditor.getState();
-  if (generationWorker) {
-    store.notify({ kind: 'warning', title: 'A generation task is already running', detail: 'Wait for it to finish or cancel it first.' });
-    return;
-  }
-  const project = store.project;
-  const mode: VoiceoverMode = options.mode ?? (project.audio ? 'timed' : 'sequential');
-  const pauseMs = Math.max(0, Math.min(5000, Math.round(options.pauseMs ?? 300)));
-  const rawLines = project.lyrics.lines.filter((line) => line.text.trim().length > 0 && !isInstrumentalMarker(line.text));
-  const lines = rawLines.map((line) => ({
-    id: line.id,
-    text: line.scene ? spokenTextForScene(line) : line.text,
-    startUs: Math.max(0, line.start),
-    speaker: line.speaker
-  }));
-  if (lines.length === 0) {
-    store.setVoiceoverJob({ state: 'FAILED', progress: 0, message: 'Add readable script or lyric lines before generating speech.', error: 'There are no lines to speak.' });
-    return;
-  }
-  const hasSpeakerB = lines.some((l) => l.speaker === 'B');
-  const voiceIdB = hasSpeakerB && options.voiceIdB && options.voiceIdB !== voiceId ? options.voiceIdB : null;
-  const projectId = project.id;
-  const generationEpoch = projectEpoch;
-  const sourceSignature = voiceoverSourceSignature(project.lyrics.lines, { voiceIdB });
-  const durationUs = Math.max(project.audio?.durationUs ?? 0, ...project.lyrics.lines.map((line) => line.end));
-  let modelBundle: SelectedPiperModel;
-  let modelBundleB: SelectedPiperModel | null = null;
-  try {
-    modelBundle = await selectBundledPiperModel(voiceId);
-    if (voiceIdB) {
-      modelBundleB = await selectBundledPiperModel(voiceIdB);
-    }
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    const current = useEditor.getState();
-    if (current.project.id === projectId && projectEpoch === generationEpoch) {
-      store.setVoiceoverJob({ state: 'FAILED', progress: 0, message: 'The bundled Piper voice is unavailable.', error: detail, available: false });
-      store.notify({ kind: 'error', title: 'Speech generation failed', detail });
-    }
-    return;
-  }
-  const latestBeforeWorker = useEditor.getState();
-  if (
-    latestBeforeWorker.project.id !== projectId ||
-    projectEpoch !== generationEpoch ||
-    voiceoverSourceSignature(latestBeforeWorker.project.lyrics.lines, { voiceIdB }) !== sourceSignature
-  ) {
-    if (latestBeforeWorker.project.id === projectId && projectEpoch === generationEpoch) {
-      store.setVoiceoverJob({ state: 'CANCELLED', progress: 0, message: 'Lines changed before speech generation started.', error: null });
-    }
-    return;
-  }
-  if (generationWorker) {
-    store.notify({ kind: 'warning', title: 'A generation task is already running', detail: 'Wait for it to finish or cancel it first.' });
-    return;
-  }
-  const id = newId('tts');
-  let worker: Worker;
-  try {
-    worker = new Worker(new URL('./workers/voiceover.worker.ts', import.meta.url), { type: 'module' });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    store.setVoiceoverJob({ state: 'FAILED', progress: 0, message: 'The local speech worker could not start.', error: detail, available: false });
-    store.notify({ kind: 'error', title: 'Speech generation failed', detail });
-    return;
-  }
-  const isCurrentGeneration = () => projectEpoch === generationEpoch && useEditor.getState().project.id === projectId;
-  generationWorker = worker;
-  activeGenerationId = id;
-  activeGenerationKind = 'voiceover';
-  store.setVoiceoverJob({ state: 'PREPARING', progress: 0, message: 'Preparing local speech generation…', error: null });
-
-  const fail = (message: string) => {
-    showGenerationError('voiceover', id, message);
-    finishGenerationWorker(worker, id);
-  };
-
-  worker.onmessage = (event: MessageEvent<VoiceoverWorkerMessage>) => {
-    const message = event.data;
-    if (message.id !== id || activeGenerationId !== id || activeGenerationKind !== 'voiceover') return;
-    if (message.type === 'MODEL_READY') {
-      const targetVoice = message.voiceId ?? voiceId;
-      const targetBundle = targetVoice === voiceIdB && modelBundleB ? modelBundleB : modelBundle;
-      if (targetBundle.allowFetch && message.version && message.url && message.bundleId) {
-        rememberInstalledModel('piper', targetVoice, {
-          version: message.version,
-          url: message.url,
-          bundleId: message.bundleId,
-          bytes: message.bytes ?? targetBundle.bytes
-        });
+    const request = voiceoverRequest(store.project, voiceId, options);
+    const signature = voiceoverSourceSignature(store.project.lyrics.lines, request);
+    const assertSource = () => {
+      signal.throwIfAborted();
+      const project = useEditor.getState().project;
+      if (!isCurrent() || voiceoverSourceSignature(project.lyrics.lines, request) !== signature) {
+        throw new Error('Lines or audio changed during speech generation. Generate again for the new cut.');
       }
-      return;
-    }
-    if (message.type === 'STATUS') {
-      const state: GenerationState = message.state === 'DOWNLOADING' ? 'DOWNLOADING' : message.state === 'SYNTHESIZING' ? 'RUNNING' : 'PREPARING';
-      const progress = message.state === 'SYNTHESIZING' ? Math.max(useEditor.getState().voiceoverJob.progress, 0.25) : useEditor.getState().voiceoverJob.progress;
-      store.setVoiceoverJob({ state, progress, message: message.message ?? 'Generating speech…', error: null });
-      return;
-    }
-    if (message.type === 'MODEL_PROGRESS') {
-      const ratio = message.total && message.total > 1 ? Math.max(0, Math.min(1, (message.loaded ?? 0) / message.total)) : 0;
-      store.setVoiceoverJob({
-        state: 'DOWNLOADING',
-        progress: message.total && message.total > 1 ? ratio * 0.25 : Math.max(useEditor.getState().voiceoverJob.progress, 0.08),
-        message: message.total && message.total > 1 ? `Downloading voice model · ${bytesProgress(message.loaded ?? 0, message.total)}` : 'Loading the cached voice model…',
-        error: null
-      });
-      return;
-    }
-    if (message.type === 'LINE_PROGRESS') {
-      const completed = message.completed ?? 0;
-      const total = Math.max(1, message.total ?? 1);
-      store.setVoiceoverJob({ state: 'RUNNING', progress: 0.25 + (completed / total) * 0.7, message: `Generating line ${completed} of ${total}…`, error: null });
-      return;
-    }
-    if (message.type === 'ERROR') {
-      fail(message.message ?? 'Piper could not generate this voiceover.');
-      return;
-    }
-    if (message.type === 'CANCELLED') {
+      return project;
+    };
+    const voice = await synthesizeVoiceover(request, signal, status => { if (isCurrent()) store.setVoiceoverJob({ ...status, error: null }); });
+    const current = assertSource();
+    store.setVoiceoverJob({ state: 'SAVING', progress: 0.96, message: 'Saving the WAV locally…', error: null });
+    const asset = await prepareVoiceoverAsset(current, voice, signal);
+    assertSource();
+    await saveAsset(asset.record, asset.payload);
+    const next = attachVoiceover(assertSource(), voice, asset.record);
+    voiceoverAudio = { pcm: voice.pcm, sampleRate: voice.sampleRate, assetId: asset.record.id };
+    const synced = voice.mode === 'sequential';
+    store.commit(synced ? 'Generate & sync speech voiceover' : 'Generate speech voiceover', () => next);
+    store.setVoiceoverJob({ state: 'COMPLETE', progress: 1, message: synced
+      ? `Synced ${voice.lineCount} scenes to local voiceover.` : `Generated speech for ${voice.lineCount} lines.`, error: null, available: true });
+    store.notify({ kind: 'success', title: synced ? 'Scenes synced to speech' : 'Voiceover generated', detail: 'Press Play to review it on the timeline.' });
+    await persist();
+  } catch (error) {
+    if (!isCurrent()) return;
+    if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
       store.setVoiceoverJob({ state: 'CANCELLED', progress: 0, message: 'Speech generation cancelled.', error: null });
-      finishGenerationWorker(worker, id);
-      return;
+    } else {
+      const meta = useEditor.getState().project.voiceover;
+      store.setVoiceoverJob({ state: 'FAILED', progress: 0, message: 'Speech generation did not finish.', error: errorMessage(error), available: !!meta && voiceoverAudio?.assetId === meta.assetId });
+      store.notify({ kind: 'error', title: 'Speech generation failed', detail: errorMessage(error) });
     }
-    if (message.type !== 'RESULT') return;
-
-    finishGenerationWorker(worker, id);
-    void (async () => {
-      try {
-        const latest = useEditor.getState();
-        if (!isCurrentGeneration()) return;
-        if (voiceoverSourceSignature(latest.project.lyrics.lines, { voiceIdB }) !== sourceSignature) {
-          throw new Error('Lines changed while speech was being generated. Run generation again for the updated text or timings.');
-        }
-        const pcm = message.pcm;
-        const sampleRate = message.sampleRate;
-        if (!pcm || !sampleRate || pcm.length === 0) throw new Error('Speech generation returned no audio.');
-        store.setVoiceoverJob({ state: 'SAVING', progress: 0.96, message: 'Saving the WAV locally…', error: null });
-        const wav = encodeWav(pcm, sampleRate, 1);
-        const contentHash = await sha256Hex(await wav.arrayBuffer());
-        const latestAfterHash = useEditor.getState();
-        if (!isCurrentGeneration()) return;
-        if (voiceoverSourceSignature(latestAfterHash.project.lyrics.lines, { voiceIdB }) !== sourceSignature) {
-          throw new Error('Lines changed while the voiceover was being saved. Run generation again for the updated text or timings.');
-        }
-        const fileName = suggestedFileName(latestAfterHash.project, '-voiceover.wav');
-        const record: AssetRecord = {
-          id: `vo_${contentHash.slice(0, 24)}`,
-          kind: 'audio',
-          fileName,
-          mimeType: 'audio/wav',
-          bytes: wav.size,
-          contentHash,
-          createdAt: Date.now()
-        };
-        const saved = await saveAsset(record, wav);
-        const latestAfterSave = useEditor.getState();
-        if (!isCurrentGeneration()) return;
-        if (voiceoverSourceSignature(latestAfterSave.project.lyrics.lines, { voiceIdB }) !== sourceSignature) {
-          throw new Error('Lines changed while the voiceover was being saved. Run generation again for the updated text or timings.');
-        }
-
-        const measuredDurationUs = message.durationUs ?? Math.round((pcm.length / sampleRate) * 1_000_000);
-        const synced =
-          mode === 'sequential' && message.cues && message.cues.length > 0
-            ? applyMeasuredVoiceoverCues(latestAfterSave.project.lyrics.lines, message.cues, { pauseMs })
-            : null;
-        const finalLines = synced ? synced.lines : latestAfterSave.project.lyrics.lines;
-        const finalSignature = voiceoverSourceSignature(finalLines, { voiceIdB });
-
-        const meta: VoiceoverMeta = {
-          assetId: saved.id,
-          fileName: saved.fileName,
-          mimeType: saved.mimeType,
-          bytes: saved.bytes,
-          contentHash: saved.contentHash,
-          sampleRate,
-          durationUs: measuredDurationUs,
-          voiceId,
-          voiceIdB,
-          mode,
-          ...(mode === 'sequential' ? { pauseMs } : {}),
-          sourceSignature: finalSignature,
-          enabled: true,
-          musicGain: latestAfterSave.project.voiceover?.musicGain ?? 0.25,
-          speechGain: latestAfterSave.project.voiceover?.speechGain ?? 1,
-          createdAt: Date.now()
-        };
-        voiceoverAudio = { pcm, sampleRate, assetId: saved.id };
-        engineVoiceoverAssetId = null;
-        store.commit(
-          synced ? 'Generate & sync speech voiceover' : 'Generate speech voiceover',
-          (p) => {
-            const introUs = p.design.intro.enabled ? p.design.intro.durationUs : 0;
-            const outroUs = p.design.outro.enabled ? p.design.outro.durationUs : 0;
-            const syncedEndUs = synced
-              ? Math.max(p.audio?.durationUs ?? 0, introUs + Math.max(measuredDurationUs, synced.totalDurationUs) + outroUs)
-              : p.export.rangeEndUs;
-            return {
-              ...p,
-              lyrics: synced ? { ...p.lyrics, lines: finalLines } : p.lyrics,
-              voiceover: meta,
-              export: synced ? { ...p.export, rangeStartUs: 0, rangeEndUs: syncedEndUs } : p.export
-            };
-          }
-        );
-        syncVoiceoverPlayback();
-        if (!useEditor.getState().project.audio) {
-          void analyseStandaloneVoiceover(pcm, sampleRate, projectId, generationEpoch);
-        }
-        store.setVoiceoverJob({
-          state: 'COMPLETE',
-          progress: 1,
-          message: synced
-            ? `Synced ${message.lineCount ?? lines.length} scenes to local voiceover.`
-            : `Generated speech for ${message.lineCount ?? lines.length} lines.`,
-          error: null,
-          available: true
-        });
-        store.notify({
-          kind: 'success',
-          title: synced ? 'Scenes synced to speech' : 'Voiceover generated',
-          detail: synced
-            ? 'Every scene duration now matches its exact local voiceover. Press Play to preview or Export video.'
-            : 'Preview with Play, adjust the mix below, or include it in the video export.'
-        });
-        await persist();
-      } catch (error) {
-        if (!isCurrentGeneration()) return;
-        const currentMeta = useEditor.getState().project.voiceover;
-        const oldAudioStillAvailable = !!currentMeta && voiceoverAudio?.assetId === currentMeta.assetId;
-        store.setVoiceoverJob({ state: 'FAILED', progress: 0, message: 'Speech generation could not be saved.', error: error instanceof Error ? error.message : String(error), available: oldAudioStillAvailable });
-        store.notify({ kind: 'error', title: 'Could not save voiceover', detail: error instanceof Error ? error.message : String(error) });
-      }
-    })();
-  };
-
-  worker.onerror = (event) => fail(event.message || 'The speech worker stopped unexpectedly.');
-  worker.postMessage({
-    type: 'SPEAK',
-    id,
-    voiceId,
-    voiceIdB,
-    mode,
-    pauseUs: usFromMs(pauseMs),
-    lines,
-    durationUs,
-    modelBundle,
-    modelBundleB
-  });
+  } finally {
+    if (activeGeneration?.controller === controller) activeGeneration = null;
+  }
 }
 
-export function cancelVoiceoverGeneration(): void {
-  if (activeGenerationKind === 'voiceover') stopActiveGeneration();
-}
+export function cancelVoiceoverGeneration(): void { stopActiveGeneration('voiceover'); }
 
 export async function downloadGeneratedVoiceover(): Promise<void> {
   const store = useEditor.getState();
@@ -1312,13 +757,82 @@ export async function removeGeneratedVoiceover(): Promise<void> {
   await persist();
 }
 
+/* ------------------------------- draft build ---------------------------- */
+
+export async function buildProductionDraft(request: DraftRequest, options: {
+  signal: AbortSignal;
+  report: (progress: DraftProgress) => void;
+}): Promise<void> {
+  const store = useEditor.getState();
+  if (activeDraft || activeGeneration || trackIsLoading(store.media.state) || isRenderInProgress(store.render.state)) {
+    throw new Error('Wait for the current import, generation or render to finish before building a draft.');
+  }
+  options.signal.throwIfAborted();
+  const base = store.project;
+  const epoch = projectEpoch;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancel = () => controller.abort(options.signal.reason);
+  options.signal.addEventListener('abort', cancel, { once: true });
+  activeDraft = controller;
+  const unsubscribe = useEditor.subscribe(state => {
+    if (state.project !== base || trackIsLoading(state.media.state)) {
+      controller.abort(new Error('The project or original track changed while building. Start again from the current cut.'));
+    }
+  });
+  let staged: Awaited<ReturnType<typeof stageProductionDraft>> | undefined;
+  let artworkInstalled = false;
+  try {
+    staged = await stageProductionDraft(base, request, { signal,
+      report: progress => { if (!signal.aborted) options.report(progress); }, loadedSong: getDecodedAudio(), spectrum: store.spectrum });
+    signal.throwIfAborted();
+    if (projectEpoch !== epoch || useEditor.getState().project !== base) throw new Error('The project changed while building. No draft was applied.');
+    const { cut, master, voice, music, artwork, notes } = staged;
+    // All input, generation, validation and asset writes succeeded. Commit the
+    // candidate once; the existing editor history owns the inverse and redo.
+    if (master && cut.audio) installMasterAudio(cut.audio.assetId, master);
+    if (voice && cut.voiceover) voiceoverAudio = { pcm: voice.pcm, sampleRate: voice.sampleRate, assetId: cut.voiceover.assetId };
+    if (music) cacheAudioCuePcm(music.record.id, music.audio);
+    engine?.pause();
+    unsubscribe();
+    store.commit('Build draft', () => cut);
+    if (master) updateMasterAnalysis(master);
+    else if (store.media.error && (!cut.audio || getDecodedAudio())) {
+      store.setMedia({ state: cut.audio ? 'READY' : 'IDLE', stage: 'idle', progress: cut.audio ? 1 : 0, error: null });
+    }
+    if (artwork) {
+      cacheImageAsset(artwork.record.id, artwork.image);
+      artworkInstalled = true;
+    }
+    if (request.source.kind !== 'current') {
+      if (request.source.kind === 'song') dismissGeneratedTranscript();
+      store.stopTapSync();
+      store.setSelection(cut.lyrics.lines[0] ? [cut.lyrics.lines[0].id] : []);
+      clearLoopRegion();
+      const first = cut.lyrics.lines[0];
+      if (first) seekTo(lyricCompositionTime(cut, first.start + Math.min(usFromMs(400), (first.end - first.start) / 3)));
+    }
+    void hydrateImagesFromStorage();
+    store.notify({ kind: 'success', title: 'Draft ready to review', detail: notes.join(' ') || 'Review timing, then check the preview. Nothing has been exported.' });
+    void persist();
+  } catch (error) {
+    if (signal.aborted) throw signal.reason;
+    throw error;
+  } finally {
+    unsubscribe();
+    options.signal.removeEventListener('abort', cancel);
+    if (activeDraft === controller) activeDraft = null;
+    if (staged?.artwork && !artworkInstalled) releaseImage(staged.artwork.image);
+  }
+}
+
 /* ------------------------------- playback ------------------------------- */
 
 export async function togglePlayback(): Promise<void> {
   const store = useEditor.getState();
   const player = ensureEngine();
   if (store.project.audio) {
-    if (!decoded) {
+    if (!getDecodedAudio()) {
       const ok = await hydrateAudioFromStorage();
       if (!ok) return;
     }
@@ -1340,6 +854,12 @@ export async function togglePlayback(): Promise<void> {
   if (!started && player.currentState === 'blocked') {
     store.setMedia({ ...store.media, error: appError('AUDIOCONTEXT_BLOCKED') });
   }
+}
+
+export function pausePlayback(): void {
+  if (engine?.currentState !== 'playing') return;
+  engine.pause();
+  useEditor.getState().setPlayhead(engine.positionUs);
 }
 
 export function seekTo(timeUs: number): void {
@@ -1380,227 +900,164 @@ export function buildCurrentScene(pixelRatio = 1) {
   const scene = buildScene(state.project, {
     spectrum: state.spectrum,
     beatGrid: state.beatGrid,
-    assets: { images: sceneImages },
+    assets: { images: new Map(sceneImages) },
     pixelRatio,
     durationUs: null
   });
   return { scene, measure };
 }
 
-export function estimateCurrentExport() {
-  const { project } = useEditor.getState();
-  return estimateRender(project.export);
+/** Resolve the same local images and typefaces used by delivery, with no encoder or audio requirement. */
+export async function prepareFrameReview(project: Project, signal: AbortSignal) {
+  const epoch = projectEpoch;
+  const checkCurrent = () => {
+    signal.throwIfAborted();
+    if (epoch !== projectEpoch || useEditor.getState().project !== project) throw new Error('The cut changed. Reopen frame review to refresh it.');
+  };
+  checkCurrent();
+  await hydrateImagesFromStorage();
+  checkCurrent();
+  const result = buildCurrentScene();
+  await prepareSceneFonts(result.scene);
+  checkCurrent();
+  return result;
 }
 
-async function decodeProjectAudioCueLayers(project: Project, isCurrent: () => boolean): Promise<AudioLayerInput[]> {
+async function resolveAudioForExport(placements: AudioPlacement[], signal: AbortSignal): Promise<AudioLayerInput[]> {
+  const cues = new Map<string, Pick<AudioLayerInput, 'samples' | 'sampleRate' | 'channels'>>();
   const layers: AudioLayerInput[] = [];
-  for (const cue of project.audioCues) {
-    if (!cue.enabled || !isAudioBusAudible(project.audioBuses, cue.role)) continue;
-    const bus = project.audioBuses[cue.role];
-    if (!isCurrent()) throw new ExportError('Export was cancelled.', 'CANCELLED');
+  for (const placement of placements) {
+    const { assetId, fileName, kind } = placement;
+    signal.throwIfAborted();
     try {
-      const payload = await getAssetPayload(cue.assetId);
-      if (!payload) throw new Error(`Audio asset “${cue.fileName}” is missing.`);
-      const buffer = payload instanceof ArrayBuffer ? payload : await payload.arrayBuffer();
-      const audio = await decodeAudioFile(buffer, { formatHint: extensionOf(cue.fileName), mimeType: '' });
-      if (!isCurrent()) throw new ExportError('Export was cancelled.', 'CANCELLED');
-      layers.push({
-        samples: audio.interleaved, sampleRate: audio.sampleRate, channels: audio.channels,
-        timelineStartUs: cue.startUs, role: cue.role, durationUs: cue.durationUs, gain: effectiveAudioBusGain(cue.gain, bus.gain), sourceInUs: cue.sourceInUs,
-        sourceOutUs: cue.sourceOutUs, fadeInUs: cue.fadeInUs, fadeOutUs: cue.fadeOutUs, loop: cue.loop
-      });
+      let pcm: Pick<AudioLayerInput, 'samples' | 'sampleRate' | 'channels'> | undefined;
+      const master = kind === 'song' ? getDecodedAudio() : null;
+      if (master) pcm = { samples: master.interleaved, sampleRate: master.sampleRate, channels: master.channels };
+      if (kind === 'narration' && voiceoverAudio?.assetId === assetId) {
+        pcm = { samples: voiceoverAudio.pcm, sampleRate: voiceoverAudio.sampleRate, channels: 1 };
+      }
+      if (kind === 'cue') {
+        pcm = cues.get(assetId);
+        const cached = audioCuePcmCache.get(assetId);
+        if (!pcm && cached) pcm = { samples: cached.interleaved, sampleRate: cached.sampleRate, channels: cached.channels };
+        if (!pcm) {
+          const payload = await getAssetPayload(assetId);
+          if (!payload) throw new Error('File is not saved in this browser.');
+          const decodedCue = await decodeAudioFile(payload instanceof ArrayBuffer ? payload : await payload.arrayBuffer(), {
+            signal, formatHint: extensionOf(fileName), withSpectrum: false
+          });
+          pcm = { samples: decodedCue.interleaved, sampleRate: decodedCue.sampleRate, channels: decodedCue.channels };
+        }
+        cues.set(assetId, pcm);
+      }
+      if (!pcm?.samples.length || !await hasAsset(assetId)) throw new Error('File is not saved in this browser.');
+      layers.push({ ...placement, ...pcm });
     } catch (error) {
-      if (error instanceof ExportError) throw error;
-      useEditor.getState().notify({ kind: 'warning', title: `Audio cue unavailable: ${cue.fileName}`, detail: error instanceof Error ? error.message : 'The local audio could not be decoded.' });
+      signal.throwIfAborted();
+      throw new ExportError(`Could not use “${fileName}”: ${errorMessage(error)} Restore the media or explicitly disable this audio before rendering.`, 'MISSING_RENDER_MEDIA');
     }
   }
   return layers;
 }
 
-export async function runExport(): Promise<void> {
+export async function runExport(plan: DeliveryPlan, options: { separateWav: boolean; kind?: 'video' | 'proof' }): Promise<void> {
   const store = useEditor.getState();
+  if (exportController || activeDraft || activeTransfer || isRenderInProgress(store.render.state)) return;
+  const { project, settings, frames } = plan;
+  if (store.project !== project) return; // Never deliver a plan from an older snapshot.
+  const kind = options.kind ?? 'video';
   const edge = getEdgeClient();
-  const { project } = store;
-
-  if (project.audio && !decoded) {
-    const ok = await hydrateAudioFromStorage();
-    if (!ok) {
-      store.setRender({ state: 'FAILED', error: appError('NO_AUDIO_FOR_RENDER') });
-      return;
-    }
-  }
-  if (!project.audio && project.voiceover && !voiceoverAudio) {
-    await hydrateVoiceoverFromStorage();
-  }
-  await hydrateImagesFromStorage();
-
-  if (!isExportSupported()) {
-    store.setRender({ state: 'FAILED', error: appError('WEBCODECS_UNAVAILABLE') });
-    edge.track('export_failed', { bucket: 'webcodecs-missing' });
-    return;
-  }
-  if (project.lyrics.lines.length === 0) {
-    store.setRender({ state: 'FAILED', error: appError('LYRICS_EMPTY') });
-    return;
-  }
-
-  const { scene, measure } = buildCurrentScene(1);
-  importController?.abort();
-  exportController?.abort();
   const controller = new AbortController();
   exportController = controller;
   const signal = controller.signal;
-  const exportProjectId = project.id;
-  const exportEpoch = projectEpoch;
-  const isCurrentExport = () => exportController === controller && projectEpoch === exportEpoch && useEditor.getState().project.id === exportProjectId;
-
-  store.setRender({ state: 'QUEUED', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null });
-  edge.track('export_started', { bucket: `${project.export.width}x${project.export.height}` });
-
+  const ownsExport = () => exportController === controller && useEditor.getState().project.id === project.id;
+  const checkCurrent = () => {
+    signal.throwIfAborted();
+    if (!ownsExport() || useEditor.getState().project !== project) throw new ExportError('The cut changed. Check your settings and render it again.', 'CANCELLED');
+  };
+  const unsubscribe = useEditor.subscribe(state => {
+    if (state.project !== project) controller.abort();
+  });
+  releaseExportLater();
+  store.setRender({ kind, state: 'QUEUED', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null });
+  let pendingOutput: Awaited<ReturnType<typeof exportVideo>> | null = null;
   try {
-    const voiceoverMeta = project.voiceover;
-    const voiceoverCurrent = isVoiceoverCurrent(project) && voiceoverAudio?.assetId === voiceoverMeta?.assetId;
-    const includeVoiceover = !!voiceoverMeta?.enabled && voiceoverCurrent && !!voiceoverAudio;
-    if (voiceoverMeta?.enabled && !voiceoverCurrent) {
-      store.notify({
-        kind: 'warning',
-        title: 'Generated speech is out of date or unavailable',
-        detail: project.audio
-          ? 'This export will use the original audio only. Regenerate speech to match the current script.'
-          : 'This export will render silent video. Regenerate speech to include voiceover audio.'
-      });
+    if (plan.placements.length && !plan.audio && !options.separateWav) {
+      throw new ExportError('Enable the separate WAV option in Export, or switch to a browser that can encode audio for this MP4.', 'MP4_AUDIO_UNAVAILABLE');
     }
-
-    const totalTimeline = timelineDurationUs();
-    const exportRangeStartUs = Math.max(0, project.export.rangeStartUs);
-    const maxEndUs = totalTimeline;
-    const rawEnd = project.export.rangeEndUs > exportRangeStartUs ? project.export.rangeEndUs : maxEndUs;
-    const exportRangeEndUs = Math.max(exportRangeStartUs + usFromMs(200), Math.min(rawEnd, Math.max(maxEndUs, rawEnd)));
-
-    let audioForExport: Float32Array | null = null;
-    let exportSampleRate = 48_000;
-    let exportChannels = 1;
-    let audioStartUs = 0;
-    let audioPlan: Awaited<ReturnType<typeof selectMp4Audio>> = null;
-    let compactAudio = false;
-
-    if (project.export.includeAudio) {
-      const cueLayers = await decodeProjectAudioCueLayers(project, isCurrentExport);
-      const layers: AudioLayerInput[] = [...cueLayers];
-      if (project.audio && decoded && isAudioBusAudible(project.audioBuses, 'music')) {
-        layers.push({
-          samples: decoded.interleaved, sampleRate: decoded.sampleRate, channels: decoded.channels,
-          timelineStartUs: 0, role: 'music', gain: effectiveAudioBusGain(includeVoiceover && voiceoverMeta ? voiceoverMeta.musicGain : 1, project.audioBuses.music.gain)
-        });
-      }
-      if (includeVoiceover && voiceoverMeta && voiceoverAudio && isAudioBusAudible(project.audioBuses, 'dialogue')) {
-        layers.push({
-          samples: voiceoverAudio.pcm, sampleRate: voiceoverAudio.sampleRate, channels: 1,
-          timelineStartUs: voiceoverTimelineOffsetUs(project), role: 'dialogue', gain: effectiveAudioBusGain(voiceoverMeta.speechGain, project.audioBuses.dialogue.gain)
-        });
-      }
-      if (layers.length > 0) {
-        exportSampleRate = decoded?.sampleRate ?? (includeVoiceover && voiceoverAudio ? voiceoverAudio.sampleRate : cueLayers[0]?.sampleRate ?? 48_000);
-        exportChannels = decoded?.channels ?? 1;
-        audioPlan = await selectMp4Audio(exportSampleRate, exportChannels, project.export.audioBitrate, exportChannels === 1 && !decoded);
-        if (signal.aborted || !isCurrentExport()) throw new ExportError('Export was cancelled.', 'CANCELLED');
-        audioForExport = mixAudioLayers({
-          layers, sampleRate: exportSampleRate, channels: exportChannels,
-          rangeStartUs: exportRangeStartUs, rangeEndUs: exportRangeEndUs,
-          ducking: project.audioBuses.music.ducking
-        });
-        audioStartUs = exportRangeStartUs;
-        compactAudio = true;
-      }
-    }
-
-    const hasIntendedAudio = audioForExport !== null;
-    if (hasIntendedAudio && !audioPlan) {
-      store.notify({
-        kind: 'warning',
-        title: 'Audio will be exported separately',
-        detail: 'No supported MP4 audio encoder was found for this track. You will get a silent MP4 and a separate WAV to combine in a video editor.'
-      });
-    }
-
-    if (audioPlan?.codec === 'opus') {
-      store.notify({ kind: 'info', title: 'Using Opus audio in MP4', detail: 'AAC is unavailable on this device. The MP4 will include an Opus soundtrack; older players may not support it.' });
-    }
-    const output = await exportVideo({
-      scene,
-      interleaved: hasIntendedAudio && audioPlan ? audioForExport : null,
-      sampleRate: exportSampleRate,
-      channels: exportChannels,
-      width: project.export.width,
-      height: project.export.height,
-      fps: project.export.fps,
-      videoBitrate: project.export.videoBitrate,
-      audioBitrate: project.export.audioBitrate,
-      codec: project.export.codec,
-      audioCodec: hasIntendedAudio && audioPlan ? audioPlan.codec : null,
-      rangeStartUs: exportRangeStartUs,
-      rangeEndUs: exportRangeEndUs,
-      audioStartUs,
-      renderOptions: { measure, showHeat: false },
-      signal,
-      onCodecFallback: (actual) => store.notify({ kind: 'info', title: `Using ${actual.toUpperCase()} video`,
-        detail: `This device cannot encode the requested ${project.export.codec.toUpperCase()} settings. Your project settings have not changed.` }),
-      onProgress: (progress) => {
-        if (!isCurrentExport()) return;
-        store.setRender({
-          state: progress.state,
-          progress: progress.framesTotal > 0 ? progress.framesDone / progress.framesTotal : 0,
-          framesDone: progress.framesDone,
-          framesTotal: progress.framesTotal,
-          etaSeconds: Math.round(progress.etaSeconds),
-          error: null
-        });
-      }
-    });
-
-    if (signal.aborted || !isCurrentExport()) throw new ExportError('Export was cancelled.', 'CANCELLED');
-    const fileName = project.export.fileName.trim()
-      ? sanitizeFileName(project.export.fileName.trim(), 'video') + '.mp4'
-      : suggestedFileName(project, '.mp4');
-
-    store.setRender({
-      state: 'COMPLETE',
-      progress: 1,
-      result: { blob: output.blob, fileName, bytes: output.bytes, frames: output.frames },
-      error: null
-    });
-    downloadBlob(output.blob, fileName);
-
-    if (hasIntendedAudio && !audioPlan && audioForExport) {
-      const startSample = compactAudio ? 0 : Math.floor((exportRangeStartUs / 1_000_000) * exportSampleRate);
-      const endSample = compactAudio
-        ? Math.floor(audioForExport.length / exportChannels)
-        : Math.floor((exportRangeEndUs / 1_000_000) * exportSampleRate);
-      downloadBlob(encodeWav(audioForExport, exportSampleRate, exportChannels, startSample, endSample), suggestedFileName(project, '.wav'));
-    }
-
-    edge.track('export_completed', { bucket: `${project.export.width}x${project.export.height}`, outcome: 'success' });
-    store.notify({ kind: 'success', title: 'Export complete', detail: `${fileName} — ${output.frames} frames.` });
-  } catch (error) {
-    if (signal.aborted || !isCurrentExport()) {
-      if (projectEpoch === exportEpoch && useEditor.getState().project.id === exportProjectId) store.setRender({ state: 'CANCELLED', error: appError('CANCELLED') });
+    if (project.audio && !getDecodedAudio()) await hydrateAudioFromStorage();
+    if (plan.placements.some(p => p.kind === 'narration') && voiceoverAudio?.assetId !== project.voiceover?.assetId) await hydrateVoiceoverFromStorage();
+    await hydrateImagesFromStorage();
+    checkCurrent();
+    const blocker = productionRenderBlocker(project, { audioMissing: !getDecodedAudio(),
+      voiceoverAvailable: !!voiceoverAudio && voiceoverAudio.assetId === project.voiceover?.assetId,
+      startUs: frames.startUs, endUs: frames.endUs });
+    if (blocker) {
+      store.setRender({ state: 'FAILED', error: appError(blocker) });
+      edge.track('export_failed', { bucket: blocker, outcome: 'failure' });
       return;
     }
-    const code: ErrorCode =
-      error instanceof ExportError ? error.code === 'OUT_OF_MEMORY' ? 'OUT_OF_MEMORY' : error.code === 'CANCELLED' ? 'CANCELLED' : 'ENCODER_FAILED' : 'ENCODER_FAILED';
-    store.setRender({ state: 'FAILED', error: appError(code, error instanceof Error ? error.message : String(error)) });
+    for (const id of collectPlacedArtwork(project)) {
+      if (!sceneImages.has(id) || !await hasAsset(id)) {
+        throw new ExportError('Artwork used by this cut is missing or unreadable. Open a backup with media, or replace/remove the missing image before rendering.', 'MISSING_RENDER_MEDIA');
+      }
+    }
+    const layers = await resolveAudioForExport(plan.placements, signal);
+    checkCurrent();
+    const mixer = layers.length > 0 ? createAudioMixer({ layers, sampleRate: plan.sampleRate, channels: plan.channels,
+      rangeStartUs: frames.startUs, rangeEndUs: frames.endUs, ducking: project.audioBuses.music.ducking }) : null;
+    const separate = mixer && !plan.audio ? await encodeWavBlocks(mixer, plan.sampleRate, plan.channels, signal) : null;
+    checkCurrent();
+    const { scene, measure } = buildCurrentScene();
+    edge.track('export_started', { bucket: `${settings.width}x${settings.height}` });
+    const output = pendingOutput = await exportVideo({
+      scene, measure, frames, signal,
+      audio: plan.audio ? mixer : null, sampleRate: plan.sampleRate, channels: plan.channels, audioCodec: plan.audio?.codec ?? null,
+      codec: settings.codec, videoPlan: plan.video, width: settings.width, height: settings.height,
+      videoBitrate: settings.videoBitrate, audioBitrate: settings.audioBitrate,
+      onProgress: progress => {
+        if (!ownsExport() || signal.aborted) return;
+        store.setRender({ state: progress.state, progress: progress.framesTotal ? progress.framesDone / progress.framesTotal : 0,
+          framesDone: progress.framesDone, framesTotal: progress.framesTotal, etaSeconds: Math.round(progress.etaSeconds), error: null });
+      }
+    });
+    checkCurrent();
+    const suffix = kind === 'proof' ? `-proof-f${frames.firstFrame}` : '';
+    const fileName = settings.fileName.trim() ? sanitizeFileName(settings.fileName.trim(), 'lyric-video') + suffix + '.mp4'
+      : suggestedFileName(project, suffix + '.mp4');
+    const result = { ...output, fileName, format: plan.format, startUs: frames.startUs, endUs: frames.endUs,
+      sidecar: separate ? { blob: separate, fileName: fileName.replace(/\.mp4$/, '.wav') } : null };
+    store.setRender({ state: 'COMPLETE', progress: 1, result, error: null });
+    pendingOutput = null;
+    downloadBlob(output.blob, fileName);
+    if (result.sidecar) downloadBlob(result.sidecar.blob, result.sidecar.fileName);
+    edge.track('export_completed', { bucket: `${settings.width}x${settings.height}`, outcome: 'success' });
+    store.notify({ kind: 'success', title: kind === 'proof' ? 'Proof complete' : 'Export complete', detail: `${plan.format} · ${output.frames} frames.` });
+  } catch (error) {
+    if (signal.aborted || (error instanceof ExportError && error.code === 'CANCELLED')) {
+      if (pendingOutput) { await pendingOutput.release(); pendingOutput = null; }
+      if (ownsExport()) store.setRender({ state: 'CANCELLED', error: appError('CANCELLED') });
+      return;
+    }
+    const code: ErrorCode = error instanceof ExportError ? error.code : 'ENCODER_FAILED';
+    store.setRender({ state: 'FAILED', error: appError(code, errorMessage(error)) });
     edge.track('export_failed', { bucket: code, outcome: 'failure' });
+  } finally {
+    unsubscribe();
+    if (pendingOutput) await pendingOutput.release();
+    if (exportController === controller) exportController = null;
   }
 }
 
 export function cancelExport(): void {
   exportController?.abort();
-  useEditor.getState().setRender({ state: 'CANCELLED', error: appError('CANCELLED') });
 }
 
 export function downloadExportResult(): void {
   const result = useEditor.getState().render.result;
-  if (result) downloadBlob(result.blob, result.fileName);
+  if (!result) return;
+  downloadBlob(result.blob, result.fileName);
+  if (result.sidecar) downloadBlob(result.sidecar.blob, result.sidecar.fileName);
 }
 
 /* ------------------------------- file I/O ------------------------------- */
@@ -1611,9 +1068,11 @@ export function downloadText(content: string, fileName: string, mimeType: string
 
 export function exportSubtitle(format: SubtitleFormat): void {
   const store = useEditor.getState();
-  const extension = format === 'json' ? '.json' : format === 'ass' ? '.ass' : format === 'srt' ? '.srt' : format === 'vtt' ? '.vtt' : '.lrc';
-  const content = serialiseSubtitle(store.project, format, { offsetUs: store.project.export.globalOffsetUs });
-  downloadText(content, suggestedFileName(store.project, extension), 'text/plain;charset=utf-8');
+  const project = store.project;
+  const isCutCaption = format === 'srt' || format === 'vtt';
+  const frames = planVideoFrames(exportSettingsForTimeline(project.export, projectTimelineDurationUs(project)));
+  const content = isCutCaption ? serialiseCutCaptions(project, format, frames) : serialiseSubtitle(project, format);
+  downloadText(content, suggestedFileName(project, (isCutCaption ? '-cut' : '') + subtitleExtension(format)), 'text/plain;charset=utf-8');
   store.notify({ kind: 'success', title: `${format.toUpperCase()} exported` });
   getEdgeClient().track('subtitle_exported', { bucket: format });
 }
@@ -1666,127 +1125,256 @@ export function importVideoSpecText(text: string, label = 'Import video spec', n
 
 export async function exportProjectFile(): Promise<void> {
   const store = useEditor.getState();
-  const assets = await listAssets();
-  const referencedIds = collectProjectAssetIds(store.project);
-  const referenced = assets.filter((asset) => referencedIds.has(asset.id));
-  const file = buildProjectFile(store.project, referenced);
-  downloadText(serialiseProjectFile(file), suggestedFileName(store.project, '.vidlyricsproject'), 'application/json');
+  const project = store.project;
+  const referenced = (await Promise.all([...collectProjectAssetIds(project)].map(id => getAsset(id))))
+    .flatMap(asset => asset ? [asset.record] : []);
+  const file = buildProjectFile(project, referenced);
+  downloadText(serialiseProjectFile(file), suggestedFileName(project, '.vidlyricsproject'), 'application/json');
   store.notify({
     kind: 'info',
     title: 'Project exported',
-    detail: 'Project files do not embed binary media. You will be asked to re-link external tracks; local voiceover can be regenerated anytime.'
+    detail: 'This JSON-only copy does not embed media. Keep your original files, or save a portable project instead.'
   });
   getEdgeClient().track('project_exported');
 }
 
-export async function importProjectFile(file: File): Promise<void> {
-  const store = useEditor.getState();
+export async function exportPortableProject(): Promise<void> {
+  const project = useEditor.getState().project;
+  const task = beginProjectTransfer('export');
+  if (!task) return;
   try {
-    const text = await file.text();
-    if (isVideoSpecJson(text)) {
-      importVideoSpecText(text, `Import ${sanitizeFileName(file.name, 'spec.json')}`);
-      return;
-    }
-    const { project, report } = loadProjectJson(JSON.parse(text));
-    const audioMissing = project.audio ? !(await getAssetPayload(project.audio.assetId)) : false;
-    resetProjectRuntime();
-    store.replaceProject(project, { audioMissing });
-    await hydrateImagesFromStorage();
-    if (audioMissing) {
-      store.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: appError('IMPORT_MISSING_ASSET') });
-      await hydrateVoiceoverFromStorage();
-    } else if (project.audio) {
-      await hydrateAudioFromStorage();
-    } else {
-      await hydrateVoiceoverFromStorage();
-    }
-    store.notify({
-      kind: 'success',
-      title: 'Project opened',
-      detail: report.steps.length > 0 ? `Migrated from format v${report.fromVersion}.` : undefined
-    });
-    getEdgeClient().track('project_imported');
-    await persist();
+    const bundle = await writeProjectBundle(project, getAsset, task.report, task.signal);
+    task.signal.throwIfAborted();
+    downloadBlob(bundle, suggestedFileName(project, BUNDLE_EXTENSION));
+    useEditor.getState().notify({ kind: 'success', title: 'Portable project downloaded',
+      detail: 'This copy includes the editable cut and its media. It has not been uploaded.' });
   } catch (error) {
-    const code: ErrorCode = error instanceof ProjectFormatError ? (error.code === 'FUTURE_VERSION' ? 'IMPORT_FUTURE_VERSION' : 'IMPORT_INVALID_PROJECT') : 'IMPORT_INVALID_PROJECT';
-    store.notify({ kind: 'error', title: 'Could not open that project', detail: error instanceof Error ? error.message : String(error) });
-    store.setMedia({ ...store.media, error: appError(code, error instanceof Error ? error.message : undefined) });
-  }
+    if (!task.signal.aborted) useEditor.getState().notify({ kind: 'error', title: 'Could not save the portable project', detail: errorMessage(error) });
+  } finally { task.finish(); }
 }
 
-/* ------------------------------ persistence ----------------------------- */
-
-export function persist(): Promise<void> {
-  const snapshot = useEditor.getState();
-  const project = snapshot.project;
-  return enqueueProjectPersistence(async () => {
+/** Decode before publication so verified bytes from another device cannot replace the cut with unusable media. */
+async function preflightPortableMedia(project: Project, assets: readonly PortableAsset[], signal: AbortSignal, report: (message: string) => void) {
+  let master: DecodeResult | null = null;
+  for (const { record, payload } of assets) {
+    signal.throwIfAborted();
+    report(`Checking that this browser can read ${record.fileName || record.kind}…`);
+    const blob = payload instanceof Blob ? payload : new Blob([payload], { type: record.mimeType });
     try {
-      await saveProject(project);
-      const current = useEditor.getState();
-      if (current.project === project) current.markSaved();
-    } catch (error) {
-      const current = useEditor.getState();
-      if (error instanceof StorageQuotaError) {
-        const estimate = await estimateStorage();
-        current.notify({
-          kind: 'error',
-          title: 'Storage is full',
-          detail: estimate
-            ? `Using ${(estimate.usageBytes / 1_048_576).toFixed(0)} MB of ${(estimate.quotaBytes / 1_048_576).toFixed(0)} MB. Remove old projects to free space.`
-            : 'Remove old projects to free space.'
-        });
-        current.setMedia({ ...current.media, error: appError('STORAGE_QUOTA') });
-        return;
+      if (record.kind === 'image') {
+        const image = await decodeImageBlob(blob);
+        releaseImage(image);
+      } else {
+        const masterMeta = project.audio?.assetId === record.id ? project.audio : null;
+        // A WAV can be referenced in more than one role. Check narration's dedicated reader as well.
+        const isVoice = record.id === project.voiceover?.assetId;
+        if (isVoice && !decodeWav(await blob.arrayBuffer()).samples.length) throw new Error('Empty narration WAV.');
+        if (!isVoice || masterMeta || project.audioCues.some(cue => cue.assetId === record.id)) {
+          const result = await decodeAudioFile(await blob.arrayBuffer(), { signal, withSpectrum: !!masterMeta,
+            formatHint: extensionOf(masterMeta?.fileName ?? record.fileName), mimeType: masterMeta?.mimeType ?? record.mimeType });
+          if (!result.pcm.length) throw new Error('Empty audio track.');
+          if (masterMeta) master = result;
+        }
       }
-      current.notify({ kind: 'error', title: 'Could not save', detail: error instanceof Error ? error.message : String(error) });
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new Error(`This browser cannot read ${record.fileName || record.kind}. Replace that media and save a new portable project. ${errorMessage(error)}`);
+    }
+  }
+  return master;
+}
+
+async function activateLocalProject(local: LocalProject, master?: DecodeResult | null): Promise<void> {
+  resetProjectRuntime();
+  const store = useEditor.getState();
+  store.replaceProject(local.project, { audioMissing: local.audioMissing, checkpoint: local });
+  if (master && local.project.audio) {
+    installMasterAudio(local.project.audio.assetId, master);
+    updateMasterAnalysis(master);
+    seekTo(local.project.ui.lastPlayheadUs);
+  } else if (!local.audioMissing && local.project.audio) {
+    await hydrateAudioFromStorage();
+  }
+  if (useEditor.getState().project.id !== local.project.id) return;
+  if (local.audioMissing) store.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: appError('IMPORT_MISSING_ASSET') });
+  await Promise.all([hydrateImagesFromStorage(), hydrateVoiceoverFromStorage()]);
+}
+
+export async function importProjectFile(file: File): Promise<boolean> {
+  const base = useEditor.getState().project;
+  const task = beginProjectTransfer('import');
+  if (!task) return false;
+  const unsubscribe = useEditor.subscribe(state => {
+    if (state.project !== base || isRenderInProgress(state.render.state) || trackIsLoading(state.media.state)) {
+      task.controller.abort(new Error('The current cut changed. Open the file again when you are ready.'));
     }
   });
+  try {
+    const portable = extensionOf(file.name) === BUNDLE_EXTENSION.slice(1) || await isProjectBundle(file);
+    task.signal.throwIfAborted();
+    let source: Project;
+    let assets: readonly PortableAsset[] = [];
+    let master: DecodeResult | null = null;
+    let migration = '';
+    if (portable) {
+      ({ project: source, assets } = await readProjectBundle(file, task.report, task.signal));
+      master = await preflightPortableMedia(source, assets, task.signal, task.report);
+    } else {
+      if (file.size > 24 * 1024 * 1024) throw new Error('This project JSON is too large.');
+      const text = await file.text();
+      task.signal.throwIfAborted();
+      if (isVideoSpecJson(text)) {
+        unsubscribe();
+        task.finish();
+        return importVideoSpecText(text, `Import ${sanitizeFileName(file.name, 'spec.json')}`);
+      }
+      const { project, report } = loadProjectJson(JSON.parse(text));
+      source = project;
+      if (report.steps.length) migration = ` Migrated from format v${report.fromVersion}.`;
+    }
+    if (!await flushBeforeLeaving(base.id)) return false;
+    task.signal.throwIfAborted();
+    task.report('Saving a separate editable copy…');
+    const local = await queueProjectWrite(() => saveProjectCopy(source, assets, task.signal));
+    task.signal.throwIfAborted();
+    unsubscribe();
+    task.finish();
+    await activateLocalProject(local, master);
+    useEditor.getState().notify({ kind: 'success', title: portable ? 'Portable project opened' : 'Project opened',
+      detail: `Saved as a new local copy.${migration}` });
+    getEdgeClient().track('project_imported');
+    return true;
+  } catch (error) {
+    if (task.signal.reason?.name !== 'AbortError') useEditor.getState().notify({ kind: 'error', title: 'Could not open that project',
+      detail: error instanceof StorageQuotaError ? 'Browser storage is full. Your current edit is unchanged.' : errorMessage(error) });
+    return false;
+  } finally { unsubscribe(); task.finish(); }
+}
+
+/* ------------------------------ project switching ----------------------------- */
+
+export async function openSongDemo(): Promise<boolean> {
+  const task = beginProjectTransfer('import');
+  if (!task) return false;
+  const baseId = useEditor.getState().project.id;
+  try {
+    task.report('Preparing the demo song, lyrics and artwork locally…');
+    const { prepareSongDemo } = await import('./songDemo');
+    const demo = await prepareSongDemo(task.signal);
+    if (!await flushBeforeLeaving(baseId)) return false;
+    const base = useEditor.getState().project;
+    const saved = await queueProjectWrite(() => saveProjectCopy(demo.project, demo.assets, task.signal));
+    const current = useEditor.getState();
+    if (base !== current.project || current.dirty || task.signal.aborted) {
+      current.notify({ kind: 'info', title: 'Song demo saved in Projects', detail: 'The active cut was left open because it changed.' });
+      return false;
+    }
+    task.finish();
+    await activateLocalProject(saved, demo.master);
+    useEditor.getState().notify({ kind: 'success', title: 'Song demo ready', detail: 'Play the track, adjust a line in Timing, then export your own copy.' });
+    return true;
+  } catch (error) {
+    if (!task.signal.aborted) useEditor.getState().notify({ kind: 'error', title: 'Could not open the song demo', detail: errorMessage(error) });
+    return false;
+  } finally { task.finish(); }
+}
+
+export async function startNewProject(): Promise<boolean> {
+  const task = beginProjectTransfer('import');
+  if (!task) return false;
+  try {
+    if (!await flushBeforeLeaving() || useEditor.getState().dirty || task.signal.aborted) return false;
+    task.finish();
+    resetProjectRuntime();
+    useEditor.getState().newProject();
+    return true;
+  } finally { task.finish(); }
 }
 
 export async function loadStoredProject(id: string): Promise<boolean> {
-  const store = useEditor.getState();
-  const loaded = await loadProject(id);
-  if (!loaded) {
-    store.notify({ kind: 'error', title: 'Project not found', detail: 'It may have been deleted in another tab.' });
+  const baseId = useEditor.getState().project.id;
+  const task = beginProjectTransfer('import');
+  if (!task) return false;
+  try {
+    if (!await flushBeforeLeaving(baseId)) return false;
+    const loaded = await loadProject(id);
+    if (!loaded) throw new Error('It may have been deleted in another tab.');
+    // Don't discard edits made during the database read or reload a now-stale
+    // checkpoint for the project that is already active.
+    const current = useEditor.getState();
+    if (current.project.id !== baseId || current.dirty || task.signal.aborted) return false;
+    task.finish();
+    await activateLocalProject(loaded);
+    return true;
+  } catch (error) {
+    useEditor.getState().notify({ kind: 'error', title: 'Could not open project', detail: errorMessage(error) });
     return false;
-  }
-  resetProjectRuntime();
-  store.replaceProject(loaded.project, { audioMissing: loaded.audioMissing });
-  await hydrateImagesFromStorage();
-  if (loaded.audioMissing) {
-    store.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: appError('IMPORT_MISSING_ASSET') });
-    await hydrateVoiceoverFromStorage();
-  } else if (loaded.project.audio) {
-    await hydrateAudioFromStorage();
-  } else {
-    await hydrateVoiceoverFromStorage();
-  }
-  return true;
+  } finally { task.finish(); }
 }
 
-/** Warn before an export that is likely to fail, so the user is not surprised. */
-export function preflightExport(project: Project): { ok: boolean; warnings: string[] } {
-  const warnings: string[] = [];
-  const seconds = (project.export.rangeEndUs - project.export.rangeStartUs) / 1_000_000;
-  const pixels = project.export.width * project.export.height;
-  const frames = seconds * project.export.fps;
-
-  if (pixels >= 3840 * 2160 && seconds > 60) warnings.push('A 4K export over a minute needs a lot of memory. Consider 1080p or a shorter range.');
-  if (seconds > 600) warnings.push('Tracks over ten minutes often exceed a browser tab’s memory limit. Export in sections.');
-  if (frames > 30_000) warnings.push(`This render is ${Math.round(frames).toLocaleString()} frames. Expect it to take a while.`);
-  if (!isExportSupported()) warnings.push('WebCodecs is unavailable, so export cannot run in this browser.');
-  return { ok: warnings.length === 0, warnings };
+/** Called only after the user explicitly agrees to discard the rejected edit. */
+export async function reopenSavedProject(): Promise<boolean> {
+  const base = useEditor.getState();
+  if (!base.saveIssue) return false;
+  const task = beginProjectTransfer('import');
+  if (!task) return false;
+  try {
+    const loaded = await loadProject(base.project.id);
+    if (!loaded) throw new Error('There is no saved copy of this project in this browser. Save this edit as a separate copy or download a backup.');
+    if (task.signal.aborted || useEditor.getState().project !== base.project) return false;
+    task.finish();
+    await activateLocalProject(loaded);
+    return true;
+  } catch (error) {
+    useEditor.getState().notify({ kind: 'error', title: 'Could not reopen the saved cut', detail: errorMessage(error) });
+    return false;
+  } finally { task.finish(); }
 }
 
-/** Total composition timeline duration used by playback, ruler and export range. */
-export function projectTimelineDurationUs(project: Project): number {
-  const lastLine = project.lyrics.lines.reduce((max, l: Line) => Math.max(max, l.end), 0);
-  const voiceDur = project.voiceover?.enabled ? project.voiceover.durationUs : 0;
-  const cueEndUs = (project.audioCues ?? []).reduce((end, cue) => cue.enabled ? Math.max(end, cue.startUs + cue.durationUs) : end, 0);
-  const introUs = project.design.intro.enabled ? project.design.intro.durationUs : 0;
-  const outroUs = project.design.outro.enabled ? project.design.outro.durationUs : 0;
-  const bodyUs = Math.max(project.audio?.durationUs ?? 0, voiceDur, cueEndUs, lastLine + project.export.globalOffsetUs);
-  return Math.max(introUs + bodyUs + outroUs, usFromSeconds(1));
+/** Previous snapshots and edits rejected by the revision guard never overwrite a project. */
+export async function openRecoveryCopy(previousId?: string): Promise<boolean> {
+  const task = beginProjectTransfer('import');
+  if (!task) return false;
+  const base = useEditor.getState().project;
+  try {
+    if (previousId && !await flushBeforeLeaving(base.id)) return false;
+    const source = previousId ? await loadPreviousProject(previousId) : base;
+    if (!source) throw new Error('No previous revision is available.');
+    const label = previousId ? 'previous revision' : 'recovered edit';
+    const copy = { ...source, meta: { ...source.meta, title: `${source.meta.title || 'Untitled project'} (${label})`.slice(0, 300) } };
+    const local = await queueProjectWrite(() => saveProjectCopy(copy, [], task.signal));
+    if (useEditor.getState().project !== base || task.signal.aborted) {
+      useEditor.getState().notify({ kind: 'info', title: 'Recovery copy saved in Projects', detail: 'The active cut changed and was left open.' });
+      return false;
+    }
+    task.finish();
+    await activateLocalProject(local);
+    useEditor.getState().notify({ kind: 'success', title: 'Recovery copy opened', detail: 'The original project was not changed.' });
+    return true;
+  } catch (error) {
+    useEditor.getState().notify({ kind: 'error', title: 'Could not save a recovery copy', detail: errorMessage(error) });
+    return false;
+  } finally { task.finish(); }
+}
+
+export async function removeStoredProject(id: string, revision: string): Promise<boolean> {
+  const task = beginProjectTransfer('import');
+  if (!task) return false;
+  try {
+    await queueProjectWrite(async () => {
+      task.signal.throwIfAborted();
+      await deleteProject(id, revision);
+      if (useEditor.getState().project.id === id) {
+        task.finish();
+        resetProjectRuntime();
+        useEditor.getState().newProject();
+      }
+    });
+    return true;
+  } catch (error) {
+    useEditor.getState().notify({ kind: 'error', title: 'Project deletion failed', detail: errorMessage(error) });
+    return false;
+  } finally { task.finish(); }
 }
 
 /** Total timeline duration for the active editor project. */
@@ -1794,20 +1382,17 @@ export function timelineDurationUs(): number {
   return projectTimelineDurationUs(useEditor.getState().project);
 }
 
+/** The applied cut stays in the SPA store while its runtime media is released. */
+export function resumeSession(): void {
+  if (useEditor.getState().project.audio) void hydrateAudioFromStorage();
+  else void hydrateVoiceoverFromStorage();
+  void hydrateImagesFromStorage();
+  void hydrateAudioCuesFromStorage();
+}
+
 export function disposeSession(): void {
-  projectEpoch += 1;
-  importController?.abort();
-  exportController?.abort();
-  stopActiveGeneration(false);
-  engine?.dispose();
-  engine = null;
-  decoded = null;
-  voiceoverAudio = null;
-  engineVoiceoverAssetId = null;
-  audioCuePcmCache.clear();
-  audioCueHydrationSignature = '';
-  audioCueHydrationEpoch += 1;
-  disposeSceneImages();
+  resetProjectRuntime();
+  useEditor.getState().setPlaying(false);
 }
 
 export async function storageSummary() {

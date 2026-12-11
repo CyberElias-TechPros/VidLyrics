@@ -478,6 +478,9 @@
 }
 .compare tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
 .compare td:first-child { color: var(--text); font-weight: 600; }
+@media (max-width: 420px) {
+  .compare th, .compare td { overflow-wrap: anywhere; }
+}
 
 /* FAQ */
 .faq { border-top: 1px solid var(--line); }
@@ -552,3 +555,7 @@
   justify-content: space-between;
   color: var(--text-faint);
 }
+
+.pipeline-advanced { margin-top: var(--sp-6); color: var(--text-dim); }
+.pipeline-advanced > summary { cursor: pointer; padding-block: var(--sp-3); }
+.pipeline-advanced[open] > summary { margin-bottom: var(--sp-4); }

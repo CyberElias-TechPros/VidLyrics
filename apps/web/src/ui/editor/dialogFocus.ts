@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+const activeDialogs: HTMLElement[] = [];
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Keep keyboard focus inside a modal and return it to the opening control on close. */
@@ -17,12 +18,15 @@ export function useDialogFocus(open: boolean, onClose: () => void) {
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const getFocusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
       .filter(element => element.getAttribute('aria-hidden') !== 'true' && element.getClientRects().length > 0);
+    activeDialogs.push(dialog);
     const focusable = getFocusable();
     (focusable[0] ?? dialog).focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (activeDialogs.at(-1) !== dialog) return;
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         onCloseRef.current();
         return;
       }
@@ -45,10 +49,13 @@ export function useDialogFocus(open: boolean, onClose: () => void) {
       }
     };
 
-    dialog.addEventListener('keydown', onKeyDown);
+    // A temporarily disabled button (e.g. during a download) can send focus to body.
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      dialog.removeEventListener('keydown', onKeyDown);
-      previousFocusRef.current?.focus();
+      document.removeEventListener('keydown', onKeyDown);
+      const wasTop = activeDialogs.at(-1) === dialog;
+      activeDialogs.splice(activeDialogs.indexOf(dialog), 1);
+      if (wasTop) previousFocusRef.current?.focus();
       previousFocusRef.current = null;
     };
   }, [open]);

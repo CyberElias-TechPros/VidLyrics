@@ -5,13 +5,15 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.Uri
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.FileProvider
 import com.vidlyrics.core.AppError
+import com.vidlyrics.core.Project
+import com.vidlyrics.core.encodeProjectString
+import com.vidlyrics.core.parseProjectString
 import com.vidlyrics.core.Time
 import com.vidlyrics.core.suggestedFileName
 import com.vidlyrics.studio.MainActivity
@@ -22,9 +24,14 @@ import com.vidlyrics.studio.render.AssetProvider
 import com.vidlyrics.studio.render.FramePainter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /**
  * A foreground service owns long renders. Android can (and will) kill a plain
@@ -37,144 +44,146 @@ class RenderService : Service() {
     companion object {
         const val ACTION_START = "com.vidlyrics.studio.RENDER_START"
         const val ACTION_CANCEL = "com.vidlyrics.studio.RENDER_CANCEL"
-        const val EXTRA_PROJECT_ID = "projectId"
-        const val EXTRA_OUTPUT_URI = "outputUri"
-        const val EXTRA_FILE_NAME = "fileName"
+        private const val EXTRA_PROJECT_ID = "projectId"
+        private const val EXTRA_SNAPSHOT = "snapshot"
+        private const val EXTRA_PROOF = "proof"
 
-        fun start(context: Context, projectId: String, outputUri: Uri?, fileName: String) {
-            val intent = Intent(context, RenderService::class.java).apply {
-                action = ACTION_START
-                putExtra(EXTRA_PROJECT_ID, projectId)
-                putExtra(EXTRA_FILE_NAME, fileName)
-                if (outputUri != null) putExtra(EXTRA_OUTPUT_URI, outputUri.toString())
+        suspend fun enqueue(context: Context, project: Project, proof: Boolean) {
+            check(RenderRepository.begin(project.id, proof)) { "Finish or stop the current render first." }
+            var snapshot: File? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val dir = File(context.cacheDir, "render-inputs").apply { mkdirs() }
+                    snapshot = File.createTempFile("cut-", ".json", dir)
+                    checkNotNull(snapshot).writeText(encodeProjectString(project))
+                }
+                val intent = Intent(context, RenderService::class.java).apply {
+                    action = ACTION_START
+                    putExtra(EXTRA_PROJECT_ID, project.id)
+                    putExtra(EXTRA_SNAPSHOT, checkNotNull(snapshot).name)
+                    putExtra(EXTRA_PROOF, proof)
+                }
+                context.startForegroundService(intent)
+            } catch (error: Exception) {
+                snapshot?.delete()
+                RenderRepository.update(RenderStatus(phase = RenderPhase.FAILED, projectId = project.id, proof = proof,
+                    message = "Couldn't queue render"))
+                throw error
             }
-            context.startForegroundService(intent)
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var renderJob: kotlinx.coroutines.Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            // Do NOT stopSelf() here: the render loop must be allowed to unwind,
-            // delete its partial file and publish a clean CANCELLED status.
-            RenderRepository.requestCancel()
-            updateNotification(RenderStatus(phase = RenderPhase.RENDERING,
-                message = "Stopping after this frame…"))
+            if (RenderRepository.status.value.active) {
+                RenderRepository.requestCancel()
+                updateNotification(RenderRepository.status.value.copy(message = "Stopping render…"))
+            } else stopSelf()
             return START_NOT_STICKY
         }
+        if (renderJob?.isActive == true) return START_NOT_STICKY
         if (intent?.action != ACTION_START) { stopSelf(); return START_NOT_STICKY }
-
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID) ?: run { stopSelf(); return START_NOT_STICKY }
-        val outputUri = intent.getStringExtra(EXTRA_OUTPUT_URI)?.let { Uri.parse(it) }
-        val fileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: "lyric-video.mp4"
-        RenderRepository.cancelled.set(false)
-        RenderRepository.update(RenderStatus(phase = RenderPhase.PREPARING, projectId = projectId,
-            message = "Checking encoders and free space…"))
-        showForeground(RenderStatus(phase = RenderPhase.PREPARING, message = "Preparing render…"))
-
-        scope.launch { doRender(projectId, outputUri, fileName) }
+        val name = intent.getStringExtra(EXTRA_SNAPSHOT)?.takeIf { it.matches(Regex("cut-[A-Za-z0-9-]+[.]json")) }
+            ?: run { stopSelf(); return START_NOT_STICKY }
+        val file = File(cacheDir, "render-inputs/$name")
+        val proof = intent.getBooleanExtra(EXTRA_PROOF, false)
+        try {
+            showForeground(RenderRepository.status.value)
+        } catch (error: Exception) {
+            file.delete()
+            RenderRepository.update(RenderStatus(phase = RenderPhase.FAILED, projectId = projectId, proof = proof,
+                message = "Android couldn't start the foreground render. Keep VidLyrics open and try again."))
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        renderJob = scope.launch { doRender(projectId, file, proof, startId) }
         return START_NOT_STICKY
     }
 
-    private suspend fun doRender(projectId: String, outputUri: Uri?, fileName: String) {
-        val app = application as VidLyricsApp
-        val store: ProjectStore = app.projectStore
-        val project = store.load(projectId)
-        if (project == null) {
-            finishWithError(AppError(code = "PROJECT_MISSING", title = "Project not found",
-                detail = "The project was removed while the render was queued. Open it again and retry."), projectId)
-            return
+    private suspend fun doRender(projectId: String, snapshot: File, proof: Boolean, startId: Int) {
+        var output: File? = null
+        var keepOutput = false
+        val active = coroutineContext
+        fun cancelled() = !active.isActive || RenderRepository.cancelled.get()
+        var terminal: RenderStatus? = null
+        fun publish(status: RenderStatus) {
+            val scoped = status.copy(projectId = projectId, proof = proof)
+            if (status.active) {
+                RenderRepository.update(scoped)
+                updateNotification(scoped)
+            } else terminal = scoped
         }
-        val audioFile = store.audioFile(project)
-        val analysis = project.audio?.let { store.readAnalysis(it.contentHash) }
-        val voiceoverFile = store.voiceoverFile(project)
-        val painter = FramePainter(AssetProvider(store))
-        val output = OutputDelivery.tempOutput(this, fileName)
-        val displayName = fileName.substringBeforeLast('.') + ".mp4"
-
-        val outcome = try {
-            VideoExporter().render(
-                project = project,
-                audioFile = audioFile,
-                analysis = analysis,
-                voiceoverFile = voiceoverFile,
-                output = output,
-                painter = painter,
+        try {
+            val project = parseProjectString(snapshot.readText())
+            require(project.id == projectId)
+            val store: ProjectStore = (application as VidLyricsApp).projectStore
+            val analysis = project.audio?.let { store.readAnalysis(it.contentHash) }
+            val painter = FramePainter(AssetProvider(store))
+            val target = OutputDelivery.tempOutput(this)
+            output = target
+            val outcome = VideoExporter().render(project, store.audioFile(project), analysis, store.voiceoverFile(project), target, painter,
                 onProgress = { done, total, eta, phase ->
-                    val status = RenderStatus(
-                        phase = phase, projectId = projectId,
-                        progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f,
-                        framesDone = done, framesTotal = total, etaSeconds = eta,
-                        message = when (phase) {
+                    publish(RenderStatus(phase = phase, progress = if (total > 0) done.toFloat() / total else 0f,
+                        framesDone = done, framesTotal = total, etaSeconds = eta, message = when (phase) {
+                            RenderPhase.PREPARING -> "Preparing the audio mix…"
                             RenderPhase.MUXING -> "Finishing the MP4…"
-                            RenderPhase.RENDERING -> "Frame $done of $total · ${Time.formatDuration(eta * 1_000_000L)} left"
-                            else -> "Working…"
-                        })
+                            RenderPhase.VALIDATING -> "Checking the MP4 tracks and duration…"
+                            else -> "Frame $done of $total · ${Time.formatDuration(eta * 1_000_000L)} left"
+                        }))
+                }, shouldCancel = ::cancelled)
+            when {
+                outcome.cancelled || cancelled() -> publish(RenderStatus(phase = RenderPhase.CANCELLED,
+                    message = "Render stopped. Nothing was saved."))
+                !outcome.ok -> publish(RenderStatus(phase = RenderPhase.FAILED, error = outcome.error,
+                    message = outcome.error?.title ?: "Render failed"))
+                else -> {
+                    val name = suggestedFileName(project, if (proof) "-proof.mp4" else ".mp4")
+                    val privateUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", target)
+                    val galleryUri = if (proof) null else OutputDelivery.insertIntoMediaStore(this, target, name, ::cancelled)
+                    if (galleryUri == null && cancelled()) {
+                        publish(RenderStatus(phase = RenderPhase.CANCELLED, message = "Render stopped. Nothing was saved."))
+                    } else {
+                        keepOutput = galleryUri == null
+                        val frames = RenderRepository.status.value.framesTotal
+                        publish(RenderStatus(phase = RenderPhase.COMPLETE, progress = 1f, framesDone = frames,
+                            framesTotal = frames, resultUri = galleryUri ?: privateUri, resultBytes = target.length(), fileName = name,
+                            message = when {
+                                proof -> "Verified proof · kept in the app until you save or share it"
+                                galleryUri != null -> "Verified MP4 · saved to Movies/VidLyrics"
+                                else -> "Verified MP4 · use Save copy to choose a location"
+                            }))
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            if (cancelled()) publish(RenderStatus(phase = RenderPhase.CANCELLED, message = "Render stopped. Nothing was saved."))
+            else publish(RenderStatus(phase = RenderPhase.FAILED, message = "Couldn't deliver the video",
+                error = AppError("DELIVERY_FAILED", "Couldn't deliver the video", error.message ?: "Try again.")))
+        } finally {
+            snapshot.delete()
+            if (!keepOutput) output?.delete()
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                renderJob = null
+                stopSelfResult(startId)
+                terminal?.let { status ->
                     RenderRepository.update(status)
                     updateNotification(status)
-                },
-                shouldCancel = { RenderRepository.cancelled.get() }
-            )
-        } catch (e: Exception) {
-            RenderOutcome(error = AppError(code = "RENDER_CRASH", title = "Render stopped unexpectedly",
-                detail = "Your project is unchanged. Try a lower resolution or a shorter range.",
-                technical = e.message,
-                recovery = listOf(com.vidlyrics.core.RecoveryRoute.LOWER_RESOLUTION,
-                    com.vidlyrics.core.RecoveryRoute.SHORTER_RANGE, com.vidlyrics.core.RecoveryRoute.RETRY)))
-        }
-
-        when {
-            outcome.cancelled -> {
-                output.delete()
-                val status = RenderStatus(phase = RenderPhase.CANCELLED, projectId = projectId,
-                    message = "Render stopped. Nothing was saved.")
-                RenderRepository.update(status)
-                updateNotification(status)
-            }
-            !outcome.ok -> finishWithError(outcome.error ?: AppError(
-                code = "RENDER_FAILED", title = "Render failed",
-                detail = "Try a lower resolution or a shorter range."), projectId)
-            else -> {
-                val file = outcome.file!!
-                val deliveredUri = when {
-                    outputUri != null && OutputDelivery.saveToUri(this, outputUri, file) -> outputUri
-                    else -> OutputDelivery.insertIntoMediaStore(this, file, displayName)
-                        ?: FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
                 }
-                val status = RenderStatus(
-                    phase = RenderPhase.COMPLETE, progress = 1f, projectId = projectId,
-                    framesDone = RenderRepository.status.value.framesTotal,
-                    framesTotal = RenderRepository.status.value.framesTotal,
-                    resultUri = deliveredUri, resultBytes = file.length(),
-                    message = outcome.warning?.let { "Video saved without audio: ${it.detail}" }
-                        ?: "Saved ${Time.formatBytes(file.length())}")
-                RenderRepository.update(status)
-                updateNotification(status)
             }
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    private fun finishWithError(error: AppError, projectId: String) {
-        val status = RenderStatus(phase = RenderPhase.FAILED, projectId = projectId,
-            error = error, message = error.title)
-        RenderRepository.update(status)
-        updateNotification(status)
     }
 
     private fun showForeground(status: RenderStatus) {
         val notification = buildNotification(status)
-        try {
-            ServiceCompat.startForeground(this, VidLyricsApp.RenderChannel.NOTIFICATION_ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
-        } catch (_: Exception) {
-            // Older platforms: the two-argument form uses the manifest type.
-            startForeground(VidLyricsApp.RenderChannel.NOTIFICATION_ID, notification)
-        }
+        val foregroundType = if (android.os.Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        ServiceCompat.startForeground(this, VidLyricsApp.RenderChannel.NOTIFICATION_ID, notification, foregroundType)
     }
 
     @Suppress("MissingPermission")

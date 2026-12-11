@@ -28,7 +28,7 @@ export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'];
 
 export const LYRIC_EXTENSIONS = ['lrc', 'srt', 'vtt', 'ass', 'ssa', 'txt', 'json'];
 
-export const PROJECT_EXTENSIONS = ['vidlyricsproject', 'vlsp', 'json'];
+export const PROJECT_EXTENSIONS = ['vidlyricsbundle', 'vidlyricsproject', 'vlsp', 'json'];
 
 export type FileKind = 'audio' | 'image' | 'lyrics' | 'project' | 'unknown';
 
@@ -48,6 +48,7 @@ export function extensionOf(name: string): string {
 export function classifyFile(name: string, mimeType: string): FileKind {
   const ext = extensionOf(name);
   const normalizedMime = mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (ext === 'vidlyricsbundle') return 'project';
   if (AUDIO_EXTENSIONS.includes(ext) || normalizedMime.startsWith('audio/') || normalizedMime.startsWith('video/') || normalizedMime === 'application/ogg') return 'audio';
   if (IMAGE_EXTENSIONS.includes(ext) || mimeType.startsWith('image/')) return 'image';
   if (ext === 'vidlyricsproject' || ext === 'vlsp') return 'project';

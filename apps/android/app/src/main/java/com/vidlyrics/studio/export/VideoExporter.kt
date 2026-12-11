@@ -3,235 +3,206 @@ package com.vidlyrics.studio.export
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaCodecList
+import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.os.StatFs
+import android.media.MediaMuxer
 import com.vidlyrics.core.*
-import com.vidlyrics.studio.media.AudioDecodeException
-import com.vidlyrics.studio.media.decodeMono
+import com.vidlyrics.studio.media.*
 import com.vidlyrics.studio.render.AndroidTextMeasurer
 import com.vidlyrics.studio.render.FramePainter
 import java.io.File
-import kotlin.math.ceil
-import kotlin.math.min
+import java.nio.ByteBuffer
+import java.util.concurrent.CancellationException
 
-data class RenderOutcome(val file: File? = null, val error: AppError? = null,
-                         val cancelled: Boolean = false, val warning: AppError? = null) {
+data class RenderOutcome(val file: File? = null, val error: AppError? = null, val cancelled: Boolean = false) {
     val ok: Boolean get() = file != null && error == null
 }
 
 typealias RenderProgress = (framesDone: Long, framesTotal: Long, etaSeconds: Long, phase: RenderPhase) -> Unit
 
-/**
- * The offline encoder. Frames are computed by the EXACT same pure core used by
- * the Compose preview, rasterised by the SAME FramePainter, uploaded through
- * EGL to the MediaCodec input Surface, and muxed with AAC audio into an MP4.
- *
- * Every failure is typed and carries a recovery route. A cancellation stops
- * cleanly and deletes the partial file. Nothing here touches the network.
- */
+/** Use the same frame state and painter as preview. No unverified or degraded MP4 is delivered. */
 class VideoExporter {
-
-    fun render(
-        project: Project,
-        audioFile: File?,
-        analysis: AudioAnalysis?,
-        voiceoverFile: File?,
-        output: File,
-        painter: FramePainter,
-        onProgress: RenderProgress = { _, _, _, _ -> },
-        shouldCancel: () -> Boolean = { false }
-    ): RenderOutcome {
-        val settings = project.export
-        val problems = validateExportSettings(settings)
-        if (problems.isNotEmpty()) return RenderOutcome(error = AppError(
-            code = "EXPORT_SETTINGS", title = "Export settings need attention",
-            detail = problems.joinToString(" "), recovery = listOf(RecoveryRoute.LOWER_RESOLUTION)))
-
-        val width = evenize(settings.width)
-        val height = evenize(settings.height)
-        val fps = settings.fps
-        val introUs = if (project.design.intro.enabled) project.design.intro.durationUs else 0
-        val outroUs = if (project.design.outro.enabled) project.design.outro.durationUs else 0
-        val rangeLen = settings.rangeEndUs - settings.rangeStartUs
-        val totalFrames = ceil((rangeLen + introUs + outroUs) / 1_000_000.0 * fps).toLong()
-        val estimate = estimateRender(settings)
-
-        // Pre-flight: free space and encoder capability, BEFORE a 20-minute job.
-        try {
-            val stat = StatFs(output.parentFile?.absolutePath ?: "/")
-            val free = stat.availableBlocksLong * stat.blockSizeLong
-            if (free < estimate.outputBytes + 32L * 1024 * 1024) return RenderOutcome(error = AppError.storageFull())
-        } catch (_: Exception) { Unit }
-
-        val mime = chooseEncoderMime(settings.codec)
-            ?: return RenderOutcome(error = AppError.encoderUnavailable("No hardware encoder for ${settings.codec.wire}"))
-
-        val scene = buildScene(project, BuildSceneOptions(
-            durationUs = rangeLen,
-            // The trim is implemented by shifting the SCENE clock, never by
-            // rewriting the project's stored timings.
-            offsetUs = settings.globalOffsetUs - settings.rangeStartUs,
-            width = width, height = height, fps = fps,
-            spectrum = analysis?.spectrum, beatGrid = analysis?.beatGrid))
-        val measure = AndroidTextMeasurer.factory(project.design.typography.fontStack)
-
-        val audioEnabled = settings.includeAudio && audioFile != null && audioFile.exists()
-        val muxer = MuxerController(output.absolutePath, if (audioEnabled) 2 else 1)
-        val videoFormat = MediaFormat.createVideoFormat(mime, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, settings.videoBitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                setInteger(MediaFormat.KEY_LATENCY, 0)
-            }
+    fun render(project: Project, audioFile: File?, analysis: AudioAnalysis?, voiceoverFile: File?, output: File,
+               painter: FramePainter, onProgress: RenderProgress = { _, _, _, _ -> },
+               shouldCancel: () -> Boolean = { false }): RenderOutcome {
+        if (shouldCancel()) {
+            output.delete()
+            return RenderOutcome(cancelled = true)
         }
-        val videoCodec = try { MediaCodec.createEncoderByType(mime) }
-        catch (e: Exception) { muxer.release(); return RenderOutcome(error = AppError.encoderUnavailable(e.message)) }
-        var inputSurface: android.view.Surface? = null
+        val settings = project.export
+        val plan = deliveryPlan(project) { id ->
+            (id == project.audio?.assetId && audioFile?.isFile == true) ||
+                (id == project.voiceover?.assetId && voiceoverFile?.isFile == true) ||
+                (id == project.design.background.assetId && painter.hasArtwork(project))
+        }
+        val dir = requireNotNull(output.parentFile)
+        val device = probeDelivery(settings, plan, dir.usableSpace)
+        if (device.errors.isNotEmpty()) {
+            output.delete()
+            return RenderOutcome(error = AppError("PREFLIGHT", "Review delivery settings", device.errors.first(),
+                recovery = listOf(RecoveryRoute.LOWER_RESOLUTION, RecoveryRoute.SHORTER_RANGE)))
+        }
+        var audioTemp: File? = null
+        var verified = false
+        var stage = "prepare audio"
+        try {
+            checkCancelled(shouldCancel)
+            if (plan.routes.audible) {
+                onProgress(0, plan.frames, plan.estimate.etaSeconds, RenderPhase.PREPARING)
+                audioTemp = File.createTempFile("edit-audio-", ".m4a", dir)
+                val intro = project.design.intro.takeIf { it.enabled }?.durationUs ?: 0L
+                val bodySamples = samplesAt(settings.rangeEndUs) - samplesAt(settings.rangeStartUs)
+                encodeAac(audioTemp, checkNotNull(device.audioEncoder), settings.audioBitrate, shouldCancel) { sink ->
+                    val zero = FloatArray(4096)
+                    fun silence(samples: Long) {
+                        var remaining = samples
+                        while (remaining > 0) {
+                            val n = minOf(remaining, zero.size.toLong()).toInt()
+                            sink(zero, n); remaining -= n
+                        }
+                    }
+                    silence(samplesAt(intro))
+                    streamBodyMix(audioFile, voiceoverFile, plan.routes, settings.rangeStartUs, settings.rangeEndUs, dir, shouldCancel, sink)
+                    silence(samplesAt(plan.durationUs) - bodySamples - samplesAt(intro))
+                }
+            }
+            stage = "encode video"
+            renderFrames(project, analysis, audioTemp, output, painter, plan, checkNotNull(device.videoEncoder), onProgress, shouldCancel)
+            stage = "verify the finished MP4"
+            onProgress(plan.frames, plan.frames, 0, RenderPhase.VALIDATING)
+            checkCancelled(shouldCancel)
+            verifyMp4(output, settings, plan)
+            checkCancelled(shouldCancel)
+            verified = true
+            return RenderOutcome(file = output)
+        } catch (_: CancellationException) {
+            return RenderOutcome(cancelled = true)
+        } catch (error: AudioDecodeException) {
+            return RenderOutcome(error = error.error)
+        } catch (error: Exception) {
+            return RenderOutcome(error = AppError("RENDER_FAILED", "Couldn't $stage",
+                error.message ?: "Your project is unchanged. Try a lower resolution or a shorter range.",
+                recovery = listOf(RecoveryRoute.LOWER_RESOLUTION, RecoveryRoute.SHORTER_RANGE, RecoveryRoute.RETRY)))
+        } catch (oom: OutOfMemoryError) {
+            return RenderOutcome(error = AppError("RENDER_OOM", "The device ran out of memory", "Try a 720p proof or a shorter range.",
+                recovery = listOf(RecoveryRoute.LOWER_RESOLUTION), technical = oom.message))
+        } finally {
+            audioTemp?.delete()
+            if (!verified) output.delete()
+        }
+    }
+
+    private fun renderFrames(project: Project, analysis: AudioAnalysis?, audio: File?, output: File,
+                             painter: FramePainter, plan: DeliveryPlan, encoder: String,
+                             progress: RenderProgress, cancelled: () -> Boolean) {
+        val settings = project.export
+        val (width, height, fps) = Triple(settings.width, settings.height, settings.fps)
+        val scene = buildScene(project, BuildSceneOptions(durationUs = settings.rangeEndUs - settings.rangeStartUs,
+            offsetUs = settings.globalOffsetUs - settings.rangeStartUs, width = width, height = height, fps = fps,
+            spectrum = analysis?.spectrum, beatGrid = analysis?.beatGrid, sourceStartUs = settings.rangeStartUs))
+        val measure = AndroidTextMeasurer.factory(project.design.typography.fontStack)
+        val codec = MediaCodec.createByCodecName(encoder)
+        var muxer: MediaMuxer? = null
+        var surface: android.view.Surface? = null
         var egl: EglBridge? = null
         var bitmap: Bitmap? = null
-        var audioEncoder: AudioTrackEncoder? = null
-        var audioThread: Thread? = null
-        val audioError = java.util.concurrent.atomic.AtomicReference<AppError?>(null)
-        var videoTrackIndex = -1
+        var audioSource: MediaExtractor? = null
+        val audioBuffer = if (audio != null) ByteBuffer.allocateDirect(64 * 1024) else null
+        var audioTrack = -1
+        var videoTrack = -1
+        var muxing = false
+        var running = false
         val info = MediaCodec.BufferInfo()
+        val aacInfo = MediaCodec.BufferInfo()
         val startedAt = System.nanoTime()
 
-        fun drainVideo(endOfStream: Boolean): Boolean {
-            var eos = false
-            while (true) {
-                val index = videoCodec.dequeueOutputBuffer(info, if (endOfStream) 10_000L else 0L)
-                if (index == MediaCodec.INFO_TRY_AGAIN_LATER) break
-                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    videoTrackIndex = muxer.addTrack(videoCodec.outputFormat)
-                    continue
-                }
-                if (index < 0) break
-                val buffer = videoCodec.getOutputBuffer(index)
-                if (buffer != null && info.size > 0 && videoTrackIndex >= 0) {
-                    muxer.write(videoTrackIndex, buffer, info)
-                }
-                videoCodec.releaseOutputBuffer(index, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) { eos = true; break }
+        fun copyAudio(upToUs: Long) {
+            val reader = audioSource ?: return
+            val buffer = checkNotNull(audioBuffer)
+            while (reader.sampleTime in 0..upToUs) {
+                checkCancelled(cancelled)
+                buffer.clear()
+                val count = reader.readSampleData(buffer, 0)
+                if (count < 0) break
+                aacInfo.set(0, count, reader.sampleTime,
+                    if (reader.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                buffer.position(0); buffer.limit(count)
+                checkNotNull(muxer).writeSampleData(audioTrack, buffer, aacInfo)
+                reader.advance()
             }
-            return eos
         }
-
+        fun drain(timeoutUs: Long): Boolean {
+            while (true) {
+                checkCancelled(cancelled)
+                when (val index = codec.dequeueOutputBuffer(info, timeoutUs)) {
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> return false
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val writer = checkNotNull(muxer)
+                        check(!muxing) { "Video encoder changed format twice." }
+                        videoTrack = writer.addTrack(codec.outputFormat)
+                        audioSource?.let { audioTrack = writer.addTrack(it.getTrackFormat(0)) }
+                        writer.start(); muxing = true
+                    }
+                    else -> if (index >= 0) {
+                        val done = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        try {
+                            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                                check(muxing)
+                                val buffer = checkNotNull(codec.getOutputBuffer(index))
+                                buffer.position(info.offset); buffer.limit(info.offset + info.size)
+                                copyAudio(info.presentationTimeUs)
+                                checkNotNull(muxer).writeSampleData(videoTrack, buffer, info)
+                            }
+                        } finally { codec.releaseOutputBuffer(index, false) }
+                        if (done) return true
+                    }
+                }
+            }
+        }
         try {
-            videoCodec.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            inputSurface = videoCodec.createInputSurface()
-            videoCodec.start()
-            egl = EglBridge(inputSurface, width, height)
+            if (audio != null) {
+                audioSource = MediaExtractor()
+                audioSource.setDataSource(audio.absolutePath)
+                require(audioSource.trackCount == 1 && audioSource.getTrackFormat(0).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC)
+                audioSource.selectTrack(0)
+            }
+            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            codec.configure(videoFormat(settings), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            surface = codec.createInputSurface()
+            codec.start(); running = true
+            egl = EglBridge(surface, width, height)
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-
-            // Audio runs on its own thread; the muxer synchronises the two.
-            if (audioEnabled) {
-                val encoder = AudioTrackEncoder(muxer, 44100, settings.audioBitrate)
-                audioEncoder = encoder
-                val voiceoverPcm = loadVoiceover(voiceoverFile)
-                val musicGain = project.voiceover?.musicGain?.toFloat() ?: 1f
-                val speechGain = project.voiceover?.speechGain?.toFloat() ?: 1f
-                val mixer = ExportAudioMixer(44100, voiceoverPcm, musicGain, speechGain)
-                audioThread = Thread {
-                    try {
-                        if (introUs > 0) encoder.feedSilence((introUs * 44100L / 1_000_000L).toInt())
-                        decodeMono(audioFile!!, onChunk = { chunk, length ->
-                            val (mixed, n) = mixer.mix(chunk, length)
-                            encoder.feed(mixed, n)
-                        }, shouldCancel = shouldCancel, targetRate = 44100,
-                            rangeStartUs = settings.rangeStartUs, rangeEndUs = settings.rangeEndUs)
-                        // Keep the audio track as long as the composition's
-                        // outro card, so the MP4 has no abrupt A/V tail.
-                        if (outroUs > 0) encoder.feedSilence((outroUs * 44100L / 1_000_000L).toInt())
-                        encoder.finish()
-                    } catch (e: AudioDecodeException) {
-                        audioError.set(e.error)
-                        muxer.expectFewerTracks()
-                    } catch (e: Exception) {
-                        audioError.set(AppError(code = "AUDIO_ENCODE_FAILED", title = "Audio could not be encoded",
-                            detail = "The video was rendered without sound. Re-import the audio, or export again with sound off.",
-                            technical = e.message, recovery = listOf(RecoveryRoute.TRY_DIFFERENT_FILE, RecoveryRoute.RETRY)))
-                        muxer.expectFewerTracks()
-                    }
-                }.also { it.start() }
-            }
-
-            onProgress(0, totalFrames, estimate.etaSeconds, RenderPhase.RENDERING)
-            for (frame in 0 until totalFrames) {
-                if (shouldCancel()) return RenderOutcome(cancelled = true)
-                val timeUs = Time.frameToUs(frame, fps)
-                val state = computeFrameState(scene, timeUs, measure,
-                    ComputeOptions(showGuides = false, showHeat = false))
-                painter.draw(canvas, state, scene, project)
-                egl.render(bitmap, timeUs * 1_000L) // microseconds → nanoseconds
-                drainVideo(false)
-                if (frame % 10L == 0L || frame == totalFrames - 1) {
-                    val elapsedSeconds = (System.nanoTime() - startedAt) / 1_000_000_000.0
-                    val eta = if (frame > 0 && elapsedSeconds > 0.05)
-                        ((elapsedSeconds / frame) * (totalFrames - frame)).toLong() else estimate.etaSeconds
-                    onProgress(frame + 1, totalFrames, eta, RenderPhase.RENDERING)
+            progress(0, plan.frames, plan.estimate.etaSeconds, RenderPhase.RENDERING)
+            for (frame in 0 until plan.frames) {
+                checkCancelled(cancelled)
+                val time = Time.frameToUs(frame, fps)
+                painter.draw(canvas, computeFrameState(scene, time, measure), scene, project)
+                egl.render(bitmap, time * 1_000)
+                drain(0)
+                if (frame % 10 == 0L || frame == plan.frames - 1) {
+                    val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
+                    val eta = (elapsed / (frame + 1) * (plan.frames - frame - 1)).toLong()
+                    progress(frame + 1, plan.frames, eta, RenderPhase.RENDERING)
                 }
             }
-
-            videoCodec.signalEndOfInputStream()
-            var guard = 0
-            while (guard++ < 500) {
-                if (drainVideo(true)) break
-                if (shouldCancel()) return RenderOutcome(cancelled = true)
-            }
-            onProgress(totalFrames, totalFrames, 0, RenderPhase.MUXING)
-            audioThread?.join(20_000)
-            muxer.forceStart()
-            if (shouldCancel()) return RenderOutcome(cancelled = true)
-            return RenderOutcome(file = output, warning = audioError.get())
-        } catch (oom: OutOfMemoryError) {
-            return RenderOutcome(error = AppError(
-                code = "RENDER_OOM", title = "This device ran out of memory",
-                detail = "The frame buffer is too large for this phone. Export at 720p, or render a shorter range.",
-                technical = oom.message,
-                recovery = listOf(RecoveryRoute.LOWER_RESOLUTION, RecoveryRoute.SHORTER_RANGE)))
-        } catch (e: Exception) {
-            return RenderOutcome(error = AppError(
-                code = "RENDER_FAILED", title = "The render failed",
-                detail = "Something went wrong while encoding. Try a lower resolution or a shorter range; your project is safe.",
-                technical = e.message,
-                recovery = listOf(RecoveryRoute.LOWER_RESOLUTION, RecoveryRoute.SHORTER_RANGE, RecoveryRoute.RETRY)))
+            codec.signalEndOfInputStream()
+            var eos = false
+            repeat(500) { if (!eos) eos = drain(10_000L) }
+            check(eos && muxing) { "Video encoder did not finish." }
+            progress(plan.frames, plan.frames, 0, RenderPhase.MUXING)
+            copyAudio(Long.MAX_VALUE)
+            muxer.stop()
+            muxing = false
         } finally {
-            try { audioEncoder?.release() } catch (_: Exception) { Unit }
-            try { videoCodec.stop() } catch (_: Exception) { Unit }
-            try { videoCodec.release() } catch (_: Exception) { Unit }
-            try { egl?.release() } catch (_: Exception) { Unit }
-            try { inputSurface?.release() } catch (_: Exception) { Unit }
-            try { bitmap?.recycle() } catch (_: Exception) { Unit }
-            muxer.release()
-            if (shouldCancel()) output.delete()
+            if (muxing) runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            runCatching { audioSource?.release() }
+            runCatching { egl?.release() }
+            if (running) runCatching { codec.stop() }
+            runCatching { codec.release() }
+            runCatching { surface?.release() }
+            bitmap?.recycle()
         }
-    }
-
-    private fun chooseEncoderMime(requested: CodecId): String? {
-        val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-        fun available(mime: String) = list.codecInfos.any { info ->
-            info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
-        }
-        val primary = codecMime(requested)
-        if (available(primary)) return primary
-        return listOf(CodecId.H264, CodecId.HEVC, CodecId.VP9, CodecId.AV1)
-            .map(::codecMime).firstOrNull(::available)
-    }
-
-    /** Voiceover is short by design; collecting it into RAM keeps mixing simple. */
-    private fun loadVoiceover(file: File?): FloatArray? {
-        if (file == null || !file.exists()) return null
-        return try {
-            val out = ArrayList<Float>(44100 * 10)
-            decodeMono(file, onChunk = { chunk, length ->
-                for (i in 0 until length) out += chunk[i]
-            }, targetRate = 44100)
-            out.toFloatArray().takeIf { it.isNotEmpty() }
-        } catch (_: Exception) { null }
     }
 }

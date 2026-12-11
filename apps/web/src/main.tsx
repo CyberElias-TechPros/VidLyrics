@@ -17,15 +17,8 @@ createRoot(container).render(
   </StrictMode>
 );
 
-/**
- * Service worker registration.
- *
- * Registered only over HTTPS/localhost, and failures are swallowed on purpose:
- * the app is fully functional without it, and a broken SW must never block the
- * editor from opening.
- */
-if ('serviceWorker' in navigator && window.isSecureContext) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-  });
+// Dev modules are not a deployable offline app. On a production build the
+// worker stages the core editor even if the first visit ends on the landing page.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
+  void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
 }

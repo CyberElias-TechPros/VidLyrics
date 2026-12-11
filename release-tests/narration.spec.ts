@@ -1,9 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { showOtherStarters } from '../e2e/helpers/starters';
+import { expect, test, type Page } from '@playwright/test';
 
 test('default Norman and LJSpeech dialogue survives reopen and is audible inside the exported MP4', async ({ page }, info) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const ready = page.getByRole('heading', { name: 'Voiceover ready' });
   await page.goto('/app');
+  await showOtherStarters(page);
   await button('Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Narration release check', aspect: 'custom', customSize: { width: 320, height: 568 },
@@ -23,12 +25,13 @@ test('default Norman and LJSpeech dialogue survives reopen and is audible inside
   await button('Projects').click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(ready).toBeVisible();
-  const [file] = await Promise.all([page.waitForEvent('download'), button('Export video').click()]);
+  await button('Export video').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), button('Render video').click()]);
   expect(file.suggestedFilename()).toMatch(/\.mp4$/);
 
   const [wav] = await Promise.all([page.waitForEvent('download'), button('Download WAV').click()]);
   await page.getByRole('tab',{name:'export',exact:true}).click();
-  const [project] = await Promise.all([page.waitForEvent('download'), button('Export project').click()]);
+  const [project] = await Promise.all([page.waitForEvent('download'), button('Export project (JSON only)').click()]);
   await wav.saveAs(info.outputPath('narration.wav'));
   await project.saveAs(info.outputPath('narration.vidlyricsproject'));
   // A restored WAV must have the exact content hash referenced by the project.
@@ -76,6 +79,7 @@ test('default Norman and LJSpeech dialogue survives reopen and is audible inside
 
 test('build and narrate generates speech directly from a plain script', async ({ page }) => {
   await page.goto('/app');
+  await showOtherStarters(page);
   await page.getByRole('button', { name: 'Script to video', exact: true }).click();
   await page.locator('#lyric-paste').fill('One voice and no microphone. Each scene gets its own timing.');
   await page.getByRole('button', { name: 'Build & narrate', exact: true }).click();
@@ -85,29 +89,50 @@ test('build and narrate generates speech directly from a plain script', async ({
   await expect(page.getByText(/Generated with en_US-norman-medium/)).toBeVisible();
 });
 
-test('real local speech can be transcribed into editable subtitle cues', async ({page, context}) => {
+async function openDraftBuilder(page: Page) {
+  const workflow = page.getByRole('region', { name: 'Production workflow' });
+  await workflow.getByRole('button', { name: 'Step 1: Create' }).click();
+  await workflow.getByRole('button', { name: 'Build draft', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Build draft' });
+}
+
+test('real speech from Build draft can be transcribed into an editable lyric cut', async ({ page, context }) => {
   await page.goto('/app');
-  await page.getByRole('button',{name:'Script to video',exact:true}).click();
-  await page.locator('#lyric-paste').fill('Welcome to the studio. Today we are making a video about music.');
-  await page.getByRole('button',{name:'Build & narrate',exact:true}).click();
-  const download=page.getByRole('button',{name:'Download WAV'});
-  await expect(download).toBeEnabled({timeout:120000});
-  const [wav]=await Promise.all([page.waitForEvent('download'),download.click()]);
-  const song=await context.newPage();await song.goto('/app');
-  await song.locator('input[type=file][accept^="audio/*,video/*"]').setInputFiles({name:'spoken-word.wav',mimeType:'audio/wav',buffer:await (await import('node:fs/promises')).readFile((await wav.path())!)});
-  await expect(song.getByText('Audio ready',{exact:true})).toBeVisible();
-  await song.getByRole('button',{name:'Transcribe audio',exact:true}).click();
-  const accept=song.getByRole('button',{name:'Use generated subtitles'});
-  await expect(accept.or(song.locator('.ed-generation-error')).first()).toBeVisible({timeout:120000});
-  await expect(song.locator('.ed-generated-lines').filter({hasText:/studio|music|video/i})).toBeVisible();
-  await accept.click();await expect(song.getByRole('button',{name:'Review uncertain timings'})).toBeEnabled();
-  await song.getByRole('button',{name:'Undo',exact:true}).click();
-  await song.getByRole('button',{name:'Create lyric video draft'}).click();
-  await expect(song.getByRole('button',{name:'Review uncertain timings'})).toBeEnabled({timeout:120000});
-  await song.getByRole('tab',{name:'export',exact:true}).click();
-  const [draft] = await Promise.all([song.waitForEvent('download'),song.getByRole('button',{name:'Export project',exact:true}).click()]);
-  const json=JSON.parse(await (await import('node:fs/promises')).readFile((await draft.path())!,'utf8'));
-  expect(json.project.lyrics.lines.some((l:{text:string})=>/studio|music|video/i.test(l.text))).toBe(true);
+  const script = await openDraftBuilder(page);
+  await script.getByLabel('Script text').fill('Welcome to the studio. Today we are making a video about music.');
+  await script.getByLabel('Generate narration locally').check();
+  await script.getByRole('button', { name: 'Build draft', exact: true }).click();
+  const ready = page.getByRole('heading', { name: 'Voiceover ready' });
+  await expect(ready.or(script.getByRole('alert')).first()).toBeVisible({ timeout: 120_000 });
+  await expect(ready).toBeVisible();
+  const download = page.getByRole('button', { name: 'Download WAV', exact: true });
+  const [wav] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  const { readFile } = await import('node:fs/promises');
+  const song = await context.newPage();
+  await song.goto('/app');
+  await song.locator('input[type=file][accept^="audio/*,video/*"]').setInputFiles({
+    name: 'spoken-word.wav', mimeType: 'audio/wav', buffer: await readFile((await wav.path())!)
+  });
+  await expect(song.getByText('Audio ready', { exact: true })).toBeVisible();
+  // Exercise the direct transcript review as well as the combined build.
+  await song.getByRole('button', { name: 'Transcribe audio', exact: true }).click();
+  const accept = song.getByRole('button', { name: 'Use generated subtitles' });
+  await expect(accept.or(song.locator('.ed-generation-error')).first()).toBeVisible({ timeout: 120_000 });
+  await expect(song.locator('.ed-generated-lines').filter({ hasText: /studio|music|video/i })).toBeVisible();
+  await accept.click();
+  await expect(song.getByRole('button', { name: 'Review uncertain timings' })).toBeEnabled();
+  await song.getByRole('button', { name: 'Undo', exact: true }).click();
+  const builder = await openDraftBuilder(song);
+  await builder.getByLabel('Use local transcription').check();
+  await builder.getByLabel('Scene direction').selectOption('afterglow');
+  await builder.getByRole('button', { name: 'Build draft', exact: true }).click();
+  const review = song.getByRole('region', { name: 'Word timing review' });
+  await expect(review.or(builder.getByRole('alert')).first()).toBeVisible({ timeout: 120_000 });
+  await expect(review).toBeFocused();
+  await song.getByRole('tab', { name: 'export', exact: true }).click();
+  const [draft] = await Promise.all([song.waitForEvent('download'), song.getByRole('button', { name: 'Export project (JSON only)', exact: true }).click()]);
+  const json = JSON.parse(await readFile((await draft.path())!, 'utf8'));
+  expect(json.project.lyrics.lines.some((line: { text: string }) => /studio|music|video/i.test(line.text))).toBe(true);
   expect(json.project.lyrics.lines[0].scene.background.kind).toBe('horizon');
 });
 

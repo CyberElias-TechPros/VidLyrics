@@ -1,14 +1,6 @@
-# Gradle / Android build output
 .gradle/
-build/
 **/build/
 local.properties
-.idea/
-*.iml
-captures/
-.cxx/
-.externalNativeBuild/
-*.apk
-*.aab
+*.jks
 *.keystore
-!gradle/wrapper/gradle-wrapper.jar
+keystore.properties
