@@ -19,6 +19,12 @@ function isGenerationBusy(state: string): boolean {
   return ['PREPARING', 'DOWNLOADING', 'LOADING', 'RUNNING', 'SAVING'].includes(state);
 }
 
+export interface CodeDraft {
+  value: string;
+  /** Preserve applied formatting only while the visual project still matches it. */
+  appliedTo?: string;
+}
+
 /**
  * Video-as-Code inspector panel.
  *
@@ -27,38 +33,26 @@ function isGenerationBusy(state: string): boolean {
  * editor: code edits update the preview canvas and timeline in real time, and
  * timeline drags, theme edits or local TTS runs keep the JSON current.
  */
-export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftChange: (draft: string) => void }) {
+export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: {
+  draft?: CodeDraft;
+  onDraftChange: (draft: CodeDraft | undefined) => void;
+  liveSync: boolean;
+  onLiveSyncChange: (live: boolean) => void;
+}) {
   const project = useEditor((s) => s.project);
   const voiceoverJob = useEditor((s) => s.voiceoverJob);
   const transcriptionState = useEditor((s) => s.transcription.state);
   const store = useEditor();
 
   const canonicalJson = useMemo(() => serialiseVideoSpec(project), [project]);
-  const [localCode, setLocalCode] = useState<string>(canonicalJson);
-  const code = draft ?? localCode;
-  const updateCode = (next: string) => {
-    setLocalCode(next);
-    onDraftChange(next);
-  };
-  const [liveSync, setLiveSync] = useState(true);
-  const [issues, setIssues] = useState<SpecIssue[]>([]);
+  const pendingDraft = draft !== undefined && draft.appliedTo === undefined;
+  const code = draft && (pendingDraft || draft.appliedTo === canonicalJson) ? draft.value : canonicalJson;
+  const [issues, setIssues] = useState<SpecIssue[]>(() => pendingDraft ? parseVideoSpecJson(code).issues : []);
   const [templatesOpen, setTemplatesOpen] = useState(project.lyrics.lines.length === 0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
-  const focusedRef = useRef(false);
-  const lastAppliedJsonRef = useRef<string>(canonicalJson);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Sync external project changes (timeline drag, theme change, undo, TTS sync) into the code view.
-  useEffect(() => {
-    if (canonicalJson === lastAppliedJsonRef.current) return;
-    lastAppliedJsonRef.current = canonicalJson;
-    if (!focusedRef.current) {
-      updateCode(canonicalJson);
-      setIssues([]);
-    }
-  }, [canonicalJson, onDraftChange]);
 
   useEffect(
     () => () => {
@@ -70,6 +64,11 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
   const compileAndApply = (source: string, options: { coalesce?: boolean; notifyOnSuccess?: boolean } = {}): boolean => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = null;
+    if (source === serialiseVideoSpec(useEditor.getState().project)) {
+      onDraftChange(undefined);
+      setIssues([]);
+      return true;
+    }
     const parsed = parseVideoSpecJson(source);
     if (!parsed.ok || !parsed.spec) {
       setIssues(parsed.issues);
@@ -80,7 +79,7 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
       label: 'Edit video spec',
       coalesceKey: options.coalesce ? 'code-edit' : undefined
     });
-    lastAppliedJsonRef.current = serialiseVideoSpec(useEditor.getState().project);
+    onDraftChange({ value: source, appliedTo: serialiseVideoSpec(useEditor.getState().project) });
     if (options.notifyOnSuccess) {
       store.notify({
         kind: 'success',
@@ -92,7 +91,7 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
   };
 
   const onCodeChange = (next: string) => {
-    updateCode(next);
+    onDraftChange({ value: next });
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!liveSync) {
       const check = parseVideoSpecJson(next);
@@ -127,14 +126,11 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
 
   const loadTemplate = (template: VideoTemplate) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    focusedRef.current = false;
     store.applyVideoSpec(template.spec, {
       label: `Load template: ${template.name}`,
       resetPlayhead: true
     });
-    const nextJson = serialiseVideoSpec(useEditor.getState().project);
-    lastAppliedJsonRef.current = nextJson;
-    updateCode(nextJson);
+    onDraftChange(undefined);
     setIssues([]);
     setTemplatesOpen(false);
     void persist();
@@ -160,9 +156,7 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
       store.setSelection([addedLine.id]);
       seekTo(introUs + addedLine.start + Math.min(usFromMs(600), Math.round((addedLine.end - addedLine.start) * 0.4)));
     }
-    const nextJson = serialiseVideoSpec(useEditor.getState().project);
-    lastAppliedJsonRef.current = nextJson;
-    updateCode(nextJson);
+    onDraftChange(undefined);
     setIssues([]);
   };
 
@@ -174,7 +168,6 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
       return;
     }
     const formatted = `${JSON.stringify(parsed.spec, null, 2)}\n`;
-    updateCode(formatted);
     compileAndApply(formatted, { coalesce: true });
   };
 
@@ -214,9 +207,8 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
     if (!file) return;
     const text = await file.text();
     if (importVideoSpecText(text, `Import ${file.name}`)) {
-      const nextJson = serialiseVideoSpec(useEditor.getState().project);
-      lastAppliedJsonRef.current = nextJson;
-      updateCode(nextJson);
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      onDraftChange(undefined);
       setIssues([]);
     }
   };
@@ -225,7 +217,7 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
   const anyGenBusy = voiceBusy || isGenerationBusy(transcriptionState);
   const sceneCount = project.lyrics.lines.length;
   const durationLabel = formatClock(projectTimelineDurationUs(project));
-  const statusKind = issues.length > 0 ? 'error' : code.trim() !== canonicalJson.trim() && !liveSync ? 'warn' : 'ok';
+  const statusKind = issues.length > 0 ? 'error' : pendingDraft ? 'warn' : 'ok';
 
   return (
     <>
@@ -318,8 +310,8 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
               onChange={(e) => {
                 const enabled = e.target.checked;
                 if (debounceRef.current) clearTimeout(debounceRef.current);
-                setLiveSync(enabled);
-                if (enabled) compileAndApply(code, { coalesce: true });
+                onLiveSyncChange(enabled);
+                if (enabled && pendingDraft) compileAndApply(code, { coalesce: true });
               }}
             />
             <span>Live</span>
@@ -333,13 +325,6 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
           autoCapitalize="off"
           autoCorrect="off"
           value={code}
-          onFocus={() => {
-            focusedRef.current = true;
-          }}
-          onBlur={() => {
-            // Keep the draft: blur fires before an Apply or Format button click.
-            focusedRef.current = false;
-          }}
           onChange={(e) => onCodeChange(e.target.value)}
           onKeyDown={onKeyDown}
           aria-label="Declarative video JSON specification"
@@ -369,6 +354,11 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
           >
             Apply spec
           </button>
+          {pendingDraft ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+            if (debounceRef.current) clearTimeout(debounceRef.current);
+            onDraftChange(undefined);
+            setIssues([]);
+          }}>Discard draft</button> : null}
           <button type="button" className="btn btn-sm btn-ghost" onClick={formatCode}>
             Format
           </button>
@@ -390,7 +380,7 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            disabled={sceneCount === 0 || anyGenBusy || issues.length > 0}
+            disabled={sceneCount === 0 || anyGenBusy || pendingDraft}
             onClick={syncSpeechFromSpec}
           >
             {voiceBusy ? 'Synthesizing…' : 'Auto-time with local TTS'}
@@ -401,6 +391,7 @@ export function CodePanel({ draft, onDraftChange }: { draft?: string; onDraftCha
             </button>
           ) : null}
         </div>
+        {pendingDraft ? <p className="ed-hint">Apply the draft before generating speech from it. Preview and export use the last applied scenes.</p> : null}
         {voiceBusy ? (
           <div className="ed-job-status" role="status" aria-live="polite">
             <div className="ed-row">

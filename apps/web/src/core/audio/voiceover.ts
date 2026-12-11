@@ -1,4 +1,4 @@
-import type { AudioCueRole, AudioDuckingConfig, Line, Microseconds } from '../types';
+import type { AudioCueRole, AudioDuckingConfig, Line, Microseconds, Project } from '../types';
 import { spokenTextForScene } from '../lyrics/script';
 
 /**
@@ -39,6 +39,11 @@ export function voiceoverSourceSignature(lines: Line[], options?: VoiceoverSigna
   const signature = (hash >>> 0).toString(16).padStart(8, '0');
   if (!voiceB) signatureCache.set(lines, signature);
   return signature;
+}
+
+export function isVoiceoverCurrent(project: Project): boolean {
+  const voice = project.voiceover;
+  return !!voice && voice.sourceSignature === voiceoverSourceSignature(project.lyrics.lines, { voiceIdB: voice.voiceIdB });
 }
 
 export interface SequentialClipInput {
@@ -199,54 +204,19 @@ export interface MixAudioLayersOptions {
   maxOutputSamples?: number;
 }
 
-/** Deterministically mix arbitrary PCM clips on an absolute composition clock. */
-export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
-  const outputRate = Math.round(options.sampleRate);
-  const outputChannels = Math.floor(options.channels);
-  const rangeStartUs = Math.max(0, options.rangeStartUs);
-  const rangeEndUs = Math.max(rangeStartUs, options.rangeEndUs);
-  if (!Number.isFinite(outputRate) || outputRate <= 0 || outputRate > 192_000) throw new RangeError('Output sample rate must be between 1 and 192000 Hz.');
-  if (!Number.isFinite(outputChannels) || outputChannels < 1 || outputChannels > 8) throw new RangeError('Output channel count must be between 1 and 8.');
-  if (!Number.isFinite(rangeStartUs) || !Number.isFinite(rangeEndUs)) throw new RangeError('Mix range must be finite.');
-
-  const startFrame = Math.floor(rangeStartUs * outputRate / 1_000_000);
-  const endFrame = Math.ceil(rangeEndUs * outputRate / 1_000_000);
-  const frames = Math.max(0, endFrame - startFrame);
-  const sampleCount = frames * outputChannels;
-  const requestedMaxSamples = options.maxOutputSamples ?? 64_000_000;
-  if (!Number.isFinite(requestedMaxSamples) || requestedMaxSamples < 0) throw new RangeError('Audio mix memory limit must be finite and non-negative.');
-  const maxSamples = Math.floor(requestedMaxSamples);
-  if (sampleCount > maxSamples) throw new RangeError('Audio mix exceeds the configured output-memory limit. Render a shorter range.');
-  const output = new Float32Array(sampleCount);
-  const ducking = options.ducking;
-  const duckEvents: { frame: number; delta: number }[] = [];
-  if (ducking?.enabled && ducking.amount > 0) {
-    if (!Number.isFinite(ducking.amount) || ducking.amount < 0 || ducking.amount > 1 || !Number.isFinite(ducking.attackUs) || ducking.attackUs < 0 || !Number.isFinite(ducking.releaseUs) || ducking.releaseUs < 0) {
-      throw new RangeError('Ducking amount and attack/release times are invalid.');
-    }
-    for (const layer of options.layers) {
-      if (layer.role !== 'dialogue' || layer.gain <= 0 || layer.channels < 1) continue;
-      const inputRate = Math.round(layer.sampleRate);
-      const inputChannels = Math.floor(layer.channels);
-      if (inputRate <= 0 || inputChannels <= 0) continue;
-      const sourceFrames = Math.floor(layer.samples.length / inputChannels);
-      if (sourceFrames <= 0) continue;
-      const sourceDurationUs = sourceFrames * 1_000_000 / inputRate;
-      const sourceInUs = Math.max(0, Math.min(sourceDurationUs, layer.sourceInUs ?? 0));
-      const sourceOutUs = Math.max(sourceInUs, Math.min(sourceDurationUs, layer.sourceOutUs ?? sourceDurationUs));
-      const clipDurationUs = sourceOutUs - sourceInUs;
-      const placementDurationUs = Math.max(0, layer.durationUs ?? (layer.loop ? rangeEndUs - layer.timelineStartUs : clipDurationUs));
-      const activeDurationUs = layer.loop ? placementDurationUs : Math.min(clipDurationUs, placementDurationUs);
-      if (activeDurationUs <= 0) continue;
-      const start = Math.ceil(layer.timelineStartUs * outputRate / 1_000_000) - startFrame;
-      const end = Math.ceil((layer.timelineStartUs + activeDurationUs) * outputRate / 1_000_000) - startFrame;
-      if (end <= 0 || start >= frames) continue;
-      duckEvents.push({ frame: Math.max(0, start), delta: 1 }, { frame: Math.min(frames, end), delta: -1 });
-    }
-    duckEvents.sort((a, b) => a.frame - b.frame || a.delta - b.delta);
-  }
-
-  for (const layer of options.layers) {
+/** Sequential bounded PCM reader. One composition clock and ducking envelope
+ * are kept across reads, so splitting at encoder packet boundaries is inaudible. */
+export function createAudioMixer(options: MixAudioLayersOptions) {
+  const rate = Math.round(options.sampleRate);
+  const channels = Math.floor(options.channels);
+  const startUs = Math.max(0, options.rangeStartUs);
+  const endUs = Math.max(startUs, options.rangeEndUs);
+  if (!Number.isFinite(rate) || rate <= 0 || rate > 192_000) throw new RangeError('Output sample rate must be between 1 and 192000 Hz.');
+  if (!Number.isFinite(channels) || channels < 1 || channels > 8) throw new RangeError('Output channel count must be between 1 and 8.');
+  const frames = Math.ceil((endUs - startUs) * rate / 1_000_000);
+  if (!Number.isSafeInteger(frames)) throw new RangeError('Mix range must be finite.');
+  const timePerFrame = 1_000_000 / rate;
+  const layers = options.layers.flatMap(layer => {
     const inputRate = Math.round(layer.sampleRate);
     const inputChannels = Math.floor(layer.channels);
     if (!Number.isFinite(inputRate) || inputRate <= 0 || inputRate > 192_000 || !Number.isFinite(inputChannels) || inputChannels < 1 || inputChannels > 8) {
@@ -257,73 +227,98 @@ export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
       if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw new RangeError('Audio source trims and fades must be finite and non-negative.');
     }
     const sourceFrames = Math.floor(layer.samples.length / inputChannels);
-    if (sourceFrames === 0) continue;
     const sourceDurationUs = sourceFrames * 1_000_000 / inputRate;
-    const sourceInUs = Math.max(0, Math.min(sourceDurationUs, layer.sourceInUs ?? 0));
-    const sourceOutUs = Math.max(sourceInUs, Math.min(sourceDurationUs, layer.sourceOutUs ?? sourceDurationUs));
-    const clipDurationUs = sourceOutUs - sourceInUs;
-    if (clipDurationUs <= 0) continue;
-    const safeGain = Math.max(0, Math.min(2, layer.gain));
-    const placementDurationUs = Math.max(0, layer.durationUs ?? (layer.loop ? rangeEndUs - layer.timelineStartUs : clipDurationUs));
-    const playbackDurationUs = layer.loop ? placementDurationUs : Math.min(clipDurationUs, placementDurationUs);
-    if (playbackDurationUs <= 0) continue;
-    const fadeInUs = Math.max(0, Math.min(playbackDurationUs, layer.fadeInUs ?? 0));
-    const fadeOutUs = Math.max(0, Math.min(playbackDurationUs, layer.fadeOutUs ?? 0));
-    let duckEventIndex = 0;
-    let activeDialogueCount = 0;
-    let duckGain = 1;
-    const receivesDucking = !!ducking?.enabled && (layer.role === 'music' || layer.role === 'ambience');
-
-    for (let frame = 0; frame < frames; frame += 1) {
-      if (receivesDucking && duckEvents.length > 0) {
-        while (duckEventIndex < duckEvents.length && (duckEvents[duckEventIndex]?.frame ?? frames) <= frame) {
-          activeDialogueCount += duckEvents[duckEventIndex]?.delta ?? 0;
-          duckEventIndex += 1;
+    const sourceInUs = Math.min(sourceDurationUs, layer.sourceInUs ?? 0);
+    const clipDurationUs = Math.max(0, Math.min(sourceDurationUs, layer.sourceOutUs ?? sourceDurationUs) - sourceInUs);
+    const placementUs = Math.max(0, layer.durationUs ?? (layer.loop ? endUs - layer.timelineStartUs : clipDurationUs));
+    const playbackUs = layer.loop ? placementUs : Math.min(placementUs, clipDurationUs);
+    if (clipDurationUs <= 0 || playbackUs <= 0 || layer.gain <= 0) return [];
+    return [{ layer, inputRate, inputChannels, sourceFrames, sourceInUs, clipDurationUs, playbackUs,
+      gain: Math.min(2, layer.gain), fadeIn: Math.min(playbackUs, layer.fadeInUs ?? 0), fadeOut: Math.min(playbackUs, layer.fadeOutUs ?? 0),
+      duck: layer.role === 'music' || layer.role === 'ambience' }];
+  });
+  const ducking = options.ducking;
+  const events: { frame: number; delta: number }[] = [];
+  let attack = 0, release = 0;
+  if (ducking?.enabled) {
+    if (!Number.isFinite(ducking.amount) || ducking.amount < 0 || ducking.amount > 1 || !Number.isFinite(ducking.attackUs) || ducking.attackUs < 0 || !Number.isFinite(ducking.releaseUs) || ducking.releaseUs < 0) {
+      throw new RangeError('Ducking amount and attack/release times are invalid.');
+    }
+    attack = ducking.attackUs > 0 ? Math.exp(-timePerFrame / ducking.attackUs) : 0;
+    release = ducking.releaseUs > 0 ? Math.exp(-timePerFrame / ducking.releaseUs) : 0;
+    if (ducking.amount > 0) for (const { layer, playbackUs } of layers) if (layer.role === 'dialogue') {
+      events.push({ frame: Math.ceil((layer.timelineStartUs - startUs) / timePerFrame), delta: 1 },
+        { frame: Math.ceil((layer.timelineStartUs + playbackUs - startUs) / timePerFrame), delta: -1 });
+    }
+    events.sort((a, b) => a.frame - b.frame);
+  }
+  let cursor = 0, event = 0, active = 0, gain = 1, target = 1;
+  let gainFrame = Math.min(0, events[0]?.frame ?? 0);
+  const advanceGain = (next: number) => {
+    const steps = next - gainFrame;
+    if (steps <= 0) return;
+    const decay = target < gain ? attack : release;
+    gain = target + (gain - target) * (steps === 1 ? decay : decay ** steps);
+    gainFrame = next;
+  };
+  const gainForFrame = (frame: number) => {
+    while (event < events.length && events[event]!.frame <= frame) {
+      const current = events[event++]!;
+      advanceGain(current.frame);
+      active += current.delta;
+      target = active > 0 ? 1 - (ducking?.amount ?? 0) : 1;
+    }
+    advanceGain(frame + 1);
+    return gain;
+  };
+  const read = (requestedFrames: number): Float32Array<ArrayBuffer> => {
+    const count = Math.min(frames - cursor, Math.max(0, Math.floor(requestedFrames)));
+    const output = new Float32Array(count * channels);
+    for (let frame = 0; frame < count; frame++) {
+      const absoluteFrame = cursor + frame;
+      const compositionUs = startUs + absoluteFrame * timePerFrame;
+      const duckGain = events.length ? gainForFrame(absoluteFrame) : 1;
+      for (const { layer, inputRate, inputChannels, sourceFrames, sourceInUs, clipDurationUs, playbackUs, gain: layerGain, fadeIn, fadeOut, duck } of layers) {
+        const elapsedUs = compositionUs - layer.timelineStartUs;
+        if (elapsedUs < 0 || elapsedUs >= playbackUs) continue;
+        const position = (sourceInUs + (layer.loop ? elapsedUs % clipDurationUs : elapsedUs)) * inputRate / 1_000_000;
+        if (position >= sourceFrames) continue;
+        const before = Math.floor(position), fraction = position - before;
+        const after = Math.min(sourceFrames - 1, before + 1);
+        let envelope = layerGain * (duck ? duckGain : 1);
+        if (fadeIn > 0) envelope *= Math.min(1, elapsedUs / fadeIn);
+        if (fadeOut > 0) envelope *= Math.min(1, (playbackUs - elapsedUs) / fadeOut);
+        const sampleAt = (c: number) => {
+          const a = layer.samples[before * inputChannels + c] ?? 0;
+          const b = layer.samples[after * inputChannels + c] ?? 0;
+          return a * (1 - fraction) + b * fraction;
+        };
+        for (let channel = 0; channel < channels; channel++) {
+          let sample = 0;
+          if (channels === 1 && inputChannels > 1) {
+            for (let c = 0; c < inputChannels; c++) sample += sampleAt(c) / inputChannels;
+          } else sample = sampleAt(Math.min(channel, inputChannels - 1));
+          const i = frame * channels + channel;
+          output[i] = output[i]! + (Number.isFinite(sample) ? sample : 0) * envelope;
         }
-        const target = activeDialogueCount > 0 ? 1 - (ducking?.amount ?? 0) : 1;
-        const timeConstantUs = target < duckGain ? ducking?.attackUs ?? 0 : ducking?.releaseUs ?? 0;
-        const step = timeConstantUs <= 0 ? 1 : 1 - Math.exp(-1_000_000 / (timeConstantUs * outputRate));
-        duckGain += (target - duckGain) * step;
-      }
-      const compositionUs = (startFrame + frame) * 1_000_000 / outputRate;
-      const elapsedUs = compositionUs - layer.timelineStartUs;
-      if (elapsedUs < 0 || elapsedUs >= playbackDurationUs) continue;
-      const clipElapsedUs = layer.loop ? elapsedUs % clipDurationUs : elapsedUs;
-      const sourcePosition = (sourceInUs + clipElapsedUs) * inputRate / 1_000_000;
-      if (sourcePosition >= sourceFrames) continue;
-      const before = Math.floor(sourcePosition);
-      const after = Math.min(sourceFrames - 1, before + 1);
-      const fraction = sourcePosition - before;
-      let envelope = safeGain;
-      if (fadeInUs > 0) envelope *= Math.min(1, elapsedUs / fadeInUs);
-      if (fadeOutUs > 0) envelope *= Math.min(1, (playbackDurationUs - elapsedUs) / fadeOutUs);
-      if (envelope <= 0) continue;
-
-      for (let channel = 0; channel < outputChannels; channel += 1) {
-        let sample = 0;
-        if (inputChannels === 1) {
-          const a = layer.samples[before] ?? 0;
-          const b = layer.samples[after] ?? 0;
-          sample = a * (1 - fraction) + b * fraction;
-        } else if (outputChannels === 1) {
-          for (let inputChannel = 0; inputChannel < inputChannels; inputChannel += 1) {
-            const a = layer.samples[before * inputChannels + inputChannel] ?? 0;
-            const b = layer.samples[after * inputChannels + inputChannel] ?? 0;
-            sample += (a * (1 - fraction) + b * fraction) / inputChannels;
-          }
-        } else {
-          const sourceChannel = Math.min(channel, inputChannels - 1);
-          const a = layer.samples[before * inputChannels + sourceChannel] ?? 0;
-          const b = layer.samples[after * inputChannels + sourceChannel] ?? 0;
-          sample = a * (1 - fraction) + b * fraction;
-        }
-        const index = frame * outputChannels + channel;
-        output[index] = (output[index] ?? 0) + (Number.isFinite(sample) ? sample : 0) * envelope * duckGain;
       }
     }
+    cursor += count;
+    for (let i = 0; i < output.length; i++) output[i] = Math.max(-1, Math.min(1, output[i]!));
+    return output;
+  };
+  return { frames, read };
+}
+
+/** Full-range compatibility helper for short, bounded callers. */
+export function mixAudioLayers(options: MixAudioLayersOptions): Float32Array {
+  const mixer = createAudioMixer(options);
+  const limit = options.maxOutputSamples ?? 64_000_000;
+  if (!Number.isFinite(limit) || limit < 0) throw new RangeError('Audio mix memory limit must be finite and non-negative.');
+  if (mixer.frames * Math.floor(options.channels) > limit) {
+    throw new RangeError('Audio mix exceeds the configured output-memory limit. Render a shorter range.');
   }
-  for (let index = 0; index < output.length; index += 1) output[index] = Math.max(-1, Math.min(1, output[index] ?? 0));
-  return output;
+  return mixer.read(mixer.frames);
 }
 
 /** Mix a mono voice track over interleaved music, preserving the music's rate. */

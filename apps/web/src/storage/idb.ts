@@ -86,6 +86,66 @@ async function run<T>(
   });
 }
 
+/** Read/compare/write under one store lock, including across tabs. */
+export async function changeProjectRecord<T, R>(id: string, change: (old: T | undefined) => { next: T | null; result: R }): Promise<R> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+    const store = tx.objectStore(STORE_PROJECTS);
+    let result: R;
+    let failure: unknown;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => {
+      const error = failure ?? tx.error;
+      reject(isQuotaError(error) ? new StorageQuotaError('Browser storage is full.') : error ?? new Error('Project storage transaction aborted.'));
+    };
+    const read = store.get(id);
+    read.onsuccess = () => {
+      try {
+        const { next, result: value } = change(read.result as T | undefined);
+        if (next === null) store.delete(id);
+        else store.put(next);
+        result = value;
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+  });
+}
+
+export async function idbHasKey(storeName: string, id: string): Promise<boolean> {
+  return (await run(storeName, 'readonly', store => store.count(id))) > 0;
+}
+
+/** Publish a project and its verified media in one rollback-safe transaction. */
+export async function putProjectWithAssets(project: { id: string }, assets: readonly { id: string }[], signal?: AbortSignal): Promise<void> {
+  const db = await openDb();
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([STORE_PROJECTS, STORE_ASSETS], 'readwrite');
+    const abort = () => { try { transaction.abort(); } catch { /* already complete */ } };
+    signal?.addEventListener('abort', abort, { once: true });
+    const cleanup = () => signal?.removeEventListener('abort', abort);
+    transaction.oncomplete = () => { cleanup(); resolve(); };
+    let requestError: DOMException | null = null;
+    transaction.onerror = (event) => { requestError = (event.target as IDBRequest | null)?.error ?? transaction.error; };
+    transaction.onabort = () => {
+      cleanup();
+      const error = requestError ?? transaction.error;
+      reject(signal?.aborted ? signal.reason : isQuotaError(error) ? new StorageQuotaError('Browser storage is full.') : error ?? new Error('Could not save the portable project.'));
+    };
+    try {
+      const store = transaction.objectStore(STORE_ASSETS);
+      for (const asset of assets) store.put(asset);
+      transaction.objectStore(STORE_PROJECTS).add(project);
+    } catch (error) {
+      cleanup(); abort();
+      reject(isQuotaError(error) ? new StorageQuotaError('Browser storage is full.') : error);
+    }
+  });
+}
+
 export function idbPut<T>(storeName: string, value: T): Promise<IDBValidKey> {
   return run(storeName, 'readwrite', (store) => store.put(value as unknown as Record<string, unknown>) as IDBRequest<IDBValidKey>);
 }

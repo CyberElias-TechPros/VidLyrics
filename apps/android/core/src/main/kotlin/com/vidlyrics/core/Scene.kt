@@ -20,7 +20,8 @@ data class Scene(
     val durationUs: Microseconds, val box: CompositionBox, val design: Design,
     val lines: List<SceneLine>, val offsetUs: Microseconds,
     val spectrum: SpectrumEnvelope?, val beatGrid: BeatGrid?,
-    val introUs: Microseconds, val outroUs: Microseconds
+    val introUs: Microseconds, val outroUs: Microseconds,
+    val sourceStartUs: Long = 0
 )
 
 data class BuildSceneOptions(
@@ -29,7 +30,8 @@ data class BuildSceneOptions(
     val width: Int? = null, val height: Int? = null,
     val fps: Int? = null,
     val spectrum: SpectrumEnvelope? = null,
-    val beatGrid: BeatGrid? = null
+    val beatGrid: BeatGrid? = null,
+    val sourceStartUs: Long = 0
 )
 
 private fun usableWords(line: Line): List<SceneWord> {
@@ -47,15 +49,12 @@ fun buildScene(project: Project, options: BuildSceneOptions = BuildSceneOptions(
     val width = options.width ?: defaultW
     val height = options.height ?: defaultH
     val box = contentBox(width, height, project.design)
-    val audioDuration = project.audio?.durationUs ?: 0
-    val lastLineEnd = project.lyrics.lines.maxOfOrNull { it.end } ?: 0
-    val tail = maxOf(audioDuration, lastLineEnd)
     val introUs = if (project.design.intro.enabled) project.design.intro.durationUs else 0
     val outroUs = if (project.design.outro.enabled) project.design.outro.durationUs else 0
-    val durationUs = options.durationUs ?: maxOf(tail, introUs + outroUs)
+    val durationUs = options.durationUs ?: bodyDurationUs(project)
     val offsetUs = options.offsetUs ?: project.export.globalOffsetUs
     val lines = project.lyrics.lines
-        .filter { it.text.trim().isNotEmpty() }
+        .filter { it.text.isNotBlank() && it.end + offsetUs > 0 }
         .map { l ->
             SceneLine(
                 id = l.id, text = l.text, words = usableWords(l),
@@ -73,7 +72,7 @@ fun buildScene(project: Project, options: BuildSceneOptions = BuildSceneOptions(
         .sortedWith(compareBy<SceneLine> { it.start }.thenBy { it.id })
     return Scene(evenize(width), evenize(height), options.fps ?: project.export.fps,
         durationUs, box, project.design, lines, offsetUs,
-        options.spectrum, options.beatGrid, introUs, outroUs)
+        options.spectrum, options.beatGrid, introUs, outroUs, options.sourceStartUs)
 }
 
 fun toMusicTime(scene: Scene, timeUs: Microseconds): Microseconds = maxOf(0, timeUs - scene.introUs)

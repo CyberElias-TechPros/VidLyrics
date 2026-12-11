@@ -14,6 +14,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         // Only English UI strings ship today; resources are structured for i18n.
         resourceConfigurations += listOf("en")
@@ -77,4 +78,6 @@ dependencies {
 
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.common)
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

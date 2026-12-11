@@ -1,3 +1,4 @@
+import { showOtherStarters } from './helpers/starters';
 import { expect, test } from '@playwright/test';
 
 for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
@@ -8,7 +9,9 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       const button = (name: string) => page.getByRole('button', { name, exact: true });
       const panel = page.getByLabel('Inspector');
       await expect(panel).toBeHidden();
-      for (const path of ['Script to video', 'Song to lyric video', 'Video as code']) await expect(button(path)).toBeVisible();
+      for (const path of ['Import a song', 'Try a song demo']) await expect(button(path)).toBeVisible();
+      await expect(button('Script to video')).toBeHidden();
+      await showOtherStarters(page);
       await button('Script to video').tap();
       await expect(panel).toBeVisible();
       await expect(page.getByRole('main')).toBeHidden();
@@ -57,13 +60,14 @@ test.describe('project deletion safety', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
   test('requires explicit confirmation and replaces the active session after deletion', async ({ page }) => {
     await page.goto('/app');
+    await showOtherStarters(page);
     await page.getByRole('button', { name: 'Start a storyboard', exact: true }).click();
     await expect(page.locator('.ed-save')).toHaveText('Saved locally', { timeout: 8000 });
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Projects' });
     await expect(dialog.getByText(/scene.*script|local TTS/i)).toBeVisible();
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toContainText('Images used only by this project may also be removed');
+    await expect(dialog.getByRole('alert')).toContainText('Imported media stays in this browser.');
     await dialog.getByRole('button', { name: 'Keep project', exact: true }).click();
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -89,6 +93,7 @@ test.describe('mobile marketing navigation', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
   test('offers the licensed sample artwork and project as separate downloads', async ({ page }) => {
     await page.goto('/');
+    await page.getByText('More tools: scripts, storyboards and JSON', { exact: true }).click();
     await expect(page.getByRole('img', { name: 'Moonbot sample scene frame rendered by the shared VidLyrics renderer', exact: true })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('link', { name: 'Download CC0 artwork', exact: true })).toHaveAttribute('download', 'moonbot.png');
     await expect(page.getByRole('link', { name: 'Download sample project', exact: true })).toHaveAttribute('download', 'moonbot-explainer.vidlyricsproject');
@@ -138,6 +143,7 @@ test.describe('phone creation paths', () => {
   test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true });
   test('artwork-first storyboard starts with an editable scene and no audio requirement', async ({ page }) => {
     await page.goto('/app');
+    await showOtherStarters(page);
     await page.getByRole('button', { name: 'Start a storyboard', exact: true }).tap();
     await page.getByRole('button', { name: 'Preview & timeline', exact: true }).tap();
     await expect(page.getByRole('group', { name: 'Timeline' })).toBeVisible();
@@ -145,11 +151,12 @@ test.describe('phone creation paths', () => {
     await expect(page.locator('.ed-transport')).toContainText('1 scene');
     await page.getByRole('button', { name: 'Edit project', exact: true }).tap();
     await page.getByRole('tab', { name: 'export', exact: true }).tap();
-    await expect(page.getByRole('button', { name: 'Export project', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export project (JSON only)', exact: true })).toBeVisible();
   });
 
   test('staging guides toggle independently from export-safe guides', async ({ page }) => {
     await page.goto('/app');
+    await showOtherStarters(page);
     await page.getByRole('button', { name: 'Start a storyboard', exact: true }).tap();
     await page.getByRole('button', { name: 'Actions', exact: true }).tap();
     const staging = page.getByRole('button', { name: 'Staging guides', exact: true });
@@ -167,24 +174,25 @@ test.describe('phone creation paths', () => {
 
   test('song starts from a touch file picker without entering script mode', async ({ page }) => {
     await page.goto('/app');
-    const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Song to lyric video' }).tap()]);
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import a song' }).tap()]);
     await picker.setFiles('apps/web/tests/fixtures/audio/alac24-mono.m4a');
     await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Timeline' })).toBeVisible();
   });
   test('local-save reminder opens project backup options', async ({ page }) => {
     await page.goto('/app');
+    await showOtherStarters(page);
     await page.getByRole('button', { name: 'Script to video', exact: true }).tap();
     const backupReminder = page.locator('.ed-backup-reminder');
     await backupReminder.locator('summary').tap();
     await expect(backupReminder).toHaveAttribute('open', '');
-    await backupReminder.getByRole('button', { name: 'Open export options', exact: true }).tap();
-    await expect(page.getByRole('tab', { name: 'export', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('button', { name: 'Export project', exact: true })).toBeVisible();
+    await expect(backupReminder.getByRole('button', { name: 'Save backup with media', exact: true })).toBeEnabled();
+    await expect(backupReminder).toContainText('Offline reload unavailable in this build or context');
   });
 
   test('storyboard scene actions meet the 44px touch-target size', async ({ page }) => {
     await page.goto('/app');
+    await showOtherStarters(page);
     await page.getByRole('button', { name: 'Script to video', exact: true }).tap();
     await page.getByRole('button', { name: 'Add scene', exact: true }).tap();
     await page.getByRole('button', { name: 'Storyboard', exact: true }).tap();
@@ -207,11 +215,12 @@ test.describe('phone creation paths', () => {
 
   test('export affordance reflects live browser codec support', async ({ page }) => {
     await page.goto('/app');
+    await showOtherStarters(page);
     await page.getByRole('button', { name: 'Script to video', exact: true }).tap();
     await page.getByRole('button', { name: 'Add scene', exact: true }).tap();
     await page.getByRole('tab', { name: 'export', exact: true }).tap();
-    const supported = page.getByText('Local MP4 export is available in this browser.', { exact: true });
-    const unsupported = page.getByRole('heading', { name: 'MP4 export is unavailable here', exact: true });
+    const supported = page.getByText(/Planned delivery: MP4/);
+    const unsupported = page.getByRole('heading', { name: 'MP4 export unavailable at these settings', exact: true });
     await expect.poll(async () => (await supported.isVisible()) || (await unsupported.isVisible())).toBe(true);
     const exportButton = page.getByRole('button', { name: 'Render video', exact: true });
     if (await unsupported.isVisible()) {
@@ -220,11 +229,12 @@ test.describe('phone creation paths', () => {
     } else {
       await expect(exportButton).toBeEnabled();
     }
-    await expect(page.getByRole('button', { name: 'Export project', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Export project (JSON only)', exact: true })).toBeEnabled();
   });
 
   test('code starts with editable template scenes and needs no audio', async ({ page }) => {
     await page.goto('/app');
+    await showOtherStarters(page);
     await page.getByRole('button', { name: 'Video as code', exact: true }).tap();
     await expect(page.getByLabel('Declarative video JSON specification')).toBeVisible();
     await page.getByRole('button', { name: 'Preview & timeline' }).tap();

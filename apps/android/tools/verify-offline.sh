@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline verification without the Android SDK.
 #
-#   1. Always: compile + run the 145-check pure-Kotlin core suite (kotlinc + java).
+#   1. Always: compile + run the pure-Kotlin core suite (kotlinc + java).
 #   2. Optional: type-check the Android app layer when an API-35 android.jar and
 #      a directory of compile-only Jetpack API contracts are supplied:
 #

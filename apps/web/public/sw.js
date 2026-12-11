@@ -1,86 +1,81 @@
-/* Lyrics Video Studio service worker.
- *
- * Conservative by design. An SW that mis-caches is worse than none: a user
- * stuck on a stale build is exactly how a local-only editor loses trust. So:
- *
- *  - Navigations are NETWORK-FIRST with the cache as an offline fallback only.
- *    A fresh build always wins on the next load; the cache is never ahead of
- *    the server.
- *  - Only same-origin, hashed, immutable assets are cached (stale-while-revalidate).
- *  - /api, /models and any cross-origin request is never cached by this service worker.
- *    The model workers manage their own consent-aware Cache Storage entries.
- *  - On activate, every obsolete app cache is deleted, so deploys cannot strand users.
- */
+/* The production build injects an exact, revisioned list of core assets. */
+const BUILD = /* shell build */ null;
+const SHELL_PREFIX = 'vidlyrics-shell-v2-';
+const SHELL = SHELL_PREFIX + (BUILD?.revision ?? 'dev');
+const LEGACY_SHELL = new Set(['vidlyrics-v1-nav', 'vidlyrics-v1-static']);
 
-const VERSION = 'vidlyrics-v1';
-const STATIC = `${VERSION}-static`;
-const NAV = `${VERSION}-nav`;
-const WHISPER_MODELS = 'vidlyrics-whisper-models-v1';
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+self.addEventListener('install', event => {
+  if (!BUILD) return;
+  // No forced skipWaiting on updates: old open tabs keep their working chunk graph.
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    try {
+      // addAll commits the complete set, or none. Revalidate mutable app URLs.
+      await cache.addAll(BUILD.resources.map(path => new Request(path, { cache: 'reload' })));
+      // An SPA fallback must not accidentally be cached as a JS/CSS chunk.
+      for (const path of BUILD.resources) {
+        if (path === '/index.html') continue;
+        const response = await cache.match(path);
+        if (!response || (response.headers.get('content-type') ?? '').startsWith('text/html')) throw new Error('Invalid offline resource.');
+      }
+    } catch (error) {
+      await caches.delete(SHELL);
+      throw error;
+    }
+  })());
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-      // The user-approved Whisper model cache is versioned independently from
-      // the app shell. Keep it across releases so an old local copy remains
-      // available until the user approves its replacement.
-      await Promise.all(keys.filter((k) => k !== STATIC && k !== NAV && k !== WHISPER_MODELS).map((k) => caches.delete(k)));
-      await self.clients.claim();
-    })()
-  );
+self.addEventListener('activate', event => {
+  if (!BUILD) return;
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name => name !== SHELL && (name.startsWith(SHELL_PREFIX) || LEGACY_SHELL.has(name))).map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
 
-function isCachableAsset(url) {
-  if (url.origin !== self.location.origin) return false;
-  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/models')) return false;
-  // Hashed build assets are immutable and safe to cache.
-  if (url.pathname.startsWith('/assets/')) return true;
-  // The manifest and icons change rarely and are version-tolerant.
-  return ['/manifest.webmanifest', '/icon-192.png', '/favicon.svg', '/og.png'].includes(url.pathname);
-}
+self.addEventListener('message', event => {
+  if (!event.ports[0] || event.data?.type !== 'VIDLYRICS_CHECK_SHELL') return;
+  event.waitUntil((async () => {
+    let ready = false;
+    if (BUILD && await caches.has(SHELL)) {
+      const cache = await caches.open(SHELL);
+      const entries = await Promise.all(BUILD.resources.map(path => cache.match(path)));
+      ready = entries.every(response => response?.ok);
+    }
+    event.ports[0].postMessage({ ready });
+  })());
+});
 
-self.addEventListener('fetch', (event) => {
+self.addEventListener('fetch', event => {
+  if (!BUILD) return;
   const request = event.request;
-  if (request.method !== 'GET') return;
-
+  if (request.method !== 'GET' || request.headers.has('Range')) return;
   const url = new URL(request.url);
-
-  // Navigations: network first, cache as offline fallback.
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      (async () => {
-        try {
-          const response = await fetch(request);
-          const cache = await caches.open(NAV);
-          cache.put(request, response.clone());
-          return response;
-        } catch {
-          const cached = await caches.match(request, { ignoreSearch: true });
-          return cached ?? Response.error();
-        }
-      })()
-    );
+  if (url.origin !== self.location.origin || /^\/(?:api|models)(\/|$)/.test(url.pathname)) return;
+  if (request.mode === 'navigate' && /^(?:\/|\/app\/?|\/guide\/?|\/support\/?|\/legal\/[^/]+)$/.test(url.pathname)) {
+    event.respondWith(fetch(request).catch(async () => (await (await caches.open(SHELL)).match('/index.html')) ?? Response.error()));
     return;
   }
-
-  // Hashed assets and icons: stale-while-revalidate.
-  if (isCachableAsset(url)) {
-    event.respondWith(
-      (async () => {
-        const cache = await caches.open(STATIC);
-        const cached = await cache.match(request);
-        const network = fetch(request)
-          .then((response) => {
-            if (response && response.ok) cache.put(request, response.clone());
-            return response;
-          })
-          .catch(() => undefined);
-        return cached ?? (await network) ?? Response.error();
-      })()
-    );
-  }
+  if (!url.pathname.startsWith('/assets/') && !BUILD.resources.includes(url.pathname)) return;
+  // Cache on use for the rest of the runtime (not the model weights). Hold the
+  // worker open for write-back without delaying the live response.
+  let write;
+  const response = (async () => {
+    let cache;
+    try {
+      cache = await caches.open(SHELL);
+      // Static, same-origin files are identical across request modes. A CDN
+      // can add Vary: Origin even though only its CORS header varies.
+      const cached = await cache.match(request, { ignoreVary: true });
+      if (cached) return cached;
+    } catch { /* Cache Storage can be disabled; continue online. */ }
+    const live = await fetch(request);
+    if (cache && live.ok && (live.headers.get('content-type') ?? '').indexOf('text/html') !== 0) {
+      write = cache.put(request, live.clone()).catch(() => undefined);
+    }
+    return live;
+  })();
+  event.respondWith(response);
+  event.waitUntil(response.then(() => write, () => undefined));
 });

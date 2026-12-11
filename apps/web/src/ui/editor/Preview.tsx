@@ -137,7 +137,7 @@ function AspectCropDialog({ project, timeUs, spectrum, beatGrid, imageAssetsVers
  * playhead moves 60 times a second and re-rendering the component tree at that
  * rate is how editors get laggy.
  */
-export function Preview() {
+export function Preview({ onFrameReview, reviewDisabled }: { onFrameReview: () => void; reviewDisabled: boolean }) {
   const project = useEditor((s) => s.project);
   const spectrum = useEditor((s) => s.spectrum);
   const beatGrid = useEditor((s) => s.beatGrid);
@@ -197,13 +197,10 @@ export function Preview() {
         role="img"
         aria-label={`Composition preview, ${width} by ${height} pixels`}
       />
-      <button
-        type="button"
-        className="btn btn-sm btn-ghost ed-crop-trigger"
-        onClick={() => setCropReviewTimeUs(playheadUs)}
-      >
-        Compare aspect ratios
-      </button>
+      <div className="ed-preview-actions">
+        <button type="button" className="btn btn-sm btn-ghost" onClick={event => { event.currentTarget.focus(); onFrameReview(); }} disabled={reviewDisabled}>Frame review</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCropReviewTimeUs(playheadUs)}>Compare aspect ratios</button>
+      </div>
       <div className="ed-preview-overlay">
         <span>{width}×{height}</span>
         <span aria-hidden="true">·</span>

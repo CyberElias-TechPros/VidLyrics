@@ -12,12 +12,13 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.vidlyrics.core.*
-import com.vidlyrics.studio.R
+import com.vidlyrics.studio.export.OutputDelivery
 import com.vidlyrics.studio.export.RenderPhase
 import com.vidlyrics.studio.export.RenderRepository
 import com.vidlyrics.studio.ui.components.LabeledSlider
@@ -30,20 +31,30 @@ import com.vidlyrics.studio.ui.editor.EditorViewModel
 fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val settings = state.project.export
-    val render = state.renderStatus
-    val problems = validateExportSettings(settings)
-    val estimate = estimateRender(settings)
-    val duration = maxOf(1L, state.project.audio?.durationUs ?: settings.rangeEndUs)
+    val render = state.renderStatus.takeIf { it.projectId == state.project.id }
+    val readiness by produceState<Pair<DeliveryPlan, List<String>>?>(null, state.project, state.mediaPhase) {
+        value = null
+        value = viewModel.inspectDelivery(state.project)
+    }
+    val problems = readiness?.second.orEmpty()
+    val estimate = readiness?.first?.estimate
+    val duration = remember(state.project) { bodyDurationUs(state.project).coerceAtLeast(1L) }
     val advanced = !state.simpleMode
 
     var pendingSubtitle by remember { mutableStateOf<SubtitleFormat?>(null) }
-    val createVideo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
-        viewModel.exportVideo(uri)
+    var copySource by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val createVideoCopy = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
+        val source = copySource
+        copySource = null
+        if (source != null && uri != null) viewModel.saveVideoCopy(source, uri)
     }
     val createSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         val format = pendingSubtitle
         if (uri != null && format != null) viewModel.exportSubtitle(format, uri)
         pendingSubtitle = null
+    }
+    val createBundle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BUNDLE_MIME)) { uri: Uri? ->
+        if (uri != null) viewModel.exportPortableProject(uri)
     }
     val createProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) viewModel.exportProject(uri)
@@ -56,14 +67,7 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             EXPORT_PRESETS.take(9).forEach { preset ->
                 FilterChip(selected = settings.presetId == preset.id,
-                    onClick = {
-                        viewModel.setExport {
-                            copy(presetId = preset.id, width = preset.width, height = preset.height,
-                                fps = preset.fps, videoBitrate = preset.videoBitrate,
-                                audioBitrate = preset.audioBitrate)
-                        }
-                        viewModel.setAspect(preset.aspectId)
-                    }, label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) })
+                    onClick = { viewModel.setRenderPreset(preset) }, label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) })
             }
         }
         getExportPreset(settings.presetId).note.let {
@@ -88,21 +92,19 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
                     trailingIcon = { ExposedDropdownMenuBoxDefaults.TrailingIcon(codecOpen) },
                     modifier = Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(expanded = codecOpen, onDismissRequest = { codecOpen = false }) {
-                    CodecId.entries.forEach { codec ->
+                    listOf(CodecId.H264, CodecId.HEVC).forEach { codec ->
                         DropdownMenuItem(text = { Text(codecLabel(codec)) },
                             onClick = { viewModel.setExport { copy(codec = codec) }; codecOpen = false })
                     }
                 }
             }
-            Text("Unsupported codecs fall back automatically to an available hardware encoder.",
+            Text("The selected codec is checked at this size, frame rate and bitrate. No silent codec substitution.",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Include audio", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = settings.includeAudio, onCheckedChange = {
-                    viewModel.setExport { copy(includeAudio = it) }
-                })
-            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Include audio", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = settings.includeAudio, onCheckedChange = { enabled -> viewModel.setExport { copy(includeAudio = enabled) } })
         }
 
         SectionHeader("Range", "Render a short proof before the full video.")
@@ -114,9 +116,9 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
             Time.formatClock(settings.rangeEndUs))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = { viewModel.setExport { copy(rangeStartUs = 0, rangeEndUs = duration) } }) {
-                Text("Full song")
+                Text("Full cut")
             }
-            TextButton(onClick = { viewModel.setExport { copy(rangeEndUs = minOf(duration, rangeStartUs + 30_000_000)) } }) {
+            TextButton(onClick = { viewModel.setExport { copy(rangeStartUs = 0, rangeEndUs = minOf(duration, 30_000_000)) } }) {
                 Text("First 30 s")
             }
         }
@@ -124,12 +126,15 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Before you render", style = MaterialTheme.typography.titleMedium)
-                Text("${settings.width}×${settings.height} · ${settings.fps} fps · ${estimate.frames} frames",
+                Text("${settings.width}×${settings.height} · ${settings.fps} fps${estimate?.let { " · ${it.frames} frames" }.orEmpty()}",
                     style = MaterialTheme.typography.bodyMedium)
-                Text("About ${Time.formatBytes(estimate.outputBytes)} · ~${Time.formatDuration(estimate.etaSeconds * 1_000_000L)} on this device",
-                    style = MaterialTheme.typography.bodyMedium)
-                estimate.warnings.forEach { Text("• $it", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary) }
+                if (estimate == null) Text("Checking encoders, audio and storage…", style = MaterialTheme.typography.bodySmall)
+                else {
+                    Text("Estimated ${Time.formatBytes(estimate.outputBytes)} · ${Time.formatDuration(readiness?.first?.durationUs ?: 0L)} with cards",
+                        style = MaterialTheme.typography.bodyMedium)
+                    readiness?.first?.warnings.orEmpty().forEach { Text("• $it", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary) }
+                }
                 if (problems.isNotEmpty()) {
                     problems.forEach { Text("• $it", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.error) }
@@ -137,7 +142,7 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
             }
         }
 
-        if (render.active) {
+        if (render?.active == true) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(14.dp)) {
@@ -152,31 +157,47 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
                 }
             }
         } else {
-            Button(onClick = { createVideo.launch(suggestedFileName(state.project, ".mp4")) },
-                Modifier.fillMaxWidth().height(52.dp), enabled = problems.isEmpty() && !state.audioMissing) {
-                Text("Render MP4")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.exportVideo() },
+                    enabled = readiness != null && problems.isEmpty() && !state.renderStatus.active && !state.loading) {
+                    Text("Render MP4")
+                }
+                OutlinedButton(onClick = { viewModel.exportVideo(proof = true) },
+                    enabled = !state.renderStatus.active && !state.loading && state.project.lyrics.lines.isNotEmpty()) {
+                    Text("10 s proof")
+                }
             }
-            if (state.audioMissing) {
-                Text("Re-link the audio file before rendering with sound.",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-            }
+            if (state.renderStatus.active) Text("Another project's render is running.", style = MaterialTheme.typography.bodySmall)
         }
-
-        if (render.phase == RenderPhase.COMPLETE && render.resultUri != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(context.getString(R.string.render_complete), style = MaterialTheme.typography.titleMedium)
-                        Text(render.message, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    IconButton(onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(render.resultUri, "video/mp4")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (render?.phase == RenderPhase.FAILED || render?.phase == RenderPhase.CANCELLED) {
+            Text(render.error?.detail ?: render.message, style = MaterialTheme.typography.bodyMedium,
+                color = if (render.phase == RenderPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val result = render?.resultUri
+        if (render?.phase == RenderPhase.COMPLETE && result != null) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (render.proof) "Proof ready" else "Delivery ready", style = MaterialTheme.typography.titleMedium)
+                    Text(render.message, style = MaterialTheme.typography.bodyMedium)
+                    Text(Time.formatBytes(render.resultBytes), style = MaterialTheme.typography.labelSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(result, "video/mp4")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            try { context.startActivity(intent) }
+                            catch (_: Exception) { viewModel.notify("warning", "No video player available", "Save a copy instead.") }
+                        }) { Text("Open") }
+                        TextButton(onClick = { copySource = result; createVideoCopy.launch(render.fileName) }) { Text("Save copy") }
+                        TextButton(onClick = {
+                            try { OutputDelivery.shareVideo(context, result, render.fileName) }
+                            catch (_: Exception) { viewModel.notify("warning", "Couldn't share this file", "Save a copy instead.") }
+                        }) {
+                            Icon(Icons.Default.Share, contentDescription = null)
+                            Spacer(Modifier.width(4.dp)); Text("Share")
                         }
-                        try { context.startActivity(intent) } catch (_: Exception) { Unit }
-                    }) { Icon(Icons.Default.Share, contentDescription = "Open video") }
+                    }
                 }
             }
         }
@@ -190,11 +211,25 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
                 }) { Text(format.label) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { createProject.launch(suggestedFileName(state.project, ".vidlyrics.json")) }) {
-                Text("Project file")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(enabled = state.projectTransfer == null,
+                onClick = { createBundle.launch(suggestedFileName(state.project, BUNDLE_EXTENSION)) }) {
+                Text("Save portable project")
             }
-            OutlinedButton(onClick = { viewModel.synthesizeVoiceover() }) { Text("Add voiceover") }
+            OutlinedButton(enabled = state.projectTransfer == null,
+                onClick = { createProject.launch(suggestedFileName(state.project, ".vidlyricsproject")) }) {
+                Text("Project (JSON only)")
+            }
+            OutlinedButton(onClick = { viewModel.synthesizeVoiceover() }, enabled = state.project.lyrics.lines.isNotEmpty()) {
+                Text(if (isStoryboard(state.project)) "Generate narration" else "Add spoken guide")
+            }
+        }
+        Text("Portable projects include media. JSON-only projects require the original media to be re-linked.",
+            style = MaterialTheme.typography.bodySmall)
+        state.projectTransfer?.let { progress ->
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(progress, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = viewModel::cancelProjectTransfer) { Text("Cancel transfer") }
         }
         if (state.project.voiceover != null) {
             TextButton(onClick = { viewModel.disableVoiceover() }) { Text("Remove voiceover") }

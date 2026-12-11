@@ -1,3 +1,4 @@
+import { lyricCompositionTime, narrationStartUs, projectIntroUs } from '../../core/project/clock';
 import { projectTimelineDurationUs, seekTo } from '../../media/session';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
@@ -72,7 +73,8 @@ export function Timeline() {
   const dragRef = useRef<DragMode>({ kind: 'none' });
   const [dragging, setDragging] = useState(false);
 
-  const introOffset = project.audio ? 0 : project.design.intro.enabled ? project.design.intro.durationUs : 0;
+  const lyricOffset = narrationStartUs(project);
+  const waveStartUs = project.audio ? projectIntroUs(project) : lyricOffset;
   const totalUs = Math.max(projectTimelineDurationUs(project), usFromMs(1000));
   const pxPerUs = zoom / 1_000_000;
   const widthPx = Math.max(600, Math.round(usToMs(totalUs) * (zoom / 1000)));
@@ -107,8 +109,8 @@ export function Timeline() {
     }
 
     const midY = height / 2;
-    const waveStartPx = Math.round(introOffset * pxPerUs);
-    const waveDurationUs = introOffset > 0 ? peaks.durationUs : totalUs;
+    const waveStartPx = Math.round(waveStartUs * pxPerUs);
+    const waveDurationUs = peaks.durationUs;
     const waveWidthPx = Math.max(1, Math.min(widthPx - waveStartPx, Math.round(waveDurationUs * pxPerUs)));
     const samples = decimate(peaks, 0, waveDurationUs, waveWidthPx);
     const peak = Math.max(0.001, peaks.peakAmplitude);
@@ -133,12 +135,12 @@ export function Timeline() {
     if (beatGrid && beatGrid.confidence > 0.25) {
       ctx.fillStyle = 'rgba(255,255,255,0.10)';
       for (const beat of beatGrid.beats) {
-        const x = Math.round(beat * pxPerUs);
+        const x = Math.round((beat + waveStartUs) * pxPerUs);
         if (x > widthPx) break;
         ctx.fillRect(x, 0, 1, height);
       }
     }
-  }, [peaks, widthPx, totalUs, pxPerUs, beatGrid, introOffset, lines.length]);
+  }, [peaks, widthPx, totalUs, pxPerUs, beatGrid, waveStartUs, lines.length]);
 
   /* ------------------------- interactions ------------------------- */
 
@@ -175,7 +177,7 @@ export function Timeline() {
       return;
     }
     if (mode.kind === 'trim') {
-      setLineTime(mode.lineId, mode.edge, Math.max(0, timeUs - introOffset));
+      setLineTime(mode.lineId, mode.edge, Math.max(0, timeUs - lyricOffset));
       return;
     }
     const cue = project.audioCues.find(item => item.id === mode.cueId);
@@ -219,7 +221,7 @@ export function Timeline() {
       : { kind: 'move', lineId: line.id, grabOffsetUs: timeUs - line.start };
     setDragging(true);
     toggleLineSelection(line.id, event.shiftKey);
-    seekTo(Math.max(line.start, Math.min(line.end, timeUs)));
+    seekTo(Math.max(lyricCompositionTime(project, line.start), Math.min(lyricCompositionTime(project, line.end), timeUs)));
   };
 
   const startAudioCueDrag = (event: React.PointerEvent, cueId: string, edge?: 'start' | 'end') => {
@@ -411,8 +413,10 @@ export function Timeline() {
           {/* Lyric blocks */}
           <div style={{ position: 'relative', padding: '4px 0' }}>
             {sortedLines.map((line, index) => {
-              const left = (introOffset + line.start) * pxPerUs;
-              const width = Math.max(6, (line.end - line.start) * pxPerUs);
+              const startUs = lyricCompositionTime(project, line.start);
+              const endUs = lyricCompositionTime(project, line.end);
+              const left = startUs * pxPerUs;
+              const width = Math.max(6, (endUs - startUs) * pxPerUs);
               const conf =
                 line.words.length === 0
                   ? line.source === 'human' || line.source === 'tap' || line.source === 'tts'
@@ -423,7 +427,7 @@ export function Timeline() {
                     : line.words.reduce((min, w) => Math.min(min, w.confidence), 1) > 0.35
                       ? 'mid'
                       : 'low';
-              const isCurrent = playheadUs >= introOffset + line.start && playheadUs <= introOffset + line.end;
+              const isCurrent = playheadUs >= startUs && playheadUs < endUs;
               const layoutBadge = line.scene?.layout && line.scene.layout !== 'caption' ? line.scene.layout : null;
               return (
                 <div
@@ -465,7 +469,7 @@ export function Timeline() {
                     }
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      seekTo(introOffset + line.start);
+                      seekTo(startUs);
                     }
                   }}
                 >

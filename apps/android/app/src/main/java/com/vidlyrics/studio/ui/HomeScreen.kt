@@ -38,9 +38,12 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onGuide: () -> 
     var menuFor by remember { mutableStateOf<String?>(null) }
 
     val pickProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) viewModel.importProject(uri) { result ->
-            result.onSuccess { id -> onOpen(id) }
-                .onFailure { message = "That file is not a valid VidLyrics project: ${it.message}" }
+        if (uri != null) {
+            message = null
+            viewModel.importProject(uri) { result ->
+                result.onSuccess { id -> onOpen(id) }
+                    .onFailure { message = "Could not open the project: ${it.message}" }
+            }
         }
     }
 
@@ -83,15 +86,25 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onGuide: () -> 
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { viewModel.createProject(onOpen) }) {
+                            Button(onClick = { viewModel.createProject(onOpen) }, enabled = state.projectTransfer == null) {
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(6.dp)); Text("New project")
                             }
-                            OutlinedButton(onClick = { pickProject.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
+                            OutlinedButton(onClick = { pickProject.launch(arrayOf("*/*")) }, enabled = state.projectTransfer == null) {
                                 Icon(Icons.Default.FolderOpen, contentDescription = null)
                                 Spacer(Modifier.width(6.dp)); Text("Import")
                             }
                         }
+                    }
+                }
+            }
+
+            state.projectTransfer?.let { progress ->
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(progress, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = viewModel::cancelTransfer) { Text("Cancel transfer") }
                     }
                 }
             }
@@ -108,7 +121,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onGuide: () -> 
                                 Text(state.recovery?.meta?.title?.takeIf { it.isNotBlank() } ?: "Untitled project",
                                     style = MaterialTheme.typography.bodyMedium)
                             }
-                            TextButton(onClick = { onOpen(state.recovery!!.id) }) { Text("Restore") }
+                            TextButton(enabled = state.projectTransfer == null, onClick = { viewModel.restoreRecovery(onOpen) { message = it } }) { Text("Restore") }
                             TextButton(onClick = { viewModel.dismissRecovery() }) { Text("Discard") }
                         }
                     }
@@ -141,7 +154,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onGuide: () -> 
 
             items(state.projects, key = { it.id }) { project ->
                 ProjectRow(project, menuFor == project.id,
-                    onOpen = { onOpen(project.id) },
+                    onOpen = { if (state.projectTransfer == null) onOpen(project.id) },
                     onMenu = { menuFor = if (menuFor == project.id) null else project.id },
                     onDismissMenu = { menuFor = null },
                     onDuplicate = { viewModel.duplicate(project.id); menuFor = null },

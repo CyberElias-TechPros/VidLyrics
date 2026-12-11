@@ -117,12 +117,13 @@ object Json {
         fun fail(msg: String): Nothing = throw JsonException("$msg at offset $i")
         fun skipWs() { while (i < src.length && (src[i] == ' ' || src[i] == '\n' || src[i] == '\r' || src[i] == '\t')) i++ }
 
-        fun readValue(): JsonValue {
+        fun readValue(depth: Int = 0): JsonValue {
+            if (depth > 96) fail("JSON is nested too deeply")
             skipWs()
             if (atEnd()) fail("Unexpected end of input")
             return when (src[i]) {
-                '{' -> readObject()
-                '[' -> readArray()
+                '{' -> readObject(depth)
+                '[' -> readArray(depth)
                 '"' -> JsonValue.Str(readString())
                 't' -> { expect("true"); JsonValue.Bool(true) }
                 'f' -> { expect("false"); JsonValue.Bool(false) }
@@ -136,7 +137,7 @@ object Json {
             i += literal.length
         }
 
-        private fun readObject(): JsonValue.Obj {
+        private fun readObject(depth: Int): JsonValue.Obj {
             i++ // {
             val map = LinkedHashMap<String, JsonValue>()
             skipWs()
@@ -148,7 +149,8 @@ object Json {
                 skipWs()
                 if (i >= src.length || src[i] != ':') fail("Expected ':'")
                 i++
-                map[key] = readValue()
+                if (map.containsKey(key)) fail("Duplicate object key")
+                map[key] = readValue(depth + 1)
                 skipWs()
                 if (i >= src.length) fail("Unterminated object")
                 when (src[i]) {
@@ -159,13 +161,13 @@ object Json {
             }
         }
 
-        private fun readArray(): JsonValue.Arr {
+        private fun readArray(depth: Int): JsonValue.Arr {
             i++ // [
             val list = ArrayList<JsonValue>()
             skipWs()
             if (i < src.length && src[i] == ']') { i++; return JsonValue.Arr(list) }
             while (true) {
-                list.add(readValue())
+                list.add(readValue(depth + 1))
                 skipWs()
                 if (i >= src.length) fail("Unterminated array")
                 when (src[i]) {

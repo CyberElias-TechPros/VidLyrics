@@ -2,7 +2,7 @@
 
 **Product decision: three peer creation workflows, one shared project.** Script → narrated video, song → editable lyric video, and code/template → motion composition are independent entry points. None requires another workflow’s input. The ten modules below serve these paths; build order reflects engineering dependencies, not product rank.
 
-This is a proposal against `18f27fe`, not a list of shipped features. The [100-candidate decision register](integration-register.md) gives every candidate a destination and decision: 6 keep, 8 pilot, 37 study only and 49 defer. Of the eight pilots, librosa and PyAV belong in evaluation tooling; none of the eight requires a new dependency in the initial web bundle.
+The current [production workflow](production-workflows.md#build-one-editable-draft) runs the applicable local tools together with **Build draft**. The broader plan below was proposed against `18f27fe`; it is not a list of shipped features. The [100-candidate decision register](integration-register.md) gives every candidate a destination and decision: 6 keep, 8 pilot, 37 study only and 49 defer. Of the eight pilots, librosa and PyAV belong in evaluation tooling; none of the eight requires a new dependency in the initial web bundle.
 
 ## The ten studios are workspaces, not ten applications
 

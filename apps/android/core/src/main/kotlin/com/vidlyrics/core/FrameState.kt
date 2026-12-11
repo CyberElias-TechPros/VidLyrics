@@ -68,7 +68,7 @@ private const val MIN_WORD_DURATION_US = 120_000L
 private fun wordFill(mode: KaraokeMode, timeUs: Microseconds, wordStart: Microseconds,
                      wordEnd: Microseconds, lineStart: Microseconds, lineEnd: Microseconds,
                      lineProgress: Float): Pair<Float, WordFillState> = when (mode) {
-    KaraokeMode.NONE -> Pair(1f, WordFillState.ACTIVE)
+    KaraokeMode.NONE -> Pair(0f, WordFillState.UPCOMING)
     KaraokeMode.LINE -> Pair(lineProgress, if (timeUs >= lineEnd) WordFillState.DONE
         else if (timeUs >= lineStart) WordFillState.ACTIVE else WordFillState.UPCOMING)
     KaraokeMode.WORD -> when {
@@ -114,12 +114,13 @@ private fun transition(enter: MotionEnter, exit: MotionExit, enterProgress: Floa
 
 private fun computeBackground(scene: Scene, musicTimeUs: Microseconds): BackgroundFrame {
     val bg = scene.design.background
-    val seconds = musicTimeUs / 1_000_000.0
+    val sourceTimeUs = scene.sourceStartUs + musicTimeUs
+    val seconds = sourceTimeUs / 1_000_000.0
     val bands = ArrayList<Float>(BAND_COUNT)
     var pulse = 0f
     if (scene.spectrum != null && (bg.kind == BackgroundKind.VISUALIZER || bg.visualizerGain > 0)) {
-        for (v in bandsAt(scene.spectrum, musicTimeUs)) bands += min(1f, v / 255f)
-        pulse = min(1f, energyAt(scene.spectrum, musicTimeUs, bg.visualizerBand).toFloat())
+        for (v in bandsAt(scene.spectrum, sourceTimeUs)) bands += min(1f, v / 255f)
+        pulse = min(1f, energyAt(scene.spectrum, sourceTimeUs, bg.visualizerBand).toFloat())
     }
     val drift = bg.motion * seconds
     val stops = bg.colors.mapIndexed { i, c -> GradientStop(clamp01(i.toFloat() / max(1, bg.colors.size - 1)), c) }
@@ -194,7 +195,7 @@ private fun buildLineFrame(scene: Scene, index: Int, musicTimeUs: Microseconds,
             var scale = 1f
             if (karaoke.glow > 0 && state != WordFillState.UPCOMING) {
                 val base = karaoke.glow * (if (state == WordFillState.ACTIVE) 1.0 else 0.45)
-                val beat = if (karaoke.beatAware) beatStrength(scene.beatGrid, musicTimeUs, beatTolerance) else 0.0
+                val beat = if (karaoke.beatAware) beatStrength(scene.beatGrid, scene.sourceStartUs + musicTimeUs, beatTolerance) else 0.0
                 glow = min(2f, (base * (1 + beat * 0.6)).toFloat())
             }
             if (karaoke.scale != 1.0 && state == WordFillState.ACTIVE) {

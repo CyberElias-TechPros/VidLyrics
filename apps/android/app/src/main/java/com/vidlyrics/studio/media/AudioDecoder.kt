@@ -14,6 +14,8 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.min
+import kotlin.math.ceil
+import java.util.concurrent.CancellationException
 
 /**
  * Real PCM decoding through the device's MediaCodec decoders.
@@ -64,7 +66,8 @@ fun decodeMono(
     return try {
         if (file.isWavLike()) decodeWav(file, onChunk, shouldCancel, targetRate, rangeStartUs, rangeEndUs, gain)
         else decodeWithMediaCodec(file, onChunk, shouldCancel, targetRate, rangeStartUs, rangeEndUs, gain)
-    } catch (e: AudioDecodeException) { throw e }
+    } catch (e: CancellationException) { throw e }
+    catch (e: AudioDecodeException) { throw e }
     catch (e: Exception) { throw AudioDecodeException(AppError.unsupportedAudio(e.message), e) }
 }
 
@@ -78,7 +81,7 @@ private fun decodeWithMediaCodec(
     gain: Float
 ): AudioInfo {
     val extractor = MediaExtractor()
-    extractor.setDataSource(file.absolutePath)
+    try { extractor.setDataSource(file.absolutePath) } catch (e: Exception) { extractor.release(); throw e }
     var audioTrack = -1
     var mime = ""
     var sampleRate = 44100
@@ -100,15 +103,13 @@ private fun decodeWithMediaCodec(
     }
     val format = extractor.getTrackFormat(audioTrack)
     extractor.selectTrack(audioTrack)
-    if (rangeStartUs > 0) extractor.seekTo(rangeStartUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+    if (rangeStartUs > 0) extractor.seekTo(rangeStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
     val decoder = try { MediaCodec.createDecoderByType(mime) }
     catch (e: Exception) {
         extractor.release()
         throw AudioDecodeException(AppError.unsupportedAudio("No decoder for $mime"), e)
     }
-    decoder.configure(format, null, null, 0)
-    decoder.start()
 
     val bufferInfo = MediaCodec.BufferInfo()
     var inputDone = false
@@ -121,11 +122,16 @@ private fun decodeWithMediaCodec(
     val chunk = FloatArray(8192)
 
     try {
+        decoder.configure(format, null, null, 0)
+        decoder.start()
+        var idle = 0
         while (!outputDone) {
+            check(idle++ < 500) { "Audio decoder stopped responding." }
             if (shouldCancel()) break
             if (!inputDone) {
                 val inIndex = decoder.dequeueInputBuffer(TIMEOUT_US)
                 if (inIndex >= 0) {
+                    idle = 0
                     val inputBuffer = decoder.getInputBuffer(inIndex)
                     val sampleSize = extractor.readSampleData(inputBuffer!!, 0)
                     if (sampleSize < 0) {
@@ -145,6 +151,7 @@ private fun decodeWithMediaCodec(
             }
             when (val outIndex = decoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)) {
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    idle = 0
                     val outFormat = decoder.outputFormat
                     if (outFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) outputRate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     if (outFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) outputChannels = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -154,18 +161,29 @@ private fun decodeWithMediaCodec(
                 }
                 MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                 else -> if (outIndex >= 0) {
+                    idle = 0
                     val outputBuffer = decoder.getOutputBuffer(outIndex)
                     if (outputBuffer != null && bufferInfo.size > 0) {
-                        val mono = pcmToMono(outputBuffer, bufferInfo, outputChannels, pcmEncoding, gain)
-                        val resampled = resampler?.push(mono) ?: mono
-                        var offset = 0
-                        while (offset < resampled.size && !shouldCancel()) {
-                            val n = min(chunk.size, resampled.size - offset)
-                            System.arraycopy(resampled, offset, chunk, 0, n)
-                            onChunk(chunk, n)
-                            offset += n
+                        val decoded = pcmToMono(outputBuffer, bufferInfo, outputChannels, pcmEncoding, gain)
+                        // Seeking returns the previous compressed packet. Slice its decoded
+                        // frames by presentation time before resampling, not by packet count.
+                        val pts = bufferInfo.presentationTimeUs
+                        fun boundary(time: Long): Int = ceil((time.toDouble() - pts) * outputRate / 1_000_000.0)
+                            .toInt().coerceIn(0, decoded.size)
+                        val begin = boundary(rangeStartUs)
+                        val end = maxOf(begin, boundary(rangeEndUs))
+                        if (end > begin) {
+                            val mono = if (begin == 0 && end == decoded.size) decoded else decoded.copyOfRange(begin, end)
+                            val resampled = resampler?.push(mono) ?: mono
+                            var offset = 0
+                            while (offset < resampled.size && !shouldCancel()) {
+                                val n = min(chunk.size, resampled.size - offset)
+                                System.arraycopy(resampled, offset, chunk, 0, n)
+                                onChunk(chunk, n)
+                                offset += n
+                            }
+                            framesDecoded += mono.size.toLong()
                         }
-                        framesDecoded += mono.size.toLong()
                     }
                     decoder.releaseOutputBuffer(outIndex, false)
                     if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
@@ -272,6 +290,8 @@ private fun decodeWav(
         val h = readWavHeader(input)
         if (h.format != 1 && h.format != 3)
             throw AudioDecodeException(AppError.unsupportedAudio("Only uncompressed PCM WAV is supported by the local decoder."))
+        require(h.channels in 1..32 && h.sampleRate in 1..384_000) { "Invalid WAV sample rate or channel count." }
+        require(h.dataBytes <= file.length() - h.dataOffset) { "The WAV data is truncated." }
         if (h.bits !in setOf(8, 16, 24, 32))
             throw AudioDecodeException(AppError.unsupportedAudio("Unsupported WAV bit depth ${h.bits}."))
         val bytesPerSample = h.bits / 8
@@ -291,8 +311,12 @@ private fun decodeWav(
         val chunk = FloatArray(8192)
         while (remaining > 0 && !shouldCancel()) {
             val want = min(rawFrames.toLong(), remaining).toInt() * frameBytes
-            val n = input.read(raw, 0, want)
-            if (n <= 0) break
+            var n = 0
+            while (n < want) {
+                val read = input.read(raw, n, want - n)
+                require(read > 0) { "The WAV data is truncated." }
+                n += read
+            }
             val frames = n / frameBytes
             val mono = FloatArray(frames)
             val view = ByteBuffer.wrap(raw, 0, n).order(ByteOrder.LITTLE_ENDIAN)

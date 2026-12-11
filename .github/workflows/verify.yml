@@ -19,9 +19,12 @@ jobs:
       - run: npm run verify
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npm run test:offline
       - name: Annotate browser test failures
         if: failure()
-        run: node tools/report-playwright-failures.mjs test-results/e2e-results.json
+        run: |
+          node tools/report-playwright-failures.mjs test-results/e2e-results.json
+          node tools/report-playwright-failures.mjs test-results/offline-results.json
       - name: Preserve browser failure traces
         if: failure()
         uses: actions/upload-artifact@v5
@@ -29,6 +32,7 @@ jobs:
           name: playwright-failure-traces
           path: |
             test-results/e2e-results.json
+            test-results/offline-results.json
             test-results/**/trace.zip
             test-results/**/test-failed-*.png
           if-no-files-found: ignore
@@ -41,3 +45,7 @@ jobs:
           test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$RUNNER_TEMP/native.mp4")" = aac
           ffmpeg -v error -i test-results/*/browser.mp4 -i "$RUNNER_TEMP/native.mp4" -lavfi "ssim=stats_file=$RUNNER_TEMP/compare.log" -f null -
           awk '{split($5,a,":"); if (a[2]+0 < 0.93) exit 1} END {if (NR != 36) exit 1}' "$RUNNER_TEMP/compare.log"
+      - name: Check trimmed intro and audio-cue mix with native FFmpeg
+        run: |
+          npm run render:native -- test-results/*/intro.vidlyricsproject "$RUNNER_TEMP/intro-native.mp4" test-results/*/intro-tone.wav test-results/*/accent.wav
+          node tools/native-render/check-parity.mjs test-results/*/intro-browser.mp4 "$RUNNER_TEMP/intro-native.mp4"

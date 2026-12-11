@@ -1,8 +1,11 @@
+import { projectTimelineDurationUs } from '../core/project/production';
+import { compositionToLyricTime, lyricCompositionTime } from '../core/project/clock';
+import type { ProjectCheckpoint } from '../storage/projectRepo';
 import { applyShots, planShots } from '../core/director/plan';
 import { parseLyrics } from '../core/lyrics/parse';
 import { reorderTimedLines } from '../core/lyrics/reorder';
 import { getSceneStarter, type SceneStarterId } from '../core/lyrics/sceneStarters';
-import { importLines } from '../core/lyrics/importLines';
+import { lyricsFromImport, lyricsFromTranscript } from '../core/lyrics/projectLyrics';
 import { create } from 'zustand';
 import type {
   AppError, AudioBusConfig, AudioCue, AudioCueRole, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
@@ -21,7 +24,6 @@ import { isTimingAnchor, estimateAroundAnchors } from '../core/timing/anchors';
 import { interpolateWords, estimateLineTimings } from '../core/timing/distribute';
 import { postProcess, sortLines, rebuildWordsForLine } from '../core/timing/postprocess';
 import { tapReducer, createTapSession, applyTaps, type TapSession } from '../core/timing/tap';
-import { inferSections } from '../core/lyrics/structure';
 import { normalizeDisplay } from '../core/lyrics/normalize';
 import { highlightTokens } from '../core/lyrics/segment';
 import { designFromTheme, getAspect } from '../core/design/tokens';
@@ -49,13 +51,16 @@ export interface MediaStatus {
 }
 
 export interface RenderStatus {
+  kind: 'video' | 'proof';
   state: RenderState;
   progress: number;
   framesDone: number;
   framesTotal: number;
   etaSeconds: number;
   error: AppError | null;
-  result: { blob: Blob; fileName: string; bytes: number; frames: number } | null;
+  result: { blob: Blob; fileName: string; bytes: number; frames: number; startUs: Microseconds; endUs: Microseconds;
+    format: string; storage: 'disk' | 'memory'; release: () => Promise<void>;
+    sidecar: { blob: Blob; fileName: string } | null } | null;
 }
 
 export interface SyncStatus {
@@ -91,6 +96,7 @@ export interface EditorState {
   render: RenderStatus;
   transcription: TranscriptionStatus;
   voiceoverJob: VoiceoverJobStatus;
+  projectTransfer: { kind: 'import' | 'export'; message: string } | null;
   peaks: PeakData | null;
   spectrum: SpectrumEnvelope | null;
   beatGrid: BeatGrid | null;
@@ -108,6 +114,8 @@ export interface EditorState {
   imageAssetsVersion: number;
   dirty: boolean;
   lastSavedAt: number | null;
+  projectRevision: string | null;
+  saveIssue: { conflict: boolean; detail: string } | null;
   notices: { id: string; kind: 'info' | 'success' | 'warning' | 'error'; title: string; detail?: string; undoCommand?: Command<Project> }[];
 
   /* commands */
@@ -122,7 +130,7 @@ export interface EditorState {
 
   /* project lifecycle */
   newProject: (options?: { title?: string; artist?: string }) => void;
-  replaceProject: (project: Project, options?: { audioMissing?: boolean }) => void;
+  replaceProject: (project: Project, options?: { audioMissing?: boolean; checkpoint?: ProjectCheckpoint }) => void;
   setMeta: (patch: Partial<Project['meta']>) => void;
   addAudioCue: (cue: AudioCue) => void;
   updateAudioCue: (cueId: string, patch: Partial<Omit<AudioCue, 'id' | 'assetId'>>) => void;
@@ -179,7 +187,6 @@ export interface EditorState {
   bumpImageAssets: () => void;
   setUiMode: (mode: 'simple' | 'advanced') => void;
   setZoom: (zoomPxPerSecond: number) => void;
-  markSaved: () => void;
   markDirty: () => void;
   notify: (notice: Omit<EditorState['notices'][number], 'id'>) => void;
   dismissNotice: (id: string) => void;
@@ -202,9 +209,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   history: createHistory<Project>(),
   media: { state: 'IDLE', stage: 'idle', progress: 0, error: null },
   sync: { state: 'IDLE', progress: 0, message: '', error: null },
-  render: { state: 'IDLE', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null },
+  render: { kind: 'video', state: 'IDLE', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null },
   transcription: { state: 'IDLE', progress: 0, message: '', error: null, result: null },
   voiceoverJob: { state: 'IDLE', progress: 0, message: '', error: null, available: false },
+  projectTransfer: null,
   peaks: null,
   spectrum: null,
   beatGrid: null,
@@ -222,6 +230,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   imageAssetsVersion: 0,
   dirty: false,
   lastSavedAt: null,
+  projectRevision: null,
+  saveIssue: null,
   notices: [],
 
   commit: (label, mutate, options) => {
@@ -267,7 +277,7 @@ export const useEditor = create<EditorState>((set, get) => ({
       history: createHistory<Project>(),
       media: { state: 'IDLE', stage: 'idle', progress: 0, error: null },
       sync: { state: 'IDLE', progress: 0, message: '', error: null },
-      render: { state: 'IDLE', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null },
+      render: { kind: 'video', state: 'IDLE', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null },
       transcription: { state: 'IDLE', progress: 0, message: '', error: null, result: null },
       audioMissing: false,
       voiceoverJob: { state: 'IDLE', progress: 0, message: '', error: null, available: false },
@@ -275,8 +285,15 @@ export const useEditor = create<EditorState>((set, get) => ({
       spectrum: null,
       beatGrid: null,
       playheadUs: 0,
+      playing: false,
+      tap: createTapSession({ lineCount: 0 }),
+      tapActive: false,
       selectedIds: [],
-      dirty: true
+      loop: null,
+      dirty: false,
+      lastSavedAt: null,
+      projectRevision: null,
+      saveIssue: null
     });
   },
 
@@ -286,7 +303,7 @@ export const useEditor = create<EditorState>((set, get) => ({
       history: createHistory<Project>(),
       media: { state: 'IDLE', stage: 'idle', progress: 0, error: null },
       sync: { state: 'IDLE', progress: 0, message: '', error: null },
-      render: { state: 'IDLE', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null },
+      render: { kind: 'video', state: 'IDLE', progress: 0, framesDone: 0, framesTotal: 0, etaSeconds: 0, error: null, result: null },
       transcription: { state: 'IDLE', progress: 0, message: '', error: null, result: null },
       peaks: null,
       spectrum: null,
@@ -294,7 +311,15 @@ export const useEditor = create<EditorState>((set, get) => ({
       voiceoverJob: { state: 'IDLE', progress: 0, message: '', error: null, available: false },
       audioMissing: options?.audioMissing ?? false,
       playheadUs: project.ui.lastPlayheadUs,
-      dirty: true
+      playing: false,
+      tap: createTapSession({ lineCount: project.lyrics.lines.length }),
+      tapActive: false,
+      selectedIds: [],
+      loop: null,
+      dirty: !options?.checkpoint,
+      lastSavedAt: options?.checkpoint?.savedAt ?? null,
+      projectRevision: options?.checkpoint?.revision ?? null,
+      saveIssue: null
     });
   },
 
@@ -337,19 +362,16 @@ export const useEditor = create<EditorState>((set, get) => ({
       get().notify({ kind: 'error', title: 'No readable cues', detail: parsed.warnings[0] ?? 'Check the subtitle format and try again.' });
       return false;
     }
-    const processed = importLines(parsed, project.audio?.durationUs ?? null);
-    const structure = inferSections(processed);
-    for (const line of processed) line.sectionId = structure.assignment.get(line.id) ?? null;
+    const cut = lyricsFromImport(parsed, text, project.audio?.durationUs ?? null, source, fileName);
     const before = project.lyrics;
     const beforeSections = project.sections;
     const beforeExport = project.export;
-    const lastEnd = processed.reduce((max, l) => Math.max(max, l.end), 0);
+    const lastEnd = cut.lyrics.lines.reduce((max, l) => Math.max(max, l.end), 0);
     const command: Command<Project> = {
       label: 'Replace lyrics',
       apply: (p) => ({
         ...p,
-        lyrics: { source, originalText: text, originalFileName: fileName, lines: processed },
-        sections: structure.sections,
+        ...cut,
         export: !p.audio && lastEnd > 0
           ? { ...p.export, rangeStartUs: 0, rangeEndUs: lastEnd + usFromMs(250) }
           : p.export
@@ -432,9 +454,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     const result = applyCommand(project, history, command);
     const maxPlayhead = Math.max(0, compiled.export.rangeEndUs);
     const firstScene = compiled.lyrics.lines[0];
-    const introUs = compiled.design.intro.enabled ? compiled.design.intro.durationUs : 0;
     const nextPlayhead = options?.resetPlayhead
-      ? (firstScene ? introUs + firstScene.start + Math.min(usFromMs(700), Math.round((firstScene.end - firstScene.start) * 0.35)) : 0)
+      ? (firstScene ? lyricCompositionTime(compiled, firstScene.start + Math.min(usFromMs(700), Math.round((firstScene.end - firstScene.start) * 0.35))) : 0)
       : Math.min(playheadUs, maxPlayhead);
     set({
       project: result.state,
@@ -447,37 +468,15 @@ export const useEditor = create<EditorState>((set, get) => ({
 
   setLyricsFromTranscript: (cues, direct = false) => {
     const { project, history } = get();
-    const cleanCues = cues
-      .map((cue) => ({
-        text: normalizeDisplay(cue.text),
-        startUs: Math.max(0, Math.round(cue.startUs)),
-        endUs: Math.max(Math.max(0, Math.round(cue.startUs)), Math.round(cue.endUs))
-      }))
-      .filter((cue) => cue.text.length > 0);
-    if (cleanCues.length === 0) return;
-
-    const originalText = cleanCues.map((cue) => cue.text).join('\n');
-    const lines = cleanCues.map((cue) => createLine(cue.text, {
-      start: cue.startUs,
-      end: cue.endUs,
-      source: 'asr',
-      confidence: 0.65
-    }));
-    const structure = inferSections(lines);
-    for (const line of lines) line.sectionId = structure.assignment.get(line.id) ?? null;
-    const processed = postProcess(lines, {
-      durationUs: project.audio?.durationUs ?? null,
-      applyLeadIn: false,
-      minLineUs: usFromMs(250),
-      gapFillUs: usFromMs(150)
-    });
+    const cut = lyricsFromTranscript(cues, project.audio?.durationUs ?? null);
+    if (!cut.lyrics.lines.length) return;
     const before = project.lyrics;
     const beforeSections = project.sections;
-    const draft: Project = { ...project, sections: structure.sections, lyrics: { source: 'asr', originalText, originalFileName: null, lines: processed } };
+    const draft = { ...project, ...cut };
     const lyrics = direct ? applyShots(draft, planShots(draft, get().spectrum, 'afterglow', false)).lyrics : draft.lyrics;
     const command: Command<Project> = {
       label: direct ? 'Create lyric video draft' : 'Apply generated subtitles',
-      apply: p => ({ ...p, lyrics, sections: structure.sections }),
+      apply: p => ({ ...p, lyrics, sections: cut.sections }),
       revert: (p) => ({ ...p, lyrics: before, sections: beforeSections })
     };
     const result = applyCommand(project, history, command);
@@ -872,12 +871,20 @@ export const useEditor = create<EditorState>((set, get) => ({
   setDesign: (patch) => {
     const { project, history } = get();
     const before = project.design;
+    const beforeExport = project.export;
+    const apply = (p: Project) => {
+      const next = { ...p, design: { ...p.design, ...patch } };
+      if ((patch.intro || patch.outro) && p.export.rangeStartUs === 0 && p.export.rangeEndUs === projectTimelineDurationUs(p)) {
+        next.export = { ...p.export, rangeEndUs: projectTimelineDurationUs(next) };
+      }
+      return next;
+    };
     const command: Command<Project> = {
       label: 'Adjust design',
       coalesceKey: 'design',
-      apply: (p) => ({ ...p, design: { ...p.design, ...patch } }),
-      revert: (p) => ({ ...p, design: before }),
-      merge: (previous) => ({ ...previous, apply: (p) => ({ ...p, design: { ...p.design, ...patch } }) })
+      apply,
+      revert: (p) => ({ ...p, design: before, export: beforeExport }),
+      merge: (previous) => ({ ...previous, apply: (p) => apply(previous.apply(p)) })
     };
     const result = applyCommand(project, history, command);
     set({ project: result.state, history: result.history, dirty: true });
@@ -986,7 +993,6 @@ export const useEditor = create<EditorState>((set, get) => ({
       project: { ...s.project, ui: { ...s.project.ui, zoomPxPerSecond: Math.max(2, Math.min(4000, zoomPxPerSecond)) } },
       dirty: true
     })),
-  markSaved: () => set({ dirty: false, lastSavedAt: Date.now() }),
   markDirty: () => set({ dirty: true }),
   notify: (notice) =>
     set((s) => ({ notices: [...s.notices, { ...notice, id: newId('nt') }].slice(-4) })),
@@ -1040,7 +1046,7 @@ export function wordsForLine(line: Line): Line['words'] {
 export function selectCurrentLine(state: EditorState): Line | null {
   return (
     state.project.lyrics.lines.find(
-      (l) => state.playheadUs >= l.start && state.playheadUs <= l.end
+      (l) => compositionToLyricTime(state.project, state.playheadUs) >= l.start && compositionToLyricTime(state.project, state.playheadUs) <= l.end
     ) ?? null
   );
 }

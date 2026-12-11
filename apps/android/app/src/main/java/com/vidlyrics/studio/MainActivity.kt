@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // A .vidlyricsproject shared from Files/a messaging app is imported on
+        // A VidLyrics project opened from Files is imported on
         // first launch, then handed to the home screen as a pending import URI.
         val incomingProject = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
 

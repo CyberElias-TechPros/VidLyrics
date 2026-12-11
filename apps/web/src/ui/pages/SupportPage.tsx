@@ -1,3 +1,4 @@
+import { OfflineStatus } from '../shared/OfflineStatus';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { detectCapabilities, probeCodecs, summariseSupport, type Capabilities, type SupportSummary } from '../../media/capability';
@@ -34,7 +35,8 @@ export function SupportPage() {
 
   const rows: [string, boolean | null, string][] = [
     ['WebCodecs (local MP4 export)', capabilities?.webCodecs ?? null, 'Without it, video export is unavailable. Subtitles and project files still export.'],
-    ['H.264 encoder', codecs?.h264 ?? null, 'The codec every platform accepts without re-encoding.'],
+    ['H.264 encoder', codecs?.h264 ?? null, 'Commonly accepted for delivery; Export probes the selected settings.'],
+    ['AV1 encoder', codecs?.av1 ?? null, 'Another local MP4 option where the device supports it.'],
     ['VP9 encoder', codecs?.vp9 ?? null, 'Fallback codec when H.264 is missing.'],
     ['Web Audio', capabilities?.webAudio ?? null, 'Required to decode and play audio.'],
     ['IndexedDB', capabilities?.indexedDb ?? null, 'Required for projects to survive a reload.'],
@@ -43,7 +45,7 @@ export function SupportPage() {
     ['Cross-origin isolated', capabilities?.crossOriginIsolated ?? null, 'Enables SharedArrayBuffer and threaded WASM.'],
     ['WebGPU', capabilities?.webGpu ?? null, 'Speeds up model-backed alignment. WASM SIMD is the fallback.'],
     ['Intl.Segmenter', capabilities?.intlSegmenter ?? null, 'Grapheme-accurate karaoke fill for emoji and CJK.'],
-    ['Service Worker', capabilities?.serviceWorker ?? null, 'Offline availability of the app shell.'],
+    ['Service Worker', capabilities?.serviceWorker ?? null, 'Needed for offline reload; the cache check below verifies readiness.'],
     ['File System Access', capabilities?.fileSystemAccess ?? null, 'Optional direct save-to-disk.'],
     ['Secure context (HTTPS)', capabilities?.isSecureContext ?? null, 'Several browser APIs are disabled without it.']
   ];
@@ -74,7 +76,7 @@ export function SupportPage() {
           </ul>
           <p style={{ marginTop: 8 }}>
             Manual tap-sync, previewing, and subtitle and project export still work. For local MP4
-            export use a Chromium-based browser such as Chrome, Edge, Opera or Brave.
+            export try a device with a compatible encoder or use the local FFmpeg batch runner.
           </p>
         </div>
       ) : null}
@@ -123,21 +125,15 @@ export function SupportPage() {
         <li>Optional edge service: {health ? (health.ok ? `reachable in ${health.latencyMs} ms` : 'unreachable — the app works without it') : 'checking…'}</li>
       </ul>
 
+      <h2>Working offline</h2>
+      <OfflineStatus showModels />
+      <p>The offline editor includes the core timeline, the song demo, common audio paths, and local export when a compatible encoder is available. Some specialist decoders and speech runtimes are downloaded on use. Offline does not back up your projects.</p>
+
       <h2>Practical limits</h2>
       <ul>
-        <li>A three-minute song is the design target and the case everything is tuned for.</li>
-        <li>
-          Beyond roughly six minutes at 1080p, a single export can exceed what one browser tab can
-          hold. Use the range export in the Export panel instead of attempting the whole track.
-        </li>
-        <li>
-          Keep the tab in the foreground during a long export. Browsers throttle timers in background
-          tabs, which stalls the render loop.
-        </li>
-        <li>
-          4K export works but is slow and memory-hungry. 1080p is the right default for almost every
-          destination.
-        </li>
+        <li>Try a short proof on this device before committing to a long render.</li>
+        <li>The renderer writes to temporary browser storage when available. Otherwise, MP4 output is buffered up to 128 MiB. Decoding, frame rendering and hardware resources can still limit long or 4K exports.</li>
+        <li>Use the Lightweight preset or export a shorter range if a cut struggles. Keep the tab in the foreground.</li>
       </ul>
 
       <h2>Anonymous usage counts</h2>

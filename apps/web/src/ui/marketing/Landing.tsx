@@ -207,10 +207,9 @@ function Section({
   );
 }
 
-const WORKFLOWS = [
+const OTHER_WORKFLOWS = [
   { step: 'STORYBOARD', title: 'Build a cartoon explainer', body: 'Create timed scenes, choose backgrounds, import and reuse whole-image character or prop art, and apply the available deterministic motions. This is a sprite-based workflow today—not a rigging, lip-sync or AI animation system.' },
   { step: 'SCRIPT', title: 'Narrate a story', body: 'Paste prose or a scene spec. Generate speech locally, time the scenes to the narration, then edit the visuals and export. No audio file or microphone is needed.' },
-  { step: 'SONG', title: 'Time lyrics to music', body: 'Choose an audio file and import or transcribe the words. Adjust their timing against the waveform, choose a karaoke style and export the video or subtitles.' },
   { step: 'CODE', title: 'Compose with scenes', body: 'Open a template or write a video spec. Preview the layout, motion and transitions as you edit. Export with narration or without an audio track.' }
 ];
 
@@ -228,16 +227,16 @@ const FAQS = [
     a: 'From you. Lyrics are licensed separately from recordings, so this app never fetches, scrapes or bundles a lyrics database. You paste them, import a subtitle file, or type them in.'
   },
   {
-    q: 'Why does export need Chrome or Edge?',
-    a: 'Local MP4 export uses WebCodecs, which Safari and Firefox do not expose. On those browsers you can still sync, preview, and export subtitles and project files — and manual tap-sync works everywhere. Nothing is hidden: the support page lists exactly what your browser can do.'
+    q: 'Will MP4 export work on my device?',
+    a: 'It depends on the encoders available for your resolution, frame rate and soundtrack. The Export panel shows the actual format before rendering. Without a compatible video encoder, you can still work on the cut and save captions, stills and projects.'
   },
   {
     q: 'What is tap-sync, and why is it the default recovery path?',
-    a: 'You play the track and press one key at the start of each line. It needs no model, no download and no GPU, it works in every browser and every language, and it is exact. Whenever an automated step is unavailable or unconvincing, tap-sync is one keystroke away.'
+    a: 'You play the track and press one key at the start of each line. It needs no model, no download and no GPU, it works without speech recognition and records the timing of each press. Whenever an automated step is unavailable or unconvincing, tap-sync is one keystroke away.'
   },
   {
     q: 'How long is too long?',
-    a: 'A three-minute song is the design target. Beyond roughly six minutes at high resolution a single export can exceed what one browser tab can hold in memory, so the editor offers a range export instead of failing halfway through.'
+    a: 'Export speed and limits vary by device. Try a short proof first. If a long or high-resolution render struggles, use the Lightweight preset or export a shorter range.'
   },
   {
     q: 'Is it really free?',
@@ -329,29 +328,24 @@ export function Landing() {
           <div>
             <span className="hero-eyebrow">Runs entirely on your device</span>
             <h1 className="hero-title">
-              <span className="ln"><span>Your words.</span></span>
-              <span className="ln"><span>Your <em>sound.</em></span></span>
-              <span className="ln"><span>Your <span className="accent">video.</span></span></span>
+              <span className="ln"><span>Turn your song</span></span>
+              <span className="ln"><span>into a <span className="accent">lyric video.</span></span></span>
             </h1>
             <p className="hero-sub">
-              Sync lyrics to a track, turn a plain script into a narrated video with local TTS, or
-              author motion graphics as declarative JSON. No upload, no render queue, no account —
-              everything runs on the machine it came from.
+              Bring your track and lyrics. Tap along, fix individual words on the timeline, and export a karaoke video. Your song stays on this device.
             </p>
             <div className="hero-cta">
               <Link to="/app" className="btn btn-primary btn-lg">
-                Open the studio
+                Make a lyric video
               </Link>
-              <a href="#how" className="btn btn-ghost btn-lg">
-                How it works
-              </a>
+              <Link to="/app?demo=song" className="btn btn-ghost btn-lg">Try a song demo</Link>
             </div>
 
             <div className="hero-proof">
               <span><strong>100%</strong> client-side</span>
               <span><strong>0</strong> files uploaded</span>
-              <span><strong>Local TTS + JSON Spec</strong></span>
-              <span><strong>MP4 + LRC + SRT + VTT + ASS</strong></span>
+              <span><strong>Word timing you can edit</strong></span>
+              <span><strong>Video + captions</strong></span>
             </div>
           </div>
 
@@ -366,11 +360,18 @@ export function Landing() {
         <Section
           id="how"
           eyebrow="Inside the studio"
-          title="Four ways to make a video."
-          lede="Choose the material you already have. Each workflow leads to an editable timeline, a saved project and a video you can download."
+          title="From song to finished video."
+          lede="Hear the timing as you edit. Keep the editable project even after you export."
         >
           <dl className="pipeline">
-            {WORKFLOWS.map((item) => (
+            <div className="pipeline-step"><dt>01</dt><dd><h3>Bring your track</h3><p>Import a song and paste lyrics or open an LRC, SRT or text file.</p></dd></div>
+            <div className="pipeline-step"><dt>02</dt><dd><h3>Set the timing</h3><p>Tap along or start with an automatic draft. Review individual words against the waveform.</p></dd></div>
+            <div className="pipeline-step"><dt>03</dt><dd><h3>Watch and export</h3><p>Check a short proof, then render the cut or save captions. Back up the editable project with its media.</p></dd></div>
+          </dl>
+          <p><Link to="/app?demo=song" className="btn btn-primary btn-sm">Open the editable song demo</Link></p>
+          <details className="pipeline-advanced"><summary>More tools: scripts, storyboards and JSON</summary>
+          <dl className="pipeline">
+            {OTHER_WORKFLOWS.map((item) => (
               <div className="pipeline-step" key={item.step}>
                 <dt>{item.step}</dt>
                 <dd>
@@ -395,6 +396,7 @@ export function Landing() {
               </div>
             </figcaption>
           </figure>
+          </details>
         </Section>
 
         <Section
@@ -442,8 +444,8 @@ export function Landing() {
             <tbody>
               <tr>
                 <td>Video</td>
-                <td>MP4 (H.264 + AAC)</td>
-                <td>Offline constant-frame-rate encode. Frame-accurate, matches the preview exactly.</td>
+                <td>MP4</td>
+                <td>Frame-based rendering. Export shows the codecs this device can use at the chosen settings.</td>
               </tr>
               <tr>
                 <td>Lyric timings</td>
@@ -457,8 +459,8 @@ export function Landing() {
               </tr>
               <tr>
                 <td>Project</td>
-                <td>.vidlyricsproject</td>
-                <td>Schema-versioned, with forward migrations. Re-link the audio on import.</td>
+                <td>.vidlyricsbundle<br />.vidlyricsproject</td>
+                <td>Portable projects include the cut and media. JSON-only projects need re-linking.</td>
               </tr>
             </tbody>
           </table>
@@ -520,7 +522,7 @@ export function Landing() {
         <section className="final">
           <h2>Start with a script, a song or a scene.</h2>
           <p className="section-lede" style={{ margin: '0 auto var(--sp-6)', maxWidth: '52ch' }}>
-            Write and narrate scenes, sync lyrics to music, or edit a template. Save your project and render locally.
+            Try an editable demo or start with your own song. Keep your files on this device.
           </p>
           <Link to="/app" className="btn btn-primary btn-lg">
             Open the studio

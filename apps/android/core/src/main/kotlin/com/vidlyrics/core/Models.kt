@@ -5,16 +5,15 @@ import java.util.UUID
 /** Stable identifier generator. Only used for NEW domain objects, never for frames. */
 fun newId(prefix: String = "id"): String = "$prefix-${UUID.randomUUID().toString().take(12)}"
 
-const val PROJECT_FORMAT_VERSION: Int = 2 // wire-compatible with the web editor v2
+const val PROJECT_FORMAT_VERSION: Int = 2 // shared v2 format, with platform-specific feature subsets
 const val APP_NAME: String = "VidLyrics"
 const val APP_VERSION: String = "1.0.0-android"
 
 /* ------------------------------------------------------------------ *
  * WIRING ENUMS
  *
- * `wire` is the on-disk spelling. It matches the web project format exactly,
- * so a .vidlyricsproject produced by the web editor opens in the Android app
- * and vice versa. Unknown values are refused by the codec, never guessed.
+ * `wire` is the shared on-disk spelling. Both editors support the basic
+ * project contract; some effects and audio routes remain platform-specific.
  * ------------------------------------------------------------------ */
 
 enum class TimingSource(val wire: String) {
@@ -86,7 +85,7 @@ enum class CodecId(val wire: String) {
 }
 
 enum class LyricSource(val wire: String) {
-    USER("user"), FILE("file"), ASR("asr"), EMPTY("empty");
+    USER("user"), FILE("file"), ASR("asr"), SCRIPT("script"), SPEC("spec"), EMPTY("empty");
     companion object { fun fromWire(s: String): LyricSource = entries.firstOrNull { it.wire == s } ?: USER }
 }
 
@@ -133,7 +132,9 @@ data class Line(
     val translation: String? = null,
     val source: TimingSource = TimingSource.ESTIMATE,
     /** Absent/1 for human timing; lower for heuristic output. */
-    val confidence: Double = 0.3
+    val confidence: Double = 0.3,
+    /** Optional spoken text for a storyboard scene, independent of its caption. */
+    val narration: String? = null
 )
 
 data class Section(val id: String, val kind: SectionKind, val label: String, val occurrence: Int)
@@ -226,6 +227,9 @@ data class Design(
  * AUDIO / ASSETS
  * ------------------------------------------------------------------ */
 
+/** Accepted direction markers are retained when a web cut is transferred. */
+data class EnergyMarker(val start: Microseconds, val level: String)
+
 data class AudioMeta(
     val assetId: String,
     val fileName: String,
@@ -236,7 +240,8 @@ data class AudioMeta(
     val channels: Int,
     val peaksAssetId: String,
     /** SHA-256 of the file bytes; used for dedupe and re-linking on import. */
-    val contentHash: String
+    val contentHash: String,
+    val energyMap: List<EnergyMarker>? = null
 )
 
 data class AssetRecord(
@@ -262,7 +267,11 @@ data class VoiceoverMeta(
     val enabled: Boolean,
     val musicGain: Double,
     val speechGain: Double,
-    val createdAt: Long
+    val createdAt: Long,
+    // Retained for the baked WAV when the cut returns to the web.
+    val mode: String? = null,
+    val pauseMs: Int? = null,
+    val voiceIdB: String? = null
 )
 
 /* ------------------------------------------------------------------ *

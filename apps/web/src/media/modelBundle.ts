@@ -75,21 +75,37 @@ const LEGACY_WHISPER_URLS = {
 
 let manifestPromise: Promise<BundledModelManifest> | null = null;
 
+async function manifestFrom(response: Response): Promise<BundledModelManifest> {
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('This app release does not include the speech model manifest. Use the full model-pack build and prepare speech while online.');
+  }
+  const value = await response.json() as Partial<BundledModelManifest>;
+  if (value.schemaVersion !== 1 || !value.bundleId || !value.whisper || !value.piper || !value.licenses?.whisper) {
+    throw new Error('The bundled model manifest is invalid. Rebuild the app model pack.');
+  }
+  return value as BundledModelManifest;
+}
+
 async function loadManifest(): Promise<BundledModelManifest> {
   if (!manifestPromise) {
-    manifestPromise = fetch(MANIFEST_URL, { cache: 'no-store' }).then(async (response) => {
-      if (!response.ok) {
-        throw new Error('This app release does not include the bundled speech models. Run the full model-pack build before deploying.');
+    manifestPromise = (async () => {
+      try {
+        const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
+        const value = await manifestFrom(response);
+        if (typeof caches !== 'undefined') {
+          // Keep just the manifest here; model downloads remain user-initiated.
+          await caches.open(WHISPER_CACHE_NAME).then(cache => cache.put(MANIFEST_URL,
+            new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } }))).catch(() => undefined);
+        }
+        return value;
+      } catch (error) {
+        if (typeof caches !== 'undefined') {
+          const offline = await caches.open(WHISPER_CACHE_NAME).then(cache => cache.match(MANIFEST_URL)).catch(() => undefined);
+          if (offline) return manifestFrom(offline);
+        }
+        throw error;
       }
-      if (!response.headers.get('content-type')?.includes('application/json')) {
-        throw new Error('This app release is missing its speech model manifest. Install the full model-pack build to generate speech or subtitles.');
-      }
-      const value = await response.json() as Partial<BundledModelManifest>;
-      if (value.schemaVersion !== 1 || !value.bundleId || !value.whisper || !value.piper || !value.licenses?.whisper) {
-        throw new Error('The bundled model manifest is invalid. Rebuild the app model pack.');
-      }
-      return value as BundledModelManifest;
-    }).catch((error: unknown) => {
+    })().catch((error: unknown) => {
       manifestPromise = null;
       throw error;
     });
@@ -213,21 +229,21 @@ async function hasStoredPiperModel(voiceId: string): Promise<boolean> {
     if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') return false;
     const root = await navigator.storage.getDirectory();
     const piper = await root.getDirectoryHandle('piper');
-    await piper.getFileHandle(`${voiceId}.onnx`);
-    await piper.getFileHandle(`${voiceId}.onnx.json`);
-    return true;
+    const [model, config] = await Promise.all([piper.getFileHandle(`${voiceId}.onnx`), piper.getFileHandle(`${voiceId}.onnx.json`)]);
+    return (await model.getFile()).size > 0 && (await config.getFile()).size > 0;
   } catch {
     return false;
   }
 }
 
-export async function selectBundledWhisperModel(id: 'tiny' | 'base'): Promise<SelectedWhisperModel> {
+export async function selectBundledWhisperModel(id: 'tiny' | 'base', signal?: AbortSignal): Promise<SelectedWhisperModel> {
   const manifest = await loadManifest();
   const model = manifest.whisper[id];
   if (!model) throw new Error(`The bundled release does not contain the “${id}” Whisper model.`);
   const installed = await readInstalled('whisper', id) ?? await findLegacyWhisperModel(id);
   const needsUpdate = !!installed && installed.version !== model.version;
   const previousAvailable = installed ? await hasWhisperModel(installed.url) : false;
+  signal?.throwIfAborted();
   const approved = needsUpdate ? confirmUpdate(`Whisper ${id === 'tiny' ? 'Tiny' : 'Base'}`, model.bytes, previousAvailable) : false;
 
   if (needsUpdate && !approved && installed) {
@@ -256,7 +272,7 @@ export async function selectBundledWhisperModel(id: 'tiny' | 'base'): Promise<Se
   };
 }
 
-export async function selectBundledPiperModel(voiceId: string): Promise<SelectedPiperModel> {
+export async function selectBundledPiperModel(voiceId: string, signal?: AbortSignal): Promise<SelectedPiperModel> {
   const manifest = await loadManifest();
   const model = manifest.piper[voiceId];
   if (!model) throw new Error(`The bundled release does not contain the “${voiceId}” Piper voice.`);
@@ -270,6 +286,7 @@ export async function selectBundledPiperModel(voiceId: string): Promise<Selected
   } : null);
   const needsUpdate = !!previous && previous.version !== model.version;
   const previousAvailable = !!previous && await hasStoredPiperModel(voiceId);
+  signal?.throwIfAborted();
   const approved = needsUpdate ? confirmUpdate(`Piper ${voiceId}`, model.bytes, previousAvailable) : false;
   if (needsUpdate && !approved && !previousAvailable) {
     throw new Error('The previous Piper voice model is no longer available. Approve the bundled update to restore text-to-speech.');
@@ -283,4 +300,14 @@ export async function selectBundledPiperModel(voiceId: string): Promise<Selected
     updateAccepted: needsUpdate && approved,
     ...(needsUpdate && previous ? { previousVersion: previous.version } : {})
   };
+}
+
+/** Local inventory, not a fetch or a claim that this release's runtime was warmed. */
+export async function installedSpeechModels(voices: readonly string[]): Promise<{ whisper: string[]; voices: string[] }> {
+  const whisper = await Promise.all((['tiny', 'base'] as const).map(async id => {
+    const model = await readInstalled('whisper', id) ?? await findLegacyWhisperModel(id);
+    return model && await hasWhisperModel(model.url) ? id : null;
+  }));
+  const piper = await Promise.all(voices.map(async id => await hasStoredPiperModel(id) ? id : null));
+  return { whisper: whisper.filter(id => id !== null), voices: piper.filter(id => id !== null) };
 }

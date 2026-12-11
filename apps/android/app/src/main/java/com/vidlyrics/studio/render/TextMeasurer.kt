@@ -28,9 +28,10 @@ object AndroidTextMeasurer {
 
     fun typefaceFor(fontStack: String, weight: Int): Typeface {
         val first = fontStack.split(',').firstOrNull()?.trim()?.replace(Regex("""["']"""), "")?.lowercase() ?: ""
+        val fallback = fontStack.substringAfterLast(',').trim().lowercase()
         val base = when {
-            first.contains("serif") && !first.contains("sans") -> Typeface.SERIF
-            first.contains("mono") -> Typeface.MONOSPACE
+            first == "serif" || fallback == "serif" -> Typeface.SERIF
+            first.contains("mono") || fallback == "monospace" -> Typeface.MONOSPACE
             else -> Typeface.DEFAULT
         }
         val style = if (weight >= 700) Typeface.BOLD else if (weight <= 300) Typeface.ITALIC else Typeface.NORMAL
