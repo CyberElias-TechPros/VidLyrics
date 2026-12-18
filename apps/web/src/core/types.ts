@@ -335,6 +335,14 @@ export interface EffectInstance {
   keyframes?: EffectKeyframeSet[];
   /** Optional audio bindings; only numeric params are modulated. */
   audio?: AudioBinding[];
+  /**
+   * Layer target: 'frame' (default) paints over the finished frame;
+   * 'background' paints behind sprites and captions so text stays sharp
+   * (the ContentSkills "effects apply to visual only" rule).
+   */
+  target?: 'frame' | 'background';
+  /** Editing lock: the panel refuses param/order changes while set. */
+  locked?: boolean;
 }
 
 export interface BrandSpec {

@@ -180,6 +180,7 @@ export function compileVideoSpec(spec: VideoSpec, options: CompileSpecOptions = 
     effectId: instance.effectId,
     enabled: instance.enabled ?? true,
     params: { ...(instance.params ?? {}) },
+    ...(instance.target ? { target: instance.target } : {}),
     keyframes: (instance.keyframes ?? []).map((track) => ({
       param: track.param,
       keys: track.keys.map((key) => ({
@@ -505,6 +506,7 @@ export function projectToVideoSpec(project: Project): VideoSpec {
             id: instance.id,
             effectId: instance.effectId,
             ...(instance.enabled === false ? { enabled: false } : {}),
+            ...(instance.target && instance.target !== 'frame' ? { target: instance.target } : {}),
             ...(Object.keys(instance.params ?? {}).length > 0 ? { params: { ...instance.params } } : {}),
             ...(instance.keyframes && instance.keyframes.length > 0
               ? {

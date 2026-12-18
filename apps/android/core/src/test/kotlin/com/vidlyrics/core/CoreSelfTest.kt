@@ -317,8 +317,9 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\kf30}Sing {\kf30}along, with
         motion = sceneProject.design.motion.copy(enter = enter, enterUs = 400_000))))
     val typed = computeFrameState(enterScene(MotionEnter.TYPEWRITER), 800_000, measure)
     check("typewriter wipe opens linearly at mid-enter", typed.lines[0].clipWipe in 0.4f..0.6f)
-    val dropped = computeFrameState(enterScene(MotionEnter.DROP), 800_000, measure)
-    check("drop enters from above", dropped.lines[0].translateY < 0)
+    // Early in the entrance the spring is still travelling: clearly above frame.
+    val dropped = computeFrameState(enterScene(MotionEnter.DROP), 1_660_000, measure)
+    check("drop enters from above", dropped.lines[0].translateY < -1f)
     val popSettled = computeFrameState(enterScene(MotionEnter.WORD_POP), 1_500_000, measure)
     check("wordPop line settles after the entrance", popSettled.lines[0].opacity >= 0.99f)
     check("global offset not baked in", buildScene(sceneProject, BuildSceneOptions(offsetUs = 500_000)).lines[0].start ==

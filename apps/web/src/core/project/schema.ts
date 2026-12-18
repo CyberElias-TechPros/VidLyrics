@@ -235,7 +235,11 @@ const effectInstanceSchema = z.object({
     .max(32)
     .optional(),
   /** Audio-reactive modulation of numeric params (Phase 2). */
-  audio: z.array(audioBindingSchema).max(8).optional()
+  audio: z.array(audioBindingSchema).max(8).optional(),
+  /** Layer target: 'frame' (default) or 'background' behind the visuals. */
+  target: z.enum(['frame', 'background']).optional(),
+  /** Editing lock kept with the project (UI state, ignored by renderers). */
+  locked: z.boolean().optional()
 });
 
 const designSchema = z.object({

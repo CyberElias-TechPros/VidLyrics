@@ -167,6 +167,11 @@ export interface FrameState {
    * draws the same numbers the unit tests assert.
    */
   effects: ResolvedEffect[];
+  /**
+   * Effects targeted at the background layer: resolved with the same
+   * pipeline but painted behind sprites and captions so text stays sharp.
+   */
+  backgroundEffects: ResolvedEffect[];
   /** Safe-area rectangle, drawn only when guides are enabled. */
   guides: { x: number; y: number; width: number; height: number };
 }
@@ -341,12 +346,26 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
     lines,
     blocks,
     card,
-    effects: resolveEffects(scene.design.effects, timeUs, {
-      spectrum: scene.spectrum,
-      beatGrid: scene.beatGrid,
-      musicTimeUs,
-      reduceMotion: scene.reduceMotion
-    }),
+    effects: resolveEffects(
+      scene.design.effects.filter((effect) => (effect.target ?? 'frame') === 'frame'),
+      timeUs,
+      {
+        spectrum: scene.spectrum,
+        beatGrid: scene.beatGrid,
+        musicTimeUs,
+        reduceMotion: scene.reduceMotion
+      }
+    ),
+    backgroundEffects: resolveEffects(
+      scene.design.effects.filter((effect) => effect.target === 'background'),
+      timeUs,
+      {
+        spectrum: scene.spectrum,
+        beatGrid: scene.beatGrid,
+        musicTimeUs,
+        reduceMotion: scene.reduceMotion
+      }
+    ),
     guides: {
       x: box.contentLeft,
       y: box.contentTop,
@@ -717,6 +736,10 @@ export function renderFrame(
   ctx.clearRect(0, 0, width, height);
 
   paintBackground(ctx, scene, state);
+  // Background-target effects sit under the visuals (captions stay sharp).
+  for (const effect of state.backgroundEffects) {
+    getEffectDefinition(effect.effectId)?.paint(ctx, { scene, timeUs }, effect.params);
+  }
   paintSpriteLayers(ctx, scene, state.sprites);
   for (const block of state.blocks) paintBlock(ctx, scene, block);
   for (const line of state.lines) paintLine(ctx, scene, line, state);

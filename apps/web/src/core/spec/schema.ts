@@ -179,7 +179,9 @@ const specEffectInstanceSchema = z
       .max(32)
       .optional(),
     /** Audio-reactive bindings (v5): seconds here, µs in the project. */
-    audio: z.array(specAudioBindingSchema).max(8).optional()
+    audio: z.array(specAudioBindingSchema).max(8).optional(),
+    /** Layer target: 'frame' (default) or 'background' behind the visuals. */
+    target: z.enum(['frame', 'background']).optional()
   })
   .strict();
 
@@ -208,7 +210,8 @@ function specEffectAsInstance(spec: z.infer<typeof specEffectInstanceSchema>): E
             threshold: binding.threshold
           }))
         }
-      : {})
+      : {}),
+    ...(spec.target ? { target: spec.target } : {})
   };
 }
 

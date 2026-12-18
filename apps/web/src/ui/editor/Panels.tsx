@@ -3,7 +3,7 @@ import { matchTranscript } from '../../core/timing/transcriptMatch';
 import { StyleLibrary } from './StyleLibrary';
 import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
 import type { AssetRecord, AudioBinding, AudioCueRole, AudioDuckingConfig, BackgroundKind, BackgroundSpec, CharacterDefinition, EffectInstance, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { EFFECT_DEFINITIONS, getEffectDefinition } from '../../core/render/effects/registry';
@@ -67,6 +67,29 @@ const SCENE_BACKGROUND_OPTIONS: { id: 'inherit' | BackgroundKind; label: string 
   { id: 'visualizer', label: 'Visualizer' },
   { id: 'image', label: 'Image…' }
 ];
+
+/** Insert or replace a keyframe for one numeric param at the given time. */
+function upsertEffectKeyframe(instance: EffectInstance, param: string, t: number, value: number) {
+  const tracks = instance.keyframes ?? [];
+  const existing = tracks.find((track) => track.param === param);
+  const keys = [...(existing?.keys ?? [])].filter((key) => key.t !== t);
+  keys.push({ t, value });
+  keys.sort((a, b) => a.t - b.t);
+  return [...tracks.filter((track) => track.param !== param), { param, keys }];
+}
+
+/** Remove one keyframe by index; empty tracks drop out entirely. */
+function removeEffectKeyframe(instance: EffectInstance, param: string, keyIndex: number) {
+  const tracks = instance.keyframes ?? [];
+  const next = tracks
+    .map((track) =>
+      track.param === param
+        ? { ...track, keys: track.keys.filter((_key, index) => index !== keyIndex) }
+        : track
+    )
+    .filter((track) => track.keys.length > 0);
+  return next;
+}
 
 function StoryboardCardControls({ line, onSetEnd, onSetTransition }: {
   line: Line;
@@ -1525,10 +1548,25 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           const definition = getEffectDefinition(instance.effectId);
           if (!definition) return null;
           const commit = (next: EffectInstance[]) => store.setDesign({ effects: next });
-          const patch = (changes: Partial<EffectInstance>) =>
+          const isLocked = instance.locked === true;
+          const patch = (changes: Partial<EffectInstance>) => {
+            // A locked layer only accepts lock changes — params, keyframes,
+            // bindings and the layer target all flow through here.
+            if (isLocked && !('locked' in changes)) return;
             commit((design.effects ?? []).map((item) => (item.id === instance.id ? { ...item, ...changes } : item)));
+          };
+          const reorder = (delta: number) => {
+            if (isLocked) return;
+            const list = [...(design.effects ?? [])];
+            const index = list.findIndex((item) => item.id === instance.id);
+            const next = index + delta;
+            if (index < 0 || next < 0 || next >= list.length) return;
+            const [moved] = list.splice(index, 1);
+            list.splice(next, 0, moved!);
+            commit(list);
+          };
           return (
-            <div className="ed-effect-item" key={instance.id}>
+            <div className="ed-effect-item" id={`ed-effect-${instance.id}`} key={instance.id}>
               <div className="ed-row">
                 <label className="ed-row" style={{ flex: 1, alignItems: 'center', gap: 6 }}>
                   <input
@@ -1539,14 +1577,44 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                   />
                   <strong>{definition.label}</strong>
                 </label>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => reorder(-1)} disabled={isLocked} aria-label={`Move ${definition.label} earlier in the stack`}>
+                  ↑
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => reorder(1)} disabled={isLocked} aria-label={`Move ${definition.label} later in the stack`}>
+                  ↓
+                </button>
+                <label className="ed-hint" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <input
+                    type="checkbox"
+                    checked={isLocked}
+                    onChange={(e) => patch({ locked: e.target.checked })}
+                    aria-label={`Lock ${definition.label}`}
+                  />
+                  Lock
+                </label>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
+                  disabled={isLocked}
                   onClick={() => commit((design.effects ?? []).filter((item) => item.id !== instance.id))}
                   aria-label={`Remove ${definition.label}`}
                 >
                   Remove
                 </button>
+              </div>
+              <div className="ed-row">
+                <label className="ed-hint" htmlFor={`fx-target-${instance.id}`}>Layer</label>
+                <select
+                  id={`fx-target-${instance.id}`}
+                  className="ed-select"
+                  value={instance.target ?? 'frame'}
+                  disabled={isLocked}
+                  onChange={(e) => patch({ target: e.target.value as 'frame' | 'background' })}
+                >
+                  <option value="frame">Frame (over everything)</option>
+                  <option value="background">Background (under captions)</option>
+                </select>
+                {isLocked ? <span className="ed-hint">🔒 Locked</span> : null}
               </div>
               <p className="ed-hint">{definition.description}</p>
               {instance.enabled
@@ -1554,19 +1622,52 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                     const stored = instance.params?.[param.key];
                     if (param.kind === 'number') {
                       const value = typeof stored === 'number' ? stored : (param.default as number);
+                      const track = (instance.keyframes ?? []).find((item) => item.param === param.key);
                       return (
-                        <label className="ed-row" key={param.key}>
-                          <span className="ed-hint">{param.label}</span>
-                          <input
-                            className="ed-range"
-                            type="range"
-                            min={param.min}
-                            max={param.max}
-                            step={param.step}
-                            value={value}
-                            onChange={(e) => patch({ params: { ...instance.params, [param.key]: Number(e.target.value) } })}
-                          />
-                        </label>
+                        <Fragment key={param.key}>
+                          <label className="ed-row">
+                            <span className="ed-hint">{param.label}</span>
+                            <input
+                              className="ed-range"
+                              type="range"
+                              min={param.min}
+                              max={param.max}
+                              step={param.step}
+                              value={value}
+                              disabled={isLocked}
+                              onChange={(e) => patch({ params: { ...instance.params, [param.key]: Number(e.target.value) } })}
+                            />
+                          </label>
+                          {isAdvanced && !isLocked ? (
+                            <span className="ed-fx-keys" aria-label={`Keyframes for ${param.label}`}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                title={`Key ${param.label} at the playhead`}
+                                onClick={() =>
+                                  patch({ keyframes: upsertEffectKeyframe(instance, param.key, store.playheadUs, value) })
+                                }
+                              >
+                                ◆ Key
+                              </button>
+                              {(track?.keys ?? []).map((key, keyIndex) => (
+                                <span className="ed-fx-key" key={`${key.t}-${keyIndex}`}>
+                                  <span className="mono">{formatClock(key.t)}</span>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-ghost"
+                                    aria-label={`Remove ${param.label} keyframe at ${formatClock(key.t)}`}
+                                    onClick={() =>
+                                      patch({ keyframes: removeEffectKeyframe(instance, param.key, keyIndex) })
+                                    }
+                                  >
+                                    ✕
+                                  </button>
+                                </span>
+                              ))}
+                            </span>
+                          ) : null}
+                        </Fragment>
                       );
                     }
                     if (param.kind === 'boolean') {
@@ -1577,6 +1678,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                           <input
                             type="checkbox"
                             checked={value}
+                            disabled={isLocked}
                             onChange={(e) => patch({ params: { ...instance.params, [param.key]: e.target.checked } })}
                           />
                         </label>
@@ -1590,13 +1692,14 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                           id={`fx-${instance.id}-${param.key}`}
                           type="color"
                           value={value}
+                          disabled={isLocked}
                           onChange={(e) => patch({ params: { ...instance.params, [param.key]: e.target.value } })}
                         />
                       </div>
                     );
                   })
                 : null}
-              {isAdvanced && instance.enabled ? (() => {
+              {isAdvanced && instance.enabled && !isLocked ? (() => {
                 const numericParams = definition.params.filter((param) => param.kind === 'number');
                 const bindings = instance.audio ?? [];
                 const patchBinding = (index: number, changes: Partial<AudioBinding>) =>
