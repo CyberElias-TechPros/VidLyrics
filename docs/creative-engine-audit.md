@@ -118,7 +118,7 @@ The proposal's own roadmap is sound; this is it re-sequenced against verified de
 | **3** (done) | 2D typography upgrades (per-word transforms beyond karaoke, text as mask/clip, kinetic entrances) inside existing line/block pipeline — shipped as three new entrances (`typewriter`, `drop`, `wordPop`), word fill modes (`solid`/`outline`/`gradient`), bidi line direction and a safe-zone review check | Existing lyric projects unchanged by default; complex-script layout tests pass |
 | **4** (done) | Three.js pilot shipped as the particle-world WebGL layer: `loadWebglLayer()` dynamically imports a **separate 753 KB three chunk** (verified: the Editor chunk contains no three code), renders the seeded world through a per-particle ShaderMaterial behind the `LayerRenderer` seam, and composites into the same `renderFrame` output. Capability fallback to Canvas2D on missing webgl2/import failure/context loss; export awaits the warm-up so preview and encoder share one backend | Parity by construction — both backends consume `particleWorld()` positions/sizes/colours; determinism covered by tests; app-only bundle unchanged when unused (three lives in its own lazy chunk) |
 | **5** (done) | Particle formations (sphere/heart/explosion/morph) as seeded analytic systems + beat-driven parameters — the `particles` background: pure `particleWorld()`, Canvas2D painter on the theme palette, design controls (formation + re-seed), per-scene toggle, spec round-trip, reduced-motion freeze; Android refuses cuts with `the particles background` (horizon precedent) | 16 ms budget for 1600 particles asserted in tests; deterministic across reloads (seeded); schema/rejection tests green |
-| **6** | Visual layer tracks on the timeline + effects UI panel + template/remix | Round-trip migration tests (v11); Android import either renders or rejects explicitly |
+| **6** (done) | Visual layer tracks shipped as effect lanes on the timeline (stack order, keyframe diamonds, click-to-focus); effects panel gained layer controls (↑/↓ reorder, lock, `frame`/`background` layer target with background painting under captions) and per-param keyframe editing at the playhead; **remix** = deterministic re-seed from a visible nonce (palette/typography/motion/effect params/particle seed, all schema-clamped); palette-from-artwork seeds colours when a background image is chosen | Round-trip migration tests (v11): target/locked validate + spec round-trip, remix bounds-tested across seeds; Android import rejects explicitly (non-empty effect stacks were already refused; particles background refused in Phase 5) |
 | **7** | AI Creative Director (spec generation) behind optional integrations | Generated specs pass `parseVideoSpecJson`; no network required for core editing |
 | **8** | Hardening: memory, context loss, mobile, accessibility, export reliability | Existing e2e/release suites + new parity suite |
 
@@ -137,9 +137,12 @@ that fit VidLyrics' local-first, no-backend model:
 - **Adopted — "captions stay sharp" layering:** their effects apply to the visual only, never over captions. Our
   effect stack already paints over the whole frame; a per-instance layer target (`frame` vs `background`) is queued
   with Phase 6 layer work.
-- **Candidates (not yet scheduled):** silence/pause detection to assist line timing (their pause-trim flow),
-  dominant-colour sampling from artwork to seed a theme (their style matching), and per-shot candidate/pick status
-  for storyboard alternatives (their rough-draft review loop).
+- **Adopted — palette from artwork (their style matching):** choosing a background image now samples its dominant
+  colours (`core/design/artworkPalette.ts`) and seeds `background.colors` + accent, so captions match the photo.
+- **Adopted — effect layer target:** ContentSkills applies effects to the visual only so captions stay sharp; our
+  `EffectInstance.target: 'frame' | 'background'` paints background-targeted effects under sprites and captions.
+- **Candidates (not yet scheduled):** silence/pause detection to assist line timing (their pause-trim flow), and
+  per-shot candidate/pick status for storyboard alternatives (their rough-draft review loop).
 - **Deliberately not adopted:** notes/review backend, cloud rendering, account/settings service — all conflict with
   the no-backend, audio-never-leaves-device constraints.
 

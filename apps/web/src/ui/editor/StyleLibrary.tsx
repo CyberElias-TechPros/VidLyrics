@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { applyPreset, presetStorageKey, readPresets, savePreset, type StylePreset } from '../../core/design/savedPresets';
+import { remixProject } from '../../core/project/remix';
 import { useEditor } from '../../state/store';
 
 export function StyleLibrary() {
@@ -7,6 +8,7 @@ export function StyleLibrary() {
   const [name, setName] = useState(''), [selected, select] = useState('');
   const [error, setError] = useState('');
   const [items, setItems] = useState<StylePreset[]>([]);
+  const [remixNonce, setRemixNonce] = useState(1);
   function refresh() {
     try { setItems(readPresets(localStorage.getItem(presetStorageKey))); setError(''); }
     catch { setError('Your style library could not be read. Stored styles have not been overwritten.'); }
@@ -28,6 +30,25 @@ export function StyleLibrary() {
     {active && <><p className="ed-hint">{active.style.typography.fontStack} · {active.style.karaoke.mode} karaoke · {active.style.motion.enter} entry</p>
     <button className="btn btn-sm btn-primary" onClick={()=>commit(`Apply style: ${active.name}`,p=>({...p,design:applyPreset(p.design,active)}))}>Apply to project</button>
     <button className="btn btn-sm btn-ghost" onClick={()=>{ if(change(list=>list.filter(p=>p.name!==selected))) select(''); }}>Delete saved style</button></>}</>}
+    <hr />
+    <p className="ed-hint">
+      Remix re-seeds the palette, typography, motion intensity and effect parameters from a visible seed — the same
+      seed always produces the same result, and Undo restores the previous style.
+    </p>
+    <div className="ed-row">
+      <span className="ed-hint mono">Seed {remixNonce}</span>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost"
+        onClick={() => {
+          const next = remixNonce + 1;
+          setRemixNonce(next);
+          commit(`Remix style (seed ${next})`, (p) => remixProject(p, next));
+        }}
+      >
+        Remix
+      </button>
+    </div>
     {error && <p role="alert" className="ed-generation-error">{error}</p>}
   </details>;
 }

@@ -8,6 +8,7 @@ import { useEditor } from '../../state/store';
 import type { AssetRecord, AudioBinding, AudioCueRole, AudioDuckingConfig, BackgroundKind, BackgroundSpec, CharacterDefinition, EffectInstance, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { EFFECT_DEFINITIONS, getEffectDefinition } from '../../core/render/effects/registry';
 import { isVideoSpecJson } from '../../core/spec/schema';
+import { sampleImagePalette } from '../../core/design/artworkPalette';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
 import type { ScriptSplitMode } from '../../core/lyrics/script';
 import { reviewSceneBoundaries } from '../../core/lyrics/sceneBoundaries';
@@ -1429,10 +1430,27 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
             if (!file) return;
             const asset = await importImageAsset(file);
             if (asset) {
+              // Palette from artwork: seed the colours from the image itself
+              // so text and accents match instead of fighting the photo.
+              const palette = await sampleImagePalette(file).catch(() => [] as string[]);
               store.setDesign({
-                background: { ...design.background, kind: 'image', assetId: asset.id, scrim: Math.max(0.3, design.background.scrim) }
+                background: {
+                  ...design.background,
+                  kind: 'image',
+                  assetId: asset.id,
+                  scrim: Math.max(0.3, design.background.scrim),
+                  ...(palette.length >= 2 ? { colors: palette } : {})
+                },
+                ...(palette.length >= 1 ? { accent: palette[0] } : {})
               });
-              store.notify({ kind: 'success', title: 'Background image set', detail: asset.fileName });
+              store.notify({
+                kind: 'success',
+                title: 'Background image set',
+                detail:
+                  palette.length >= 2
+                    ? `${asset.fileName} · palette sampled from the artwork (${palette.length} colours)`
+                    : asset.fileName
+              });
             }
           }}
         />

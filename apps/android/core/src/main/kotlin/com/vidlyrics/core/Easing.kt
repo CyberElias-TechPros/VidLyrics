@@ -5,7 +5,6 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 fun clamp01(v: Double): Double = when { v < 0.0 -> 0.0; v > 1.0 -> 1.0; v.isNaN() -> 0.0; else -> v }
 fun clamp01(v: Float): Float = when { v < 0f -> 0f; v > 1f -> 1f; v.isNaN() -> 0f; else -> v }

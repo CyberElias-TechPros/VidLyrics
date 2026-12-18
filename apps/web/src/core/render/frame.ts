@@ -347,7 +347,7 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
     blocks,
     card,
     effects: resolveEffects(
-      scene.design.effects.filter((effect) => (effect.target ?? 'frame') === 'frame'),
+      (scene.design.effects ?? []).filter((effect) => (effect.target ?? 'frame') === 'frame'),
       timeUs,
       {
         spectrum: scene.spectrum,
@@ -357,7 +357,7 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
       }
     ),
     backgroundEffects: resolveEffects(
-      scene.design.effects.filter((effect) => effect.target === 'background'),
+      (scene.design.effects ?? []).filter((effect) => effect.target === 'background'),
       timeUs,
       {
         spectrum: scene.spectrum,
