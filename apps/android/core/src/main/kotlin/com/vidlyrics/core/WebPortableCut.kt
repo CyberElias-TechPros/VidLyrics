@@ -19,7 +19,7 @@ internal fun prepareWebCut(raw: JsonValue): JsonValue {
     if (design?.get("motion")?.string("enter") in setOf("zoom", "spring", "wordCascade")) unsupported("this entrance animation")
     // 'solid' is the native default word fill: strip it so requireNoLostFields
     // sees no unknown key. Any other fill style is a web-only render mode.
-    design?.obj("typography")?.string("fill")?.let { fill -> if (fill != "solid") unsupported("this word fill style") }
+    design?.get("typography")?.string("fill")?.let { fill -> if (fill != "solid") unsupported("this word fill style") }
     val buses = raw.obj("audioBuses") ?: unsupported("these audio buses")
     if (buses.keys != setOf("music", "dialogue", "ambience", "sfx")) unsupported("these audio buses")
     val neutral = jObj("gain" to jNum(1), "muted" to jBool(false), "solo" to jBool(false))
