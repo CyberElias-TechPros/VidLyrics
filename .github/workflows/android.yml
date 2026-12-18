@@ -40,7 +40,17 @@ jobs:
         working-directory: apps/android
         env:
           VIDLYRICS_KOTLIN_BUNDLE: ${{ runner.temp }}/android-return.vidlyricsbundle
-        run: ./gradlew --no-daemon :core:check :app:assembleDebug :app:lintDebug
+        run: |
+          set -o pipefail
+          LOG="$RUNNER_TEMP/gradle.log"
+          if ./gradlew --no-daemon :core:check :app:assembleDebug :app:lintDebug 2>&1 | tee "$LOG"; then
+            exit 0
+          fi
+          # Re-publish the failure as annotations: raw job logs are not readable
+          # from every client, but annotations are (checks API).
+          grep -E '^e: |FAIL  |FAILURE:|What went wrong|> Task .+ FAILED' "$LOG" | head -40 \
+            | while IFS= read -r line; do echo "::error::$line"; done
+          exit 1
       - name: Open the Kotlin-written return bundle with the browser codec
         env:
           VIDLYRICS_KOTLIN_BUNDLE: ${{ runner.temp }}/android-return.vidlyricsbundle
