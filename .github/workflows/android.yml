@@ -93,7 +93,20 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: cd apps/android && ./gradlew --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            cd apps/android
+            set -o pipefail
+            LOG="$RUNNER_TEMP/connected.log"
+            if ./gradlew --no-daemon :app:connectedDebugAndroidTest 2>&1 | tee "$LOG"; then
+              exit 0
+            fi
+            # Surface the failure as annotations: raw job logs are not readable
+            # from every client, but annotations are (checks API).
+            grep -E '^e: |> Task .* FAILED|FAILURE:|What went wrong' "$LOG" | head -8 \
+              | while IFS= read -r line; do echo "::error::$line"; done
+            grep -rho 'message="[^"]\{10,400\}"' app/build/outputs/androidTest-results 2>/dev/null | sort -u | head -8 \
+              | while IFS= read -r line; do echo "::error::test $line"; done
+            exit 1
       - if: always()
         uses: actions/upload-artifact@v5
         with:
