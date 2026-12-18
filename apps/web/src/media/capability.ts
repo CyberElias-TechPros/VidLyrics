@@ -11,6 +11,8 @@ export interface Capabilities {
   webCodecsH264: boolean;
   webCodecsVp9: boolean;
   offscreenCanvas: boolean;
+  /** WebGL2 drives the lazy particle-world layer; without it the 2D painter runs. */
+  webgl2: boolean;
   webAudio: boolean;
   indexedDb: boolean;
   storageEstimate: boolean;
@@ -40,6 +42,17 @@ function has(path: string): boolean {
   }
 }
 
+/** Synchronous webgl2 probe on a throwaway canvas (null in node / locked-down browsers). */
+function probeWebgl2(): boolean {
+  try {
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!canvas) return false;
+    return (canvas as OffscreenCanvas).getContext('webgl2') !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function detectCapabilities(): Capabilities {
   const g = globalThis as Record<string, unknown>;
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -52,6 +65,7 @@ export function detectCapabilities(): Capabilities {
     webCodecsH264: false, // resolved asynchronously by probeCodecs()
     webCodecsVp9: false,
     offscreenCanvas: has('OffscreenCanvas'),
+    webgl2: probeWebgl2(),
     webAudio: has('AudioContext') || has('webkitAudioContext'),
     indexedDb: has('indexedDB'),
     storageEstimate: typeof navigator !== 'undefined' && !!navigator.storage?.estimate,
@@ -119,6 +133,7 @@ export function summariseSupport(capabilities: Capabilities, codecs: { h264: boo
   if (!capabilities.indexedDb) degradations.push('IndexedDB is unavailable — projects will not survive a reload.');
   if (!capabilities.crossOriginIsolated) degradations.push('The page is not cross-origin isolated, so threaded WASM and SharedArrayBuffer are disabled.');
   if (!capabilities.webGpu) degradations.push('WebGPU is unavailable — automatic alignment will use the slower WASM path.');
+  if (!capabilities.webgl2) degradations.push('WebGL2 is unavailable — particle backgrounds render through the Canvas2D path instead of the GPU layer.');
   if (!capabilities.isSecureContext) degradations.push('This page is not served over HTTPS, so several browser APIs are disabled.');
   if (capabilities.isIos) degradations.push('iOS Safari may stop a long export when the tab is backgrounded. Keep it visible.');
 

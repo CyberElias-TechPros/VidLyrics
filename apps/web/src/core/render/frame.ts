@@ -789,6 +789,7 @@ function sourceDimensions(image: CanvasImageSource): { width: number; height: nu
 
 /** Canvas2D particle field — the deterministic fallback (and preview path
  * until the lazy WebGL layer loads). Same world, same palette, same sizes. */
+let particleScratch: Float32Array | null = null;
 function paintParticles2D(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
@@ -800,11 +801,14 @@ function paintParticles2D(
   ctx.fillStyle = bg.stops[0]?.color ?? '#000000';
   ctx.fillRect(0, 0, width, height);
   const count = particleCount(width, height, '2d');
-  const world = particleWorld(
+  // Hardening: reuse one scratch buffer across frames instead of allocating.
+  particleScratch = particleWorld(
     { seed: spec.seed, formation: spec.formation, speed: spec.speed },
     { seconds: spec.seconds, energy: spec.energy },
-    count
+    count,
+    particleScratch ?? undefined
   );
+  const world = particleScratch;
   const palette = bg.stops.map((stop) => stop.color);
   const paletteLen = Math.max(1, palette.length);
   ctx.save();

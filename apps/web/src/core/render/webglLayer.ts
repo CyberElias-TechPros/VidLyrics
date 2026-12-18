@@ -36,6 +36,17 @@ let loadPromise: Promise<boolean> | null = null;
 let failed = false;
 let canvasWidth = 0;
 let canvasHeight = 0;
+// Per-count scratch/attribute cache (allocated on resize, reused per frame).
+let cachedCount = 0;
+let positions: Float32Array | null = null;
+let colors: Float32Array | null = null;
+let sizes: Float32Array | null = null;
+let alphas: Float32Array | null = null;
+let posAttr: import('three').BufferAttribute | null = null;
+let colorAttr: import('three').BufferAttribute | null = null;
+let sizeAttr: import('three').BufferAttribute | null = null;
+let alphaAttr: import('three').BufferAttribute | null = null;
+let particleScratch: Float32Array | null = null;
 
 /** True when the GPU path is ready to draw (otherwise painters use 2D). */
 export function webglLayerReady(): boolean {
@@ -74,6 +85,18 @@ export function loadWebglLayer(): Promise<boolean> {
       renderer = new THREE.WebGLRenderer({ canvas: canvas as unknown as HTMLCanvasElement, context: gl, alpha: true });
       renderer.setClearColor(0x000000, 0);
       renderer.setPixelRatio(1);
+      // Hardening: a lost context drops this layer permanently to the 2D
+      // world instead of freezing the last GPU frame on screen.
+      renderer.domElement.addEventListener(
+        'webglcontextlost',
+        (event) => {
+          event.preventDefault();
+          failed = true;
+          renderer = null;
+          three = null;
+        },
+        { once: true }
+      );
       scene3 = new THREE.Scene();
       camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
       camera.position.z = 2;
@@ -139,11 +162,36 @@ export function drawWebglParticles(
       canvasHeight = height;
     }
     const count = particleCount(width, height, 'webgl');
-    const world = particleWorld(spec, input, count);
-    const positions = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
-    const sizes = new Float32Array(count);
-    const alphas = new Float32Array(count);
+    // Hardening (audit risk #3): buffers and GL attributes are allocated per
+    // count, not per frame — steady-state renders only rewrite typed arrays.
+    if (cachedCount !== count || !positions || !colors || !sizes || !alphas) {
+      cachedCount = count;
+      positions = new Float32Array(count * 3);
+      colors = new Float32Array(count * 3);
+      sizes = new Float32Array(count);
+      alphas = new Float32Array(count);
+      posAttr = new three.BufferAttribute(positions, 3);
+      colorAttr = new three.BufferAttribute(colors, 3);
+      sizeAttr = new three.BufferAttribute(sizes, 1);
+      alphaAttr = new three.BufferAttribute(alphas, 1);
+      geometry.setAttribute('position', posAttr);
+      geometry.setAttribute('aColor', colorAttr);
+      geometry.setAttribute('aSize', sizeAttr);
+      geometry.setAttribute('aAlpha', alphaAttr);
+      geometry.setDrawRange(0, count);
+      geometry.computeBoundingSphere = () => undefined; // fully dynamic; skip culling work
+    }
+    const pAttr = posAttr;
+    const cAttr = colorAttr;
+    const sAttr = sizeAttr;
+    const aAttr = alphaAttr;
+    const pos = positions;
+    const col = colors;
+    const siz = sizes;
+    const alp = alphas;
+    if (!pAttr || !cAttr || !sAttr || !aAttr || !pos || !col || !siz || !alp) return false;
+    const world = particleWorld(spec, input, count, particleScratch ?? undefined);
+    particleScratch = world;
     const color = new three.Color();
     const paletteLen = Math.max(1, palette.length);
 
@@ -153,24 +201,21 @@ export function drawWebglParticles(
       const nz = world[i * 3 + 2] ?? 0;
       const scale = 1 + nz * 0.18;
       // Same pixel mapping as particlePixel(), expressed in clip space.
-      positions[i * 3] = nx * 0.92 * scale;
-      positions[i * 3 + 1] = -ny * 0.92 * scale;
-      positions[i * 3 + 2] = 0;
+      pos[i * 3] = nx * 0.92 * scale;
+      pos[i * 3 + 1] = -ny * 0.92 * scale;
+      pos[i * 3 + 2] = 0;
       color.set(palette[i % paletteLen] ?? '#ffffff');
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
+      col[i * 3] = color.r;
+      col[i * 3 + 1] = color.g;
+      col[i * 3 + 2] = color.b;
       const depthScale = 1 + nz * 0.3;
-      sizes[i] = Math.max(1, particleSize(spec.seed, i) * (width / 900) * (1 + input.energy * 0.5) * depthScale);
-      alphas[i] = Math.min(1, 0.35 + 0.55 * particleRand(spec.seed, i, 3) + input.energy * 0.1);
+      siz[i] = Math.max(1, particleSize(spec.seed, i) * (width / 900) * (1 + input.energy * 0.5) * depthScale);
+      alp[i] = Math.min(1, 0.35 + 0.55 * particleRand(spec.seed, i, 3) + input.energy * 0.1);
     }
-
-    geometry.setAttribute('position', new three.BufferAttribute(positions, 3));
-    geometry.setAttribute('aColor', new three.BufferAttribute(colors, 3));
-    geometry.setAttribute('aSize', new three.BufferAttribute(sizes, 1));
-    geometry.setAttribute('aAlpha', new three.BufferAttribute(alphas, 1));
-    geometry.setDrawRange(0, count);
-    geometry.computeBoundingSphere = () => undefined; // fully dynamic; skip culling work
+    pAttr.needsUpdate = true;
+    cAttr.needsUpdate = true;
+    sAttr.needsUpdate = true;
+    aAttr.needsUpdate = true;
 
     renderer.render(scene3, camera);
     const layer = renderer.domElement as unknown as CanvasImageSource;

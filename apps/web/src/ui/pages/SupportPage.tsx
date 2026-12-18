@@ -42,6 +42,7 @@ export function SupportPage() {
     ['IndexedDB', capabilities?.indexedDb ?? null, 'Required for projects to survive a reload.'],
     ['Web Workers', capabilities?.webWorkers ?? null, 'Keeps decoding and analysis off the main thread.'],
     ['OffscreenCanvas', capabilities?.offscreenCanvas ?? null, 'Used for off-thread rendering where available.'],
+    ['WebGL2', capabilities?.webgl2 ?? null, 'GPU particle backgrounds; the Canvas2D field renders them without it.'],
     ['Cross-origin isolated', capabilities?.crossOriginIsolated ?? null, 'Enables SharedArrayBuffer and threaded WASM.'],
     ['WebGPU', capabilities?.webGpu ?? null, 'Speeds up model-backed alignment. WASM SIMD is the fallback.'],
     ['Intl.Segmenter', capabilities?.intlSegmenter ?? null, 'Grapheme-accurate karaoke fill for emoji and CJK.'],
