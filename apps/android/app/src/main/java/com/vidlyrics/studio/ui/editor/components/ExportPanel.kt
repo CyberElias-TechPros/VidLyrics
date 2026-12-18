@@ -32,9 +32,13 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
     val context = LocalContext.current
     val settings = state.project.export
     val render = state.renderStatus.takeIf { it.projectId == state.project.id }
-    val readiness by produceState<Pair<DeliveryPlan, List<String>>?>(null, state.project, state.mediaPhase) {
-        value = null
-        value = viewModel.inspectDelivery(state.project)
+    // Same semantics as produceState(keys) { value = … } — a remembered state
+    // refreshed whenever the project or media phase changes. Written this way
+    // because lint's ProduceStateDetector fails to resolve the `value = …`
+    // assignments in this call (ProduceStateDoesNotAssignValue false positive).
+    var readiness by remember { mutableStateOf<Pair<DeliveryPlan, List<String>>?>(null) }
+    LaunchedEffect(state.project, state.mediaPhase) {
+        readiness = viewModel.inspectDelivery(state.project)
     }
     val problems = readiness?.second.orEmpty()
     val estimate = readiness?.first?.estimate
