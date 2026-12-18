@@ -47,7 +47,13 @@ internal fun prepareWebCut(raw: JsonValue): JsonValue {
         val narration = scene["narration"]
         JsonValue.Obj(if (narration == null) fields - "scene" else fields + ("scene" to jObj("narration" to narration)))
     }
-    val fields = source - setOf("audioBuses", "audioCues", "characters") + mapOf(
+    // Non-empty effect stacks were refused by unsupportedProjectFeatures above;
+    // an empty `effects: []` is a known no-op, stripped here so requireNoLostFields
+    // sees a project the native renderer can reproduce exactly.
+    val designFields = design?.asObject
+    val fields = (if (designFields != null && "effects" in designFields)
+        source + ("design" to JsonValue.Obj(designFields - "effects"))
+    else source) - setOf("audioBuses", "audioCues", "characters") + mapOf(
         "formatVersion" to jNum(PROJECT_FORMAT_VERSION), "lyrics" to JsonValue.Obj(lyrics + ("lines" to jArr(nativeLines))))
     val voice = raw.obj("voiceover")
     return JsonValue.Obj(if (voice?.get("voiceIdB") == JsonValue.Null) fields +

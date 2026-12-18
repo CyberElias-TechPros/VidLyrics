@@ -5,7 +5,8 @@ import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { AssetRecord, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, EffectInstance, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import { EFFECT_DEFINITIONS, getEffectDefinition } from '../../core/render/effects/registry';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
 import type { ScriptSplitMode } from '../../core/lyrics/script';
@@ -1433,6 +1434,111 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
             ))}
           </select>
         </div>
+      </div>
+
+      <div className="ed-panel-section" aria-label="Effects">
+        <span className="ed-panel-label">Effects</span>
+        <p className="ed-hint">Painted over the finished frame in this order — preview, frame review and export run the identical stack.</p>
+        {(design.effects ?? []).map((instance) => {
+          const definition = getEffectDefinition(instance.effectId);
+          if (!definition) return null;
+          const commit = (next: EffectInstance[]) => store.setDesign({ effects: next });
+          const patch = (changes: Partial<EffectInstance>) =>
+            commit((design.effects ?? []).map((item) => (item.id === instance.id ? { ...item, ...changes } : item)));
+          return (
+            <div className="ed-effect-item" key={instance.id}>
+              <div className="ed-row">
+                <label className="ed-row" style={{ flex: 1, alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={instance.enabled}
+                    onChange={(e) => patch({ enabled: e.target.checked })}
+                    aria-label={`Enable ${definition.label}`}
+                  />
+                  <strong>{definition.label}</strong>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => commit((design.effects ?? []).filter((item) => item.id !== instance.id))}
+                  aria-label={`Remove ${definition.label}`}
+                >
+                  Remove
+                </button>
+              </div>
+              <p className="ed-hint">{definition.description}</p>
+              {instance.enabled
+                ? definition.params.map((param) => {
+                    const stored = instance.params?.[param.key];
+                    if (param.kind === 'number') {
+                      const value = typeof stored === 'number' ? stored : (param.default as number);
+                      return (
+                        <label className="ed-row" key={param.key}>
+                          <span className="ed-hint">{param.label}</span>
+                          <input
+                            className="ed-range"
+                            type="range"
+                            min={param.min}
+                            max={param.max}
+                            step={param.step}
+                            value={value}
+                            onChange={(e) => patch({ params: { ...instance.params, [param.key]: Number(e.target.value) } })}
+                          />
+                        </label>
+                      );
+                    }
+                    if (param.kind === 'boolean') {
+                      const value = typeof stored === 'boolean' ? stored : (param.default as boolean);
+                      return (
+                        <label className="ed-row" key={param.key}>
+                          <span className="ed-hint">{param.label}</span>
+                          <input
+                            type="checkbox"
+                            checked={value}
+                            onChange={(e) => patch({ params: { ...instance.params, [param.key]: e.target.checked } })}
+                          />
+                        </label>
+                      );
+                    }
+                    const value = typeof stored === 'string' ? stored : (param.default as string);
+                    return (
+                      <div className="ed-row" key={param.key}>
+                        <label className="ed-hint" htmlFor={`fx-${instance.id}-${param.key}`}>{param.label}</label>
+                        <input
+                          id={`fx-${instance.id}-${param.key}`}
+                          type="color"
+                          value={value}
+                          onChange={(e) => patch({ params: { ...instance.params, [param.key]: e.target.value } })}
+                        />
+                      </div>
+                    );
+                  })
+                : null}
+            </div>
+          );
+        })}
+        <label className="ed-field">
+          <span className="ed-hint">Add effect</span>
+          <select
+            className="ed-select"
+            value=""
+            onChange={(e) => {
+              const effectId = e.target.value;
+              if (!effectId) return;
+              store.setDesign({
+                effects: [
+                  ...(design.effects ?? []),
+                  { id: newId('fx'), effectId, enabled: true, params: {}, keyframes: [] }
+                ]
+              });
+            }}
+          >
+            <option value="">Choose an effect…</option>
+            {EFFECT_DEFINITIONS.map((definition) => (
+              <option key={definition.id} value={definition.id}>{definition.label}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       <div className="ed-panel-section">

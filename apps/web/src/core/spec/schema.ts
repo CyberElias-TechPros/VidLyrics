@@ -1,15 +1,21 @@
 import { z } from 'zod';
+import type { EffectInstance } from '../types';
+import { effectInstanceIssues } from '../render/effects/registry';
 
 /**
- * Declarative "Video-as-Code" specification (`vidlyrics.spec` v3; v1 and v2 remain readable).
+ * Declarative "Video-as-Code" specification (`vidlyrics.spec` v4; v1–v3 remain readable).
  *
  * Designed to be comfortable to hand-edit, version-control in Git, and generate
  * with an AI coding assistant — while upholding the exact same security rule as
  * `project/schema.ts`: data is strictly validated and stripped of unknown keys;
  * arbitrary code is NEVER executed (`eval`/`Function` do not exist anywhere).
+ *
+ * v4 adds the project-level `effects` stack (registry-validated) and keyframe
+ * tracks on numeric effect parameters. Older versions stay readable because the
+ * only refusal gate is `version > VIDEO_SPEC_VERSION`.
  */
 
-export const VIDEO_SPEC_VERSION = 3;
+export const VIDEO_SPEC_VERSION = 4;
 
 const colorSchema = z.string().min(1).max(64);
 const secondsSchema = z.number().finite().nonnegative().max(60 * 20);
@@ -125,6 +131,56 @@ export const specCardSchema = z.object({
   duration: positiveSecondsSchema.optional()
 });
 
+const specEffectEasingSchema = z.enum(['linear', 'easeOut', 'easeInOut', 'easeOutBack', 'easeOutExpo', 'spring']);
+
+const specEffectKeyframeSchema = z
+  .object({
+    /** Seconds on the composition clock, like every other spec timing. */
+    t: secondsSchema,
+    value: z.number().finite().min(-1_000_000).max(1_000_000),
+    easing: specEffectEasingSchema.optional()
+  })
+  .strict();
+
+const specEffectInstanceSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    /** Registered effect id — membership and ranges are checked in the superRefine below. */
+    effectId: z.string().min(1).max(64),
+    enabled: z.boolean().optional(),
+    params: z.record(z.union([z.number().finite(), z.boolean(), z.string().max(64)])).optional(),
+    keyframes: z
+      .array(
+        z
+          .object({
+            param: z.string().min(1).max(64),
+            keys: z.array(specEffectKeyframeSchema).min(1).max(400)
+          })
+          .strict()
+      )
+      .max(32)
+      .optional()
+  })
+  .strict();
+
+/** Convert a validated spec instance into the project-side shape for registry checks. */
+function specEffectAsInstance(spec: z.infer<typeof specEffectInstanceSchema>): EffectInstance {
+  return {
+    id: spec.id,
+    effectId: spec.effectId,
+    enabled: spec.enabled ?? true,
+    params: { ...(spec.params ?? {}) },
+    keyframes: (spec.keyframes ?? []).map((track) => ({
+      param: track.param,
+      keys: track.keys.map((key) => ({
+        t: Math.round(key.t * 1_000_000),
+        value: key.value,
+        ...(key.easing ? { easing: key.easing } : {})
+      }))
+    }))
+  };
+}
+
 export const specVoiceSchema = z.object({
   voiceId: z.string().min(1).max(128).optional(),
   voiceIdB: z.string().min(1).max(128).nullable().optional(),
@@ -187,8 +243,19 @@ export const videoSpecSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** Project-level effect stack (v4+): rendered in array order inside renderFrame. */
+  effects: z.array(specEffectInstanceSchema).max(16).optional(),
   scenes: z.array(specSceneSchema).max(2000)
 }).superRefine((spec, ctx) => {
+  for (const [effectIndex, instance] of (spec.effects ?? []).entries()) {
+    for (const message of effectInstanceIssues(specEffectAsInstance(instance), `effects[${effectIndex}]`)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['effects', effectIndex],
+        message
+      });
+    }
+  }
   if ((spec.version ?? VIDEO_SPEC_VERSION) >= 3) return;
   for (const [sceneIndex, scene] of spec.scenes.entries()) {
     for (const [spriteIndex, sprite] of (scene.sprites ?? []).entries()) {

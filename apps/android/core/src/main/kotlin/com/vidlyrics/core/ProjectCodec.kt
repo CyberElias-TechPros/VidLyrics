@@ -435,6 +435,7 @@ fun unsupportedProjectFeatures(project: JsonValue?): List<String> = buildList {
     if (buses.values.any { it.bool("muted") || it.bool("solo") || it.double("gain", 1.0) != 1.0 }) add("custom audio buses")
     if (design?.get("background")?.string("kind") == "horizon") add("the horizon background")
     if (design?.get("brand")?.get("logoAssetId")?.asString?.isNotBlank() == true) add("image logos")
+    if (design?.get("effects")?.asArray?.isNotEmpty() == true) add("visual effects")
     if (lines.any { line ->
             line.get("scene")?.asObject.orEmpty().any { (key, value) ->
                 key != "narration" && value != JsonValue.Null && value.asArray?.isEmpty() != true &&

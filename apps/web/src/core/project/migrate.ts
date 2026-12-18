@@ -118,6 +118,20 @@ export const MIGRATIONS: Migration[] = [
         }
       };
     }
+  },
+  {
+    from: 9,
+    name: 'v9 -> v10: add composable visual effect stack',
+    apply: (project) => {
+      const design = project.design && typeof project.design === 'object'
+        ? project.design as Record<string, unknown>
+        : undefined;
+      if (!design) return { ...project };
+      return {
+        ...project,
+        design: { ...design, effects: Array.isArray(design.effects) ? design.effects : [] }
+      };
+    }
   }
 ];
 
@@ -247,6 +261,7 @@ function fillDefaults(project: Record<string, unknown>): string[] {
     const design = project.design as Record<string, unknown>;
     set('design.customSize', design, 'customSize', null);
     set('design.accent', design, 'accent', null);
+    set('design.effects', design, 'effects', []);
     if (design.brand && typeof design.brand === 'object') {
       set('design.brand.logoAssetId', design.brand as Record<string, unknown>, 'logoAssetId', null);
     }
