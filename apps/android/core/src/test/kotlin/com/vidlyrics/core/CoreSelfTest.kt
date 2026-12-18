@@ -312,6 +312,15 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\kf30}Sing {\kf30}along, with
     val introScene = buildScene(introProject)
     check("intro card present", computeFrameState(introScene, 1_000_000, measure).card?.isIntro == true)
     check("no lyric during intro", computeFrameState(introScene, 0, measure).lines.isEmpty())
+    // Phase 3 entrances: line-level behaviour must match the web renderer.
+    fun enterScene(enter: MotionEnter) = buildScene(sceneProject.copy(design = sceneProject.design.copy(
+        motion = sceneProject.design.motion.copy(enter = enter, enterUs = 400_000))))
+    val typed = computeFrameState(enterScene(MotionEnter.TYPEWRITER), 800_000, measure)
+    check("typewriter wipe opens linearly at mid-enter", typed.lines[0].clipWipe in 0.4f..0.6f)
+    val dropped = computeFrameState(enterScene(MotionEnter.DROP), 800_000, measure)
+    check("drop enters from above", dropped.lines[0].translateY < 0)
+    val popSettled = computeFrameState(enterScene(MotionEnter.WORD_POP), 1_500_000, measure)
+    check("wordPop line settles after the entrance", popSettled.lines[0].opacity >= 0.99f)
     check("global offset not baked in", buildScene(sceneProject, BuildSceneOptions(offsetUs = 500_000)).lines[0].start ==
         baseScene.lines[0].start + 500_000)
 
@@ -489,6 +498,19 @@ private fun verifyPortableProject(fixture: File) {
     rejection("visual effects rejected before staging", webProject { it.with("design", it.get("design")!!.with("effects", jArr(listOf(jObj())))) }, "visual effects", true)
     rejection("advanced layers rejected before staging", webProject { it.with("audioCues", jArr(listOf(jObj()))) }, "extra audio tracks", true)
     rejection("unknown field refused rather than stripped", webProject { it.with("futureSetting", jStr("value")) }, "cannot preserve", true)
+    rejection("web-only word fill styles rejected", webProject { p ->
+        val d = p.get("design")!!
+        p.with("design", d.with("typography", d.get("typography")!!.with("fill", jStr("outline"))))
+    }, "word fill style", true)
+    val solidFillStaged = runCatching {
+        readProjectBundle(webProject { p ->
+            val d = p.get("design")!!
+            p.with("design", d.with("typography", d.get("typography")!!.with("fill", jStr("solid"))))
+        }.inputStream(), { ByteArrayOutputStream() })
+    }
+    check("solid word fill accepted (native default)", solidFillStaged.isSuccess) {
+        solidFillStaged.exceptionOrNull()?.message ?: "staging failed"
+    }
     rejection("additional character presets rejected", webProject { it.with("characters", jArr(listOf(jObj()))) }, "character artwork", true)
     rejection("VP9 isn't silently switched to H.264", webProject { it.with("export", it.get("export")!!.with("codec", jStr("vp9"))) }, "Select H.264", true)
     rejection("partial range with cards rejected", webProject { it.with("export", it.get("export")!!.with("rangeStartUs", jNum(400_000))) }, "range", true)

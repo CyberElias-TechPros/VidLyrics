@@ -102,6 +102,16 @@ private fun transition(enter: MotionEnter, exit: MotionExit, enterProgress: Floa
             translateY += (1 - e) * fontSizePx * (if (enter == MotionEnter.RISE) 0.55f else 0.3f) * intensity.toFloat()
         MotionEnter.CLIP -> { clipWipe = e; opacity = min(1f, e * 2) }
         MotionEnter.BLUR -> blur += (1 - e) * fontSizePx * 0.28f * intensity.toFloat()
+        // Linear left-to-right character reveal (distinct from the eased CLIP).
+        MotionEnter.TYPEWRITER -> { clipWipe = clamp01(enterProgress); opacity = min(1f, enterProgress * 3f) * (1 - x) }
+        // Springy fall from above — matches the web spring(11, 0.72) settle.
+        MotionEnter.DROP -> {
+            val d = spring(enterProgress.toDouble(), 11.0, 0.72).toFloat()
+            translateY -= (1 - d) * fontSizePx * 1.1f * intensity.toFloat()
+        }
+        // Line-level fade like the web; the per-word pop is a paint-level
+        // detail the native renderer approximates with the line entrance.
+        MotionEnter.WORD_POP -> Unit
         MotionEnter.NONE -> opacity = if (enterProgress >= 1f) 1f else 0f
     }
     when (exit) {
