@@ -25,7 +25,7 @@ const chartDatumSchema = z.object({
 
 const sceneBackgroundOverrideSchema = z
   .object({
-    kind: z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon']).optional(),
+    kind: z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon', 'particles']).optional(),
     assetId: z.string().max(128).nullable().optional(),
     colors: z.array(colorOrEmpty).min(1).max(8).optional(),
     motion: z.number().min(0).max(2).optional(),
@@ -134,13 +134,19 @@ const sectionSchema = z.object({
 });
 
 const backgroundSchema = z.object({
-  kind: z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon']),
+  kind: z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon', 'particles']),
   assetId: z.string().max(128).nullable(),
   colors: z.array(colorOrEmpty).min(1).max(8),
   motion: z.number().min(0).max(2),
   scrim: z.number().min(0).max(1),
   visualizerBand: z.number().min(0).max(1),
-  visualizerGain: z.number().min(0).max(4)
+  visualizerGain: z.number().min(0).max(4),
+  particles: z
+    .object({
+      seed: z.number().int().min(0).max(2_147_483_647),
+      formation: z.enum(['sphere', 'heart', 'explosion', 'morph'])
+    })
+    .optional()
 });
 
 const typographySchema = z.object({

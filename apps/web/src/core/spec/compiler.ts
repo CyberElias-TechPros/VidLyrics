@@ -113,7 +113,8 @@ export function compileVideoSpec(spec: VideoSpec, options: CompileSpecOptions = 
       ...(spec.background.assetId !== undefined ? { assetId: spec.background.assetId } : {}),
       ...(spec.background.colors !== undefined ? { colors: [...spec.background.colors] } : {}),
       ...(spec.background.motion !== undefined ? { motion: spec.background.motion } : {}),
-      ...(spec.background.scrim !== undefined ? { scrim: spec.background.scrim } : {})
+      ...(spec.background.scrim !== undefined ? { scrim: spec.background.scrim } : {}),
+      ...(spec.background.particles !== undefined ? { particles: { ...spec.background.particles } } : {})
     };
   } else if (base.design.background.kind === 'image' && base.design.background.assetId && spec.theme === base.design.themeId) {
     design.background.assetId = base.design.background.assetId;
@@ -391,7 +392,8 @@ export function projectToVideoSpec(project: Project): VideoSpec {
     bg.assetId !== themeBg.assetId ||
     Math.abs(bg.motion - themeBg.motion) > 0.001 ||
     Math.abs(bg.scrim - themeBg.scrim) > 0.001 ||
-    JSON.stringify(bg.colors) !== JSON.stringify(themeBg.colors);
+    JSON.stringify(bg.colors) !== JSON.stringify(themeBg.colors) ||
+    JSON.stringify(bg.particles) !== JSON.stringify(themeBg.particles);
 
   const typoDiff: NonNullable<VideoSpec['typography']> = {};
   if (typo.weight !== themeTypo.weight) typoDiff.weight = typo.weight;
@@ -461,7 +463,8 @@ export function projectToVideoSpec(project: Project): VideoSpec {
             ...(bg.assetId ? { assetId: bg.assetId } : {}),
             colors: bg.colors,
             motion: bg.motion,
-            scrim: bg.scrim
+            scrim: bg.scrim,
+            ...(bg.particles ? { particles: { ...bg.particles } } : {})
           }
         }
       : {}),

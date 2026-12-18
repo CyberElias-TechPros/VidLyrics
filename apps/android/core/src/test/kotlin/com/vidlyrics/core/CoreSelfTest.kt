@@ -496,6 +496,10 @@ private fun verifyPortableProject(fixture: File) {
     rejection("future bundle version rejected", mutate { it.with("version", jNum(2)) }, "Unsupported", true)
     rejection("future project version rejected", webProject { it.with("formatVersion", jNum(12)) }, "Update", true)
     rejection("visual effects rejected before staging", webProject { it.with("design", it.get("design")!!.with("effects", jArr(listOf(jObj())))) }, "visual effects", true)
+    rejection("particle backgrounds rejected", webProject { p ->
+        val d = p.get("design")!!
+        p.with("design", d.with("background", d.get("background")!!.with("kind", jStr("particles"))))
+    }, "particles background", true)
     rejection("advanced layers rejected before staging", webProject { it.with("audioCues", jArr(listOf(jObj()))) }, "extra audio tracks", true)
     rejection("unknown field refused rather than stripped", webProject { it.with("futureSetting", jStr("value")) }, "cannot preserve", true)
     rejection("web-only word fill styles rejected", webProject { p ->

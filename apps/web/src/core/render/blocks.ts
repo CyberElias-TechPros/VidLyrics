@@ -123,7 +123,8 @@ export function mergeBackgroundSpec(base: BackgroundSpec, override?: Partial<Bac
     motion: override.motion ?? base.motion,
     scrim: override.scrim ?? base.scrim,
     visualizerBand: base.visualizerBand,
-    visualizerGain: base.visualizerGain
+    visualizerGain: base.visualizerGain,
+    particles: override.particles ?? base.particles
   };
 }
 

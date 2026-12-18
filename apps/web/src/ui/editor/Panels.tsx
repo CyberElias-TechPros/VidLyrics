@@ -5,7 +5,7 @@ import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { AssetRecord, AudioBinding, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, EffectInstance, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, AudioBinding, AudioCueRole, AudioDuckingConfig, BackgroundKind, BackgroundSpec, CharacterDefinition, EffectInstance, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { EFFECT_DEFINITIONS, getEffectDefinition } from '../../core/render/effects/registry';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
@@ -62,6 +62,7 @@ const SCENE_BACKGROUND_OPTIONS: { id: 'inherit' | BackgroundKind; label: string 
   { id: 'gradient', label: 'Gradient' },
   { id: 'horizon', label: 'Horizon' },
   { id: 'mesh', label: 'Mesh' },
+  { id: 'particles', label: 'Particles' },
   { id: 'solid', label: 'Solid colour' },
   { id: 'visualizer', label: 'Visualizer' },
   { id: 'image', label: 'Image…' }
@@ -1416,7 +1417,23 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => bgImageInputRef.current?.click()}>
             {design.background.kind === 'image' && design.background.assetId ? 'Replace image' : 'Choose image'}
           </button>
-          {design.background.kind === 'image' ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-pressed={design.background.kind === 'particles'}
+            onClick={() =>
+              store.setDesign({
+                background: {
+                  ...design.background,
+                  kind: 'particles',
+                  particles: design.background.particles ?? { seed: 104_729, formation: 'sphere' }
+                }
+              })
+            }
+          >
+            Particles
+          </button>
+          {design.background.kind === 'image' || design.background.kind === 'particles' ? (
             <button
               type="button"
               className="btn btn-sm btn-ghost"
@@ -1426,6 +1443,48 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
             </button>
           ) : null}
         </div>
+        {design.background.kind === 'particles' ? (
+          <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <select
+              className="ed-select"
+              aria-label="Particle formation"
+              value={design.background.particles?.formation ?? 'sphere'}
+              onChange={(e) =>
+                store.setDesign({
+                  background: {
+                    ...design.background,
+                    particles: {
+                      seed: design.background.particles?.seed ?? 104_729,
+                      formation: e.target.value as NonNullable<BackgroundSpec['particles']>['formation']
+                    }
+                  }
+                })
+              }
+            >
+              <option value="sphere">Sphere</option>
+              <option value="heart">Heart</option>
+              <option value="explosion">Explosion</option>
+              <option value="morph">Morph</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() =>
+                store.setDesign({
+                  background: {
+                    ...design.background,
+                    particles: {
+                      seed: Math.floor(Math.random() * 2_147_483_647),
+                      formation: design.background.particles?.formation ?? 'sphere'
+                    }
+                  }
+                })
+              }
+            >
+              Re-seed
+            </button>
+          </div>
+        ) : null}
         <label className="ed-row">
           <span className="ed-hint">Drift / Ken Burns</span>
           <input className="ed-range" type="range" min={0} max={1} step={0.02} value={design.background.motion} onChange={(e) => store.setDesign({ background: { ...design.background, motion: Number(e.target.value) } })} />

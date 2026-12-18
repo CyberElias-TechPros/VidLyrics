@@ -1,4 +1,4 @@
-import type { BackgroundSpec, Microseconds, SceneTransition, SpritePlacement } from '../types';
+import type { BackgroundSpec, Microseconds, ParticleFormation, SceneTransition, SpritePlacement } from '../types';
 import type { CompositionBox, Scene } from './scene';
 import { activeLineIndex, toMusicTime, totalDuration } from './scene';
 import { layoutWords, rowOriginX, blockAnchorY, type Measurer } from './layout';
@@ -24,6 +24,8 @@ import {
   type BlockFrame
 } from './blocks';
 import { getEffectDefinition, resolveEffects, type ResolvedEffect } from './effects/registry';
+import { particleCount, particlePixel, particleRand, particleSize, particleWorld } from './particles';
+import { drawWebglParticles, loadWebglLayer, webglLayerReady } from './webglLayer';
 
 export type { BlockFrame } from './blocks';
 export type { ResolvedEffect } from './effects/registry';
@@ -121,6 +123,8 @@ export interface BackgroundFrame {
   bands: number[];
   /** Beat pulse 0..1 for beat-reactive backgrounds. */
   pulse: number;
+  /** Particle-world inputs when kind is 'particles' (null otherwise). */
+  particles: { seed: number; formation: ParticleFormation; seconds: number; energy: number; speed: number } | null;
 }
 
 export interface CardFrame {
@@ -617,7 +621,7 @@ function computeBackground(scene: Scene, musicTimeUs: Microseconds, bgSpec?: Bac
   const bands: number[] = [];
   let pulse = 0;
 
-  if (scene.spectrum && (bg.kind === 'visualizer' || bg.visualizerGain > 0)) {
+  if (scene.spectrum && (bg.kind === 'visualizer' || bg.visualizerGain > 0 || bg.kind === 'particles')) {
     const raw = bandsAt(scene.spectrum, musicTimeUs);
     for (let i = 0; i < raw.length; i += 1) bands.push(Math.min(1, (raw[i] ?? 0) / 255));
     pulse = Math.min(1, energyAt(scene.spectrum, musicTimeUs, bg.visualizerBand));
@@ -653,7 +657,18 @@ function computeBackground(scene: Scene, musicTimeUs: Microseconds, bgSpec?: Bac
       translateY: bg.motion * 0.04 * smoothNoise(drift * 0.17, 2)
     },
     bands,
-    pulse
+    pulse,
+    particles:
+      bg.kind === 'particles'
+        ? {
+            seed: bg.particles?.seed ?? 1,
+            formation: bg.particles?.formation ?? 'sphere',
+            // Reduced motion freezes the field at its t=0 pose (grain precedent).
+            seconds: scene.reduceMotion ? 0 : seconds,
+            energy: pulse,
+            speed: bg.motion
+          }
+        : null
   };
 }
 
@@ -749,6 +764,40 @@ function sourceDimensions(image: CanvasImageSource): { width: number; height: nu
   return w > 0 && h > 0 ? { width: w, height: h } : null;
 }
 
+/** Canvas2D particle field — the deterministic fallback (and preview path
+ * until the lazy WebGL layer loads). Same world, same palette, same sizes. */
+function paintParticles2D(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  bg: BackgroundFrame
+): void {
+  const spec = bg.particles;
+  if (!spec) return;
+  ctx.fillStyle = bg.stops[0]?.color ?? '#000000';
+  ctx.fillRect(0, 0, width, height);
+  const count = particleCount(width, height, '2d');
+  const world = particleWorld(
+    { seed: spec.seed, formation: spec.formation, speed: spec.speed },
+    { seconds: spec.seconds, energy: spec.energy },
+    count
+  );
+  const palette = bg.stops.map((stop) => stop.color);
+  const paletteLen = Math.max(1, palette.length);
+  ctx.save();
+  for (let i = 0; i < count; i += 1) {
+    const p = particlePixel(world, i, width, height);
+    const size = Math.max(
+      1,
+      particleSize(spec.seed, i) * (width / 900) * (1 + spec.energy * 0.5) * (1 + p.depth * 0.3)
+    );
+    ctx.globalAlpha = Math.min(1, 0.35 + 0.55 * particleRand(spec.seed, i, 3) + spec.energy * 0.1);
+    ctx.fillStyle = palette[i % paletteLen] ?? '#ffffff';
+    ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+  }
+  ctx.restore();
+}
+
 function paintBackgroundLayer(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   scene: Scene,
@@ -780,6 +829,21 @@ function paintBackgroundLayer(
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
     }
+  } else if (bg.kind === 'particles') {
+    // Warm the lazily-loaded GPU layer (idempotent); draw 2D until it is ready.
+    void loadWebglLayer();
+    const spec = bg.particles;
+    const drewOnGpu =
+      spec !== null &&
+      drawWebglParticles(
+        ctx,
+        width,
+        height,
+        { seed: spec.seed, formation: spec.formation, speed: spec.speed },
+        { seconds: spec.seconds, energy: spec.energy },
+        bg.stops.map((stop) => stop.color)
+      );
+    if (!drewOnGpu) paintParticles2D(ctx, width, height, bg);
   } else {
     const cx = width / 2;
     const cy = height / 2;

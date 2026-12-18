@@ -198,7 +198,9 @@ export interface Aspect {
   safeArea: { top: number; right: number; bottom: number; left: number };
 }
 
-export type BackgroundKind = 'gradient' | 'image' | 'solid' | 'mesh' | 'visualizer' | 'horizon';
+export type BackgroundKind = 'gradient' | 'image' | 'solid' | 'mesh' | 'visualizer' | 'horizon' | 'particles';
+
+export type ParticleFormation = 'sphere' | 'heart' | 'explosion' | 'morph';
 
 export interface BackgroundSpec {
   kind: BackgroundKind;
@@ -212,6 +214,8 @@ export interface BackgroundSpec {
   /** FFT band used to drive the visualizer, 0..1. */
   visualizerBand: number;
   visualizerGain: number;
+  /** Seeded particle-world settings used when kind is 'particles'. */
+  particles?: { seed: number; formation: ParticleFormation };
 }
 
 export interface TypographySpec {

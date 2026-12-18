@@ -27,7 +27,7 @@ export const specEnterSchema = z.enum(['fade', 'rise', 'clip', 'blur', 'wordCasc
 export const specExitSchema = z.enum(['fade', 'sink', 'blur', 'none']);
 export const specTransitionSchema = z.enum(['fade', 'wipe', 'slide', 'zoom', 'none']);
 export const specAspectSchema = z.enum(['16:9', '9:16', '1:1', '4:5', '4:3', 'custom']);
-export const specBackgroundKindSchema = z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon']);
+export const specBackgroundKindSchema = z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon', 'particles']);
 
 export const specBackgroundSchema = z
   .object({
@@ -35,7 +35,13 @@ export const specBackgroundSchema = z
     assetId: z.string().max(128).nullable().optional(),
     colors: z.array(colorSchema).min(1).max(8).optional(),
     motion: z.number().finite().min(0).max(2).optional(),
-    scrim: z.number().finite().min(0).max(1).optional()
+    scrim: z.number().finite().min(0).max(1).optional(),
+    particles: z
+      .object({
+        seed: z.number().int().min(0).max(2_147_483_647),
+        formation: z.enum(['sphere', 'heart', 'explosion', 'morph'])
+      })
+      .optional()
   })
   .strict();
 
