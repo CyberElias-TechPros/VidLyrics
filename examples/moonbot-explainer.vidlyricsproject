@@ -1,13 +1,13 @@
 {
   "kind": "vidlyrics.project",
-  "formatVersion": 9,
+  "formatVersion": 10,
   "app": {
     "name": "Lyrics Video Studio",
     "version": "1.0.0"
   },
   "exportedAt": 1700000000000,
   "project": {
-    "formatVersion": 9,
+    "formatVersion": 10,
     "id": "prj_moonbot_sample",
     "createdAt": 1700000000000,
     "updatedAt": 1700000000000,
@@ -519,7 +519,8 @@
         "subtitle": "",
         "durationUs": 3000000
       },
-      "accent": null
+      "accent": null,
+      "effects": []
     },
     "export": {
       "presetId": "youtube",

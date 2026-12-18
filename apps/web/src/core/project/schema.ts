@@ -194,6 +194,31 @@ const cardSchema = z.object({
   durationUs: microseconds
 });
 
+const effectEasingSchema = z.enum(['linear', 'easeOut', 'easeInOut', 'easeOutBack', 'easeOutExpo', 'spring']);
+
+const effectKeyframeSchema = z.object({
+  t: microseconds,
+  value: z.number().finite().min(-1_000_000).max(1_000_000),
+  easing: effectEasingSchema.optional()
+});
+
+const effectInstanceSchema = z.object({
+  id: z.string().min(1).max(128),
+  /** Registry id; unknown ids are preserved but never rendered (see effects/registry). */
+  effectId: z.string().min(1).max(64),
+  enabled: z.boolean(),
+  params: z.record(z.union([z.number().finite(), z.boolean(), z.string().max(64)])),
+  keyframes: z
+    .array(
+      z.object({
+        param: z.string().min(1).max(64),
+        keys: z.array(effectKeyframeSchema).max(400)
+      })
+    )
+    .max(32)
+    .optional()
+});
+
 const designSchema = z.object({
   themeId: z.string().max(64),
   aspectId: z.enum(['16:9', '9:16', '1:1', '4:5', '4:3', 'custom']),
@@ -205,7 +230,14 @@ const designSchema = z.object({
   brand: brandSchema,
   intro: cardSchema,
   outro: cardSchema,
-  accent: colorOrEmpty.nullable()
+  accent: colorOrEmpty.nullable(),
+  /**
+   * Required so a project written by this build always carries an explicit
+   * stack; `fillDefaults` and the v9→v10 migration supply `[]` for older
+   * files, and storage restored from an older in-browser session is read
+   * defensively (`design.effects ?? []`) at render time.
+   */
+  effects: z.array(effectInstanceSchema).max(16)
 });
 
 export const presetStyleSchema = designSchema.pick({ typography: true, motion: true, karaoke: true, accent: true });

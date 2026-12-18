@@ -485,7 +485,8 @@ private fun verifyPortableProject(fixture: File) {
     fun JsonValue.with(key: String, value: JsonValue): JsonValue = JsonValue.Obj(asObject!! + (key to value))
     fun webProject(change: (JsonValue) -> JsonValue) = mutate { it.with("project", change(it.get("project")!!)) }
     rejection("future bundle version rejected", mutate { it.with("version", jNum(2)) }, "Unsupported", true)
-    rejection("future project version rejected", webProject { it.with("formatVersion", jNum(10)) }, "Update", true)
+    rejection("future project version rejected", webProject { it.with("formatVersion", jNum(11)) }, "Update", true)
+    rejection("visual effects rejected before staging", webProject { it.with("design", it.get("design")!!.with("effects", jArr(listOf(jObj())))) }, "visual effects", true)
     rejection("advanced layers rejected before staging", webProject { it.with("audioCues", jArr(listOf(jObj()))) }, "extra audio tracks", true)
     rejection("unknown field refused rather than stripped", webProject { it.with("futureSetting", jStr("value")) }, "cannot preserve", true)
     rejection("additional character presets rejected", webProject { it.with("characters", jArr(listOf(jObj()))) }, "character artwork", true)

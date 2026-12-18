@@ -197,7 +197,8 @@ export function designFromTheme(themeId: string, aspectId: AspectId = '16:9'): D
     brand: { enabled: false, text: '', logoAssetId: null, position: 'bottom-right', opacity: 0.85 },
     intro: { enabled: false, title: '', subtitle: '', durationUs: usFromSeconds(3) },
     outro: { enabled: false, title: '', subtitle: '', durationUs: usFromSeconds(3) },
-    accent: null
+    accent: null,
+    effects: []
   };
 }
 

@@ -1,4 +1,5 @@
 import type { Microseconds } from './time';
+import type { EasingName } from './render/easing';
 
 /** Re-exported so callers can brand timings from one place. */
 export type { Microseconds };
@@ -254,6 +255,44 @@ export interface LineStyle {
   align: 'left' | 'center' | 'right';
 }
 
+/**
+ * One animated value on the composition clock.
+ *
+ * `easing` describes the curve FROM the previous keyframe INTO this one; the
+ * first keyframe's easing is never sampled. Sampling is a pure function of
+ * (keys, timeUs) — see `render/keyframes.ts` — so scrubbing backwards and the
+ * offline exporter always agree.
+ */
+export interface Keyframe {
+  t: Microseconds;
+  value: number;
+  easing?: EasingName;
+}
+
+/** A keyframe track bound to one numeric parameter of an effect instance. */
+export interface EffectKeyframeSet {
+  /** Parameter key this track animates; ignored unless the effect declares that parameter numeric. */
+  param: string;
+  keys: Keyframe[];
+}
+
+/**
+ * One instance in the project's composable effect stack.
+ *
+ * Instances render in array order inside the shared `renderFrame` pipeline, so
+ * preview, frame review and export see the identical stack. Unknown `effectId`
+ * values are preserved in project data but never rendered — the same posture
+ * as sprites whose artwork is missing.
+ */
+export interface EffectInstance {
+  id: Id;
+  effectId: string;
+  enabled: boolean;
+  /** Static values; missing keys fall back to the effect's declared defaults. */
+  params: Record<string, number | boolean | string>;
+  keyframes?: EffectKeyframeSet[];
+}
+
 export interface BrandSpec {
   enabled: boolean;
   text: string;
@@ -282,6 +321,12 @@ export interface Design {
   outro: CardSpec;
   /** Album-art derived accent colour, if the user extracted a palette. */
   accent: string | null;
+  /**
+   * Composable whole-frame effect stack, painted in order after the scene.
+   * Always present since project format v10; readers treat a missing array
+   * (projects restored from storage written by an older build) as empty.
+   */
+  effects: EffectInstance[];
 }
 
 /* ------------------------------------------------------------------ *

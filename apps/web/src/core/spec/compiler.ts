@@ -172,6 +172,23 @@ export function compileVideoSpec(spec: VideoSpec, options: CompileSpecOptions = 
     design.brand = { ...design.brand, enabled: false };
   }
 
+  // The spec is the source of truth for the effect stack: absent `effects`
+  // compiles to an empty stack, exactly like a theme reset.
+  design.effects = (spec.effects ?? []).map((instance) => ({
+    id: instance.id,
+    effectId: instance.effectId,
+    enabled: instance.enabled ?? true,
+    params: { ...(instance.params ?? {}) },
+    keyframes: (instance.keyframes ?? []).map((track) => ({
+      param: track.param,
+      keys: track.keys.map((key) => ({
+        t: Math.round(key.t * 1_000_000),
+        value: key.value,
+        ...(key.easing ? { easing: key.easing } : {})
+      }))
+    }))
+  }));
+
   // Compile sections and timed scenes.
   const pauseUs = usFromMs(spec.voice?.pauseMs ?? 250);
   const wpm = spec.voice?.wpm ?? 155;
@@ -342,6 +359,11 @@ function roundSec(us: number): number {
   return Math.round(usToSeconds(us) * 100) / 100;
 }
 
+/** Keyframe times keep millisecond precision — beats land between centiseconds. */
+function roundKeySec(us: number): number {
+  return Math.round(us / 1000) / 1000;
+}
+
 /** Decompile any `Project` into a clean, minimal, human-readable `VideoSpec`. */
 export function projectToVideoSpec(project: Project): VideoSpec {
   const theme = getTheme(project.design.themeId);
@@ -460,6 +482,28 @@ export function projectToVideoSpec(project: Project): VideoSpec {
             position: project.design.brand.position,
             opacity: project.design.brand.opacity
           }
+        }
+      : {}),
+    ...(project.design.effects && project.design.effects.length > 0
+      ? {
+          effects: project.design.effects.map((instance) => ({
+            id: instance.id,
+            effectId: instance.effectId,
+            ...(instance.enabled === false ? { enabled: false } : {}),
+            ...(Object.keys(instance.params ?? {}).length > 0 ? { params: { ...instance.params } } : {}),
+            ...(instance.keyframes && instance.keyframes.length > 0
+              ? {
+                  keyframes: instance.keyframes.map((track) => ({
+                    param: track.param,
+                    keys: track.keys.map((key) => ({
+                      t: roundKeySec(key.t),
+                      value: key.value,
+                      ...(key.easing ? { easing: key.easing } : {})
+                    }))
+                  }))
+                }
+              : {})
+          }))
         }
       : {}),
     scenes

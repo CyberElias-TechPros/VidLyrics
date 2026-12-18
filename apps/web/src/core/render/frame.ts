@@ -22,8 +22,10 @@ import {
   resolveSceneBackground,
   type BlockFrame
 } from './blocks';
+import { getEffectDefinition, resolveEffects, type ResolvedEffect } from './effects/registry';
 
 export type { BlockFrame } from './blocks';
+export type { ResolvedEffect } from './effects/registry';
 
 /**
  * Frame computation and rasterisation.
@@ -146,6 +148,12 @@ export interface FrameState {
   lines: LineFrame[];
   blocks: BlockFrame[];
   card: CardFrame | null;
+  /**
+   * Enabled effect stack with defaults merged, values clamped and keyframes
+   * sampled at `timeUs` — resolved here, in the pure half, so the paint pass
+   * draws the same numbers the unit tests assert.
+   */
+  effects: ResolvedEffect[];
   /** Safe-area rectangle, drawn only when guides are enabled. */
   guides: { x: number; y: number; width: number; height: number };
 }
@@ -320,6 +328,7 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
     lines,
     blocks,
     card,
+    effects: resolveEffects(scene.design.effects, timeUs),
     guides: {
       x: box.contentLeft,
       y: box.contentTop,
@@ -654,6 +663,14 @@ export function renderFrame(
   for (const line of state.lines) paintLine(ctx, scene, line, state);
   if (state.card) paintCard(ctx, scene, state.card, options.measure);
   paintBrand(ctx, scene, state);
+
+  // Effect stack: resolved in computeFrameState, painted here in stack order.
+  // Editor guides are drawn AFTER effects so overlays stay crisp and are never
+  // graded or split — exports (which omit guides) still receive the effects.
+  for (const effect of state.effects) {
+    getEffectDefinition(effect.effectId)?.paint(ctx, { scene, timeUs }, effect.params);
+  }
+
   if (options.showStageGuides) paintStageGuides(ctx, scene);
   if (options.showGuides) paintGuides(ctx, state);
   ctx.restore();
