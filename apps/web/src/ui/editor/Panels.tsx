@@ -1359,6 +1359,19 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           <span className="ed-hint">Uppercase</span>
           <input type="checkbox" checked={design.typography.uppercase} onChange={(e) => store.setDesign({ typography: { ...design.typography, uppercase: e.target.checked } })} />
         </label>
+        <label className="ed-row">
+          <span className="ed-hint">Fill</span>
+          <select
+            className="ed-select"
+            value={design.typography.fill ?? 'solid'}
+            aria-label="Word fill style"
+            onChange={(e) => store.setDesign({ typography: { ...design.typography, fill: e.target.value as 'solid' | 'outline' | 'gradient' } })}
+          >
+            <option value="solid">Solid</option>
+            <option value="outline">Outline</option>
+            <option value="gradient">Gradient</option>
+          </select>
+        </label>
         <div className="ed-row">
           <label className="ed-hint" htmlFor="col-inactive">Idle</label>
           <input id="col-inactive" type="color" value={design.typography.color} onChange={(e) => store.setDesign({ typography: { ...design.typography, color: e.target.value } })} />
@@ -1432,7 +1445,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
         <span className="ed-panel-label">Motion</span>
         <div className="ed-field">
           <select className="ed-select" value={design.motion.enter} onChange={(e) => store.setDesign({ motion: { ...design.motion, enter: e.target.value as typeof design.motion.enter } })} aria-label="Entrance">
-            {['spring', 'rise', 'fade', 'zoom', 'clip', 'blur', 'wordCascade', 'none'].map((m) => (
+            {['spring', 'rise', 'fade', 'zoom', 'clip', 'blur', 'wordCascade', 'typewriter', 'drop', 'wordPop', 'none'].map((m) => (
               <option key={m} value={m}>{m}</option>
             ))}
           </select>

@@ -13,6 +13,7 @@ import {
 } from './easing';
 import { energyAt, bandsAt } from '../audio/spectrum';
 import { beatStrength } from '../audio/beats';
+import { baseDirection } from '../lyrics/normalize';
 import {
   buildBlockFrame,
   wrapTextRows,
@@ -55,6 +56,10 @@ export interface WordFrame {
   /** Extra glow at this instant (beat-reactive). */
   glow: number;
   scale: number;
+  /** Per-word entrance scale (wordPop); 1 when the entrance is complete. */
+  enterScale: number;
+  /** Per-word entrance alpha (wordPop); 1 when the entrance is complete. */
+  enterAlpha: number;
 }
 
 export interface RowFrame {
@@ -93,6 +98,10 @@ export interface LineFrame {
   translation: { rows: TextRowSpec[]; opacity: number; fontSizePx: number } | null;
   /** Lowest confidence on this line, so preview can flag uncertain timing. */
   minConfidence: number;
+  /** Base writing direction of this line's text (bidi first-strong). */
+  dir: 'ltr' | 'rtl';
+  /** How the un-sung word fill is painted (typography.fill, default solid). */
+  fillMode: 'solid' | 'outline' | 'gradient';
 }
 
 export interface BackgroundFrame {
@@ -406,9 +415,10 @@ function buildLineFrame(
   // Entrance / exit progress, both derived from the same clock.
   const enterProgress = motion.enterUs > 0 ? clamp01((musicTimeUs - (line.start - motion.enterUs)) / motion.enterUs) : 1;
   const exitProgress = motion.exitUs > 0 ? clamp01((musicTimeUs - line.end) / motion.exitUs) : 0;
+  const enterName = line.scene?.enter ?? motion.enter;
 
   const { opacity, translateX, translateY, blurPx, scaleFactor, clipWipe } = transitionTransform(
-    line.scene?.enter ?? motion.enter,
+    enterName,
     line.scene?.exit ?? motion.exit,
     enterProgress,
     exitProgress,
@@ -440,7 +450,19 @@ function buildLineFrame(
         const activate = clamp01((musicTimeUs - wStart) / Math.max(1, Math.min(160_000, wEnd - wStart)));
         scale = 1 + (karaoke.scale - 1) * easeOutBack(activate) * (1 - activate * 0.6);
       }
-      tokens.push({ text: token.text, fill, state, widthPx: token.widthPx, glow, scale });
+
+      // Per-word entrance (wordPop): words pop in sequence as the line's
+      // entrance progresses; every other entrance keeps the words together.
+      let enterScale = 1;
+      let enterAlpha = 1;
+      if (enterName === 'wordPop') {
+        const wordCount = Math.max(1, rawWords.length);
+        const wordProgress = clamp01(enterProgress * (wordCount + 1) - token.wordIndex);
+        enterScale = 0.55 + 0.45 * easeOutBack(wordProgress);
+        enterAlpha = easeOutCubic(wordProgress);
+      }
+
+      tokens.push({ text: token.text, fill, state, widthPx: token.widthPx, glow, scale, enterScale, enterAlpha });
     }
 
     const originX = rowOriginX(row, box.contentLeft, box.contentWidth, align);
@@ -489,7 +511,9 @@ function buildLineFrame(
     translation: translationText
       ? { rows: sub.rows.map(r => ({ ...r, baselineY: blockTop + layout.heightPx + subGap + r.baselineY })), opacity: opacity * 0.85, fontSizePx: subSize }
       : null,
-    minConfidence: line.minConfidence
+    minConfidence: line.minConfidence,
+    dir: baseDirection(rawWords.map((w) => w.text).join(' ')),
+    fillMode: typography.fill ?? 'solid'
   };
 }
 
@@ -528,6 +552,21 @@ function transitionTransform(
       break;
     case 'zoom':
       scaleFactor = 1 - (1 - e) * 0.12 * intensity;
+      break;
+    case 'typewriter':
+      // Linear left-to-right reveal reads as typing; keep it flat and crisp.
+      clipWipe = clamp01(enterProgress);
+      opacity = Math.min(1, e * 3) * (1 - x);
+      break;
+    case 'drop': {
+      const d = spring(enterProgress, 11, 0.72);
+      translateY -= (1 - d) * fontSizePx * 1.1 * intensity;
+      scaleFactor = 0.97 + 0.03 * d;
+      break;
+    }
+    case 'wordPop':
+      // The line fades as a whole; words pop individually in computeLine.
+      translateY += (1 - e) * fontSizePx * 0.18 * intensity;
       break;
     case 'spring': {
       const s = spring(enterProgress, 8.5, 0.85);
@@ -866,11 +905,15 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     ctx.clip();
   }
   ctx.textBaseline = 'alphabetic';
+  // Bidi: paint the run with its own base direction so mixed text and
+  // punctuation land on the correct side; token order flips for RTL rows.
+  ctx.direction = line.dir;
 
   if (line.kicker) {
     const firstBaseline = line.rows[0]?.baselineY ?? scene.height / 2;
     ctx.save();
     ctx.globalAlpha = clamp01(line.kicker.opacity);
+    ctx.direction = baseDirection(line.kicker.text);
     ctx.font = `700 ${line.kicker.fontSizePx}px ${fontStack}`;
     if ('letterSpacing' in ctx) {
       (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${Math.round(line.kicker.fontSizePx * 0.14)}px`;
@@ -895,13 +938,29 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   ctx.textAlign = 'left';
 
   for (const row of line.rows) {
-    let cursorX = row.originX;
+    // RTL rows run right-to-left: start at the row's right edge and step back.
+    let cursorX = line.dir === 'rtl' ? row.originX + row.widthPx : row.originX;
+    const step = line.dir === 'rtl' ? -1 : 1;
+    // Gradient fill is per row (one vertical ramp across the line box).
+    let rowFill: string | CanvasGradient = line.color;
+    if (line.fillMode === 'gradient') {
+      const grad = ctx.createLinearGradient(
+        0,
+        row.baselineY - line.fontSizePx * 0.85,
+        0,
+        row.baselineY + line.fontSizePx * 0.18
+      );
+      grad.addColorStop(0, line.activeColor);
+      grad.addColorStop(1, line.color);
+      rowFill = grad;
+    }
 
     for (const token of row.tokens) {
       const width = token.widthPx;
-      const scale = token.scale;
+      const scale = token.scale * token.enterScale;
 
       ctx.save();
+      ctx.globalAlpha = clamp01(line.opacity * token.enterAlpha);
       if (scale !== 1) {
         ctx.translate(cursorX + width / 2, row.baselineY);
         ctx.scale(scale, scale);
@@ -912,14 +971,23 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
       ctx.shadowColor = line.shadowColor;
       ctx.shadowBlur = line.shadowBlur;
       ctx.shadowOffsetY = line.shadowOffsetY;
-      if (line.outlineWidth > 0) {
-        ctx.lineWidth = line.outlineWidth;
+      // Hollow ('outline' fill) needs a stroke even when no halo is set.
+      const outlineW =
+        line.fillMode === 'outline' && line.outlineWidth <= 0
+          ? Math.max(1, line.fontSizePx * 0.05)
+          : line.outlineWidth;
+      if (outlineW > 0) {
+        ctx.lineWidth = outlineW;
         ctx.strokeStyle = line.outlineColor;
         ctx.lineJoin = 'round';
         ctx.strokeText(token.text, cursorX, row.baselineY);
       }
-      ctx.fillStyle = line.color;
-      ctx.fillText(token.text, cursorX, row.baselineY);
+      // 'outline' fill mode skips the solid pass so hollow words fill in as
+      // karaoke activates them (pass 2 below still paints the sung portion).
+      if (line.fillMode !== 'outline') {
+        ctx.fillStyle = rowFill;
+        ctx.fillText(token.text, cursorX, row.baselineY);
+      }
 
       // Pass 2: the sung portion, clipped to the fill width.
       if (token.fill > 0.001) {
@@ -929,8 +997,8 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
         ctx.clip();
         ctx.shadowBlur = line.shadowBlur + token.glow * line.fontSizePx * 0.5;
         ctx.shadowColor = withAlpha(line.activeColor, Math.min(1, 0.5 + token.glow * 0.4));
-        if (line.outlineWidth > 0) {
-          ctx.lineWidth = line.outlineWidth;
+        if (outlineW > 0) {
+          ctx.lineWidth = outlineW;
           ctx.strokeStyle = line.outlineColor;
           ctx.strokeText(token.text, cursorX, row.baselineY);
         }
@@ -940,7 +1008,7 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
       }
 
       ctx.restore();
-      cursorX += width;
+      cursorX += step * width;
     }
   }
 

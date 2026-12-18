@@ -72,6 +72,7 @@ function baseTypography(overrides: Partial<TypographySpec> = {}): TypographySpec
     shadowOffsetY: 2,
     outlineWidth: 0,
     outlineColor: 'rgba(0,0,0,0.85)',
+    fill: 'solid',
     ...overrides
   };
 }

@@ -13,7 +13,7 @@ import { z } from 'zod';
 
 const microseconds = z.number().finite().nonnegative();
 const timingSourceSchema = z.enum(['human', 'align', 'asr', 'estimate', 'tap', 'tts']);
-const enterMotionSchema = z.enum(['fade', 'rise', 'clip', 'blur', 'wordCascade', 'zoom', 'spring', 'none']);
+const enterMotionSchema = z.enum(['fade', 'rise', 'clip', 'blur', 'wordCascade', 'zoom', 'spring', 'typewriter', 'drop', 'wordPop', 'none']);
 const exitMotionSchema = z.enum(['fade', 'sink', 'blur', 'none']);
 const colorOrEmpty = z.string().max(64);
 
@@ -158,7 +158,9 @@ const typographySchema = z.object({
   shadowColor: colorOrEmpty,
   shadowOffsetY: z.number().min(-100).max(100),
   outlineWidth: z.number().min(0).max(40),
-  outlineColor: colorOrEmpty
+  outlineColor: colorOrEmpty,
+  // Phase 3 (additive): omitted on older projects; render treats missing as 'solid'.
+  fill: z.enum(['solid', 'outline', 'gradient']).optional()
 });
 
 const karaokeSchema = z.object({

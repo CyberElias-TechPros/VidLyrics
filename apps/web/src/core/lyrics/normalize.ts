@@ -26,6 +26,27 @@ export function normalizeDisplay(input: string): string {
     .trim();
 }
 
+/**
+ * Base writing direction of a text run, from the first strongly-directional
+ * character (a compact bidi "first strong" check). Punctuation, spaces and
+ * digits are skipped; Latin and other non-RTL scripts read as LTR.
+ */
+export function baseDirection(text: string): 'ltr' | 'rtl' {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp === 0x200f) return 'rtl'; // RIGHT-TO-LEFT MARK
+    if (cp === 0x200e) return 'ltr'; // LEFT-TO-RIGHT MARK
+    // Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan, Mandaic…
+    if (cp >= 0x0590 && cp <= 0x08ff) return 'rtl';
+    // Hebrew and Arabic presentation forms.
+    if (cp >= 0xfb1d && cp <= 0xfdff) return 'rtl';
+    if (cp >= 0xfe70 && cp <= 0xfeff) return 'rtl';
+    // Latin, Greek, Cyrillic, and every later script (Devanagari, CJK…).
+    if (cp >= 0x0041) return 'ltr';
+  }
+  return 'ltr';
+}
+
 /** Matching-only form: case-folded, punctuation-stripped, space-collapsed. */
 export function normalizeForMatch(input: string): string {
   return input

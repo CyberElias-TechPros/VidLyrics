@@ -115,7 +115,7 @@ The proposal's own roadmap is sound; this is it re-sequenced against verified de
 | **0** (done) | This audit | — |
 | **1** (done) | Effect registry + parameter schemas + keyframe sampler + first ~8 pure-Canvas2D effects (grade, grain, vignette, RGB split, glitch, bloom-ish, light leak) — shipped as seven effects across Phase 1a + 1b | New unit tests green; `npm run verify` green; frame-review PNGs show effects; old projects (no `effects` field) render byte-identical |
 | **2** (done) | Audio binding layer (band groups, beat, smoothing windows) + reactive effect parameters; section intensity envelopes remain future work | Scrub-vs-export parity test: same `timeUs` → same `FrameState` after arbitrary seek order; reduced-motion/off switch honored |
-| **3** | 2D typography upgrades (per-word transforms beyond karaoke, text as mask/clip, kinetic entrances) inside existing line/block pipeline | Existing lyric projects unchanged by default; complex-script layout tests pass |
+| **3** (done) | 2D typography upgrades (per-word transforms beyond karaoke, text as mask/clip, kinetic entrances) inside existing line/block pipeline — shipped as three new entrances (`typewriter`, `drop`, `wordPop`), word fill modes (`solid`/`outline`/`gradient`), bidi line direction and a safe-zone review check | Existing lyric projects unchanged by default; complex-script layout tests pass |
 | **4** | Three.js pilot: one lazy-loaded seeded background world behind the `LayerRenderer` seam, capability fallback to 2D | Frame-parity test (render same `timeUs` twice, and preview vs encoder, pixel-diff under threshold); app-only bundle unchanged when unused |
 | **5** | Particle formations (sphere/heart/explosion/morph) as seeded analytic systems + beat-driven parameters | Performance budget on reference hardware; deterministic across reloads (seeded) |
 | **6** | Visual layer tracks on the timeline + effects UI panel + template/remix | Round-trip migration tests (v11); Android import either renders or rejects explicitly |
@@ -125,6 +125,23 @@ The proposal's own roadmap is sound; this is it re-sequenced against verified de
 **Why this order:** Phase 1 is pure refactor + pure functions — it creates the seam every later phase plugs into, with zero GPU risk. Phase 2 turns the already-built analysis engine into visible value. 3D is deliberately late because the register gates it on parity, and parity is only meaningful once there is something beyond text to compare.
 
 ---
+
+## 4a. External practice adopted (Blotato ContentSkills)
+
+Reviewed [blotato/contentskills](https://github.com/blotato/contentskills) (open-source local video workflow) for ideas
+that fit VidLyrics' local-first, no-backend model:
+
+- **Adopted — fixed safe-zone contract:** ContentSkills pins one safe-zone constant set and checks every placement
+  against it. VidLyrics now runs the same idea in `inspectReviewFrame`: visible line rows are measured against the
+  composition content box (speaker offsets, entrances and scale included) and frame review reports any overflow.
+- **Adopted — "captions stay sharp" layering:** their effects apply to the visual only, never over captions. Our
+  effect stack already paints over the whole frame; a per-instance layer target (`frame` vs `background`) is queued
+  with Phase 6 layer work.
+- **Candidates (not yet scheduled):** silence/pause detection to assist line timing (their pause-trim flow),
+  dominant-colour sampling from artwork to seed a theme (their style matching), and per-shot candidate/pick status
+  for storyboard alternatives (their rough-draft review loop).
+- **Deliberately not adopted:** notes/review backend, cloud rendering, account/settings service — all conflict with
+  the no-backend, audio-never-leaves-device constraints.
 
 ## 5. Risks and open questions
 

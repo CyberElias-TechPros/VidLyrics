@@ -23,7 +23,7 @@ const secondsSchema = z.number().finite().nonnegative().max(60 * 20);
 const positiveSecondsSchema = z.number().finite().positive().max(60 * 10);
 
 export const specLayoutSchema = z.enum(['caption', 'title', 'stat', 'bullets', 'quote', 'code', 'chart']);
-export const specEnterSchema = z.enum(['fade', 'rise', 'clip', 'blur', 'wordCascade', 'zoom', 'spring', 'none']);
+export const specEnterSchema = z.enum(['fade', 'rise', 'clip', 'blur', 'wordCascade', 'zoom', 'spring', 'typewriter', 'drop', 'wordPop', 'none']);
 export const specExitSchema = z.enum(['fade', 'sink', 'blur', 'none']);
 export const specTransitionSchema = z.enum(['fade', 'wipe', 'slide', 'zoom', 'none']);
 export const specAspectSchema = z.enum(['16:9', '9:16', '1:1', '4:5', '4:3', 'custom']);
@@ -243,7 +243,8 @@ export const videoSpecSchema = z.object({
       uppercase: z.boolean().optional(),
       color: colorSchema.optional(),
       activeColor: colorSchema.optional(),
-      outlineWidth: z.number().min(0).max(40).optional()
+      outlineWidth: z.number().min(0).max(40).optional(),
+      fill: z.enum(['solid', 'outline', 'gradient']).optional()
     })
     .optional(),
   karaoke: z.enum(['line', 'word', 'progressive', 'none']).optional(),

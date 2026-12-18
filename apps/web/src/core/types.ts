@@ -21,7 +21,21 @@ export type SceneLayout = 'caption' | 'title' | 'stat' | 'bullets' | 'quote' | '
 
 export type SceneTransition = 'fade' | 'wipe' | 'slide' | 'zoom' | 'none';
 
-export type EnterMotion = 'fade' | 'rise' | 'clip' | 'blur' | 'wordCascade' | 'zoom' | 'spring' | 'none';
+export type EnterMotion =
+  | 'fade'
+  | 'rise'
+  | 'clip'
+  | 'blur'
+  | 'wordCascade'
+  | 'zoom'
+  | 'spring'
+  /** Character-by-character reveal (linear wipe, typewriter cadence). */
+  | 'typewriter'
+  /** Falls from above with a springy settle. */
+  | 'drop'
+  /** Words pop in one after another (per-word stagger on top of a fade). */
+  | 'wordPop'
+  | 'none';
 
 export type ExitMotion = 'fade' | 'sink' | 'blur' | 'none';
 
@@ -220,6 +234,13 @@ export interface TypographySpec {
   /** Outline/halo width in px at 1080p, scaled with composition. */
   outlineWidth: number;
   outlineColor: string;
+  /**
+   * How the un-sung portion of each word is painted. `solid` fills with
+   * `color` (historical behaviour), `outline` strokes only so words fill in
+   * as karaoke activates them, and `gradient` runs `activeColor`→`color`
+   * top-to-bottom. Optional so older projects validate unchanged.
+   */
+  fill?: 'solid' | 'outline' | 'gradient';
 }
 
 export type KaraokeMode = 'line' | 'word' | 'progressive' | 'none';

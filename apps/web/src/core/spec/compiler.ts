@@ -402,6 +402,7 @@ export function projectToVideoSpec(project: Project): VideoSpec {
   if (typo.color !== themeTypo.color) typoDiff.color = typo.color;
   if (typo.activeColor !== themeTypo.activeColor) typoDiff.activeColor = typo.activeColor;
   if (typo.outlineWidth !== themeTypo.outlineWidth) typoDiff.outlineWidth = typo.outlineWidth;
+  if ((typo.fill ?? 'solid') !== (themeTypo.fill ?? 'solid')) typoDiff.fill = typo.fill ?? 'solid';
 
   const motionDiff: NonNullable<VideoSpec['motion']> = {};
   if (motion.enter !== themeMotion.enter) motionDiff.enter = motion.enter;
