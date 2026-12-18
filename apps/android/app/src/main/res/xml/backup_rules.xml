@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Whitelist mode: with any <include> present, ONLY listed paths back up.
+     Decoded audio and cached analyses live outside `projects` (assets,
+     cache), are recreated on demand, and are therefore never included —
+     explicit <exclude>s for them would sit outside the include set. -->
 <full-backup-content>
     <include domain="file" path="projects" />
-    <!-- Decoded audio and cached analyses are recreated; never back them up. -->
-    <exclude domain="file" path="assets" />
-    <exclude domain="file" path="cache" />
 </full-backup-content>
