@@ -284,6 +284,23 @@ export interface EffectKeyframeSet {
  * values are preserved in project data but never rendered — the same posture
  * as sprites whose artwork is missing.
  */
+/**
+ * Audio-reactive modulation of one numeric parameter on the owning effect
+ * instance. Signals are pure functions of the precomputed spectrum/beat grid
+ * and `musicTimeUs`, so preview, scrub and export always resolve identically.
+ */
+export interface AudioBinding {
+  signal: 'bass' | 'mid' | 'treble' | 'volume' | 'beat';
+  /** Numeric parameter key on the owning effect instance. */
+  param: string;
+  /** Added as `(signal - threshold) * gain`, then clamped to the param range. */
+  gain: number;
+  /** Look-back window for the running average; 0 = instant value. */
+  smoothingUs: Microseconds;
+  /** Signal level treated as "no modulation". */
+  threshold: number;
+}
+
 export interface EffectInstance {
   id: Id;
   effectId: string;
@@ -291,6 +308,8 @@ export interface EffectInstance {
   /** Static values; missing keys fall back to the effect's declared defaults. */
   params: Record<string, number | boolean | string>;
   keyframes?: EffectKeyframeSet[];
+  /** Optional audio bindings; only numeric params are modulated. */
+  audio?: AudioBinding[];
 }
 
 export interface BrandSpec {
@@ -499,7 +518,12 @@ export interface Project {
   export: ExportSettings;
   /** Editor-only, persisted so a reload restores the exact working context. */
   ui: {
-    mode: 'simple' | 'advanced';
+    /**
+     * Interface complexity for this project: `beginner` = guided minimal
+     * workflow, `pro` = the full studio, `advanced` = pro plus power tools
+     * surfaced (bindings, raw export settings, production detail).
+     */
+    mode: 'beginner' | 'pro' | 'advanced';
     zoomPxPerSecond: number;
     selection: Id | null;
     lastPlayheadUs: Microseconds;

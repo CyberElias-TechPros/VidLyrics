@@ -5,7 +5,7 @@ import { normalizeDisplay, normalizeForMatch } from '../lyrics/normalize';
 import { highlightTokens } from '../lyrics/segment';
 
 /** Current on-disk project format version. Bump only alongside a migration. */
-export const PROJECT_FORMAT_VERSION = 10;
+export const PROJECT_FORMAT_VERSION = 11;
 
 export const APP_NAME = 'Lyrics Video Studio';
 export const APP_VERSION = '1.0.0';
@@ -86,7 +86,7 @@ export function createProject(options: { title?: string; artist?: string; themeI
     sections: [],
     design: designFromTheme(options.themeId ?? 'nocturne', '16:9'),
     export: exportSettingsFromPreset('youtube', usFromSeconds(180)),
-    ui: { mode: 'simple', zoomPxPerSecond: 60, selection: null, lastPlayheadUs: 0 }
+    ui: { mode: 'pro', zoomPxPerSecond: 60, selection: null, lastPlayheadUs: 0 }
   };
 }
 

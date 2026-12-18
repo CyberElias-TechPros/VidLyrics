@@ -132,6 +132,20 @@ export const MIGRATIONS: Migration[] = [
         design: { ...design, effects: Array.isArray(design.effects) ? design.effects : [] }
       };
     }
+  },
+  {
+    from: 10,
+    name: 'v10 -> v11: three-tier interface mode (beginner/pro/advanced)',
+    apply: (project) => {
+      const ui = project.ui && typeof project.ui === 'object'
+        ? project.ui as Record<string, unknown>
+        : undefined;
+      if (!ui) return { ...project };
+      // Legacy 'simple' meant "the studio as it was" — that is `pro` now.
+      // `beginner` is new; `advanced` keeps its meaning.
+      const mode = ui.mode === 'beginner' || ui.mode === 'advanced' ? ui.mode : 'pro';
+      return { ...project, ui: { ...ui, mode } };
+    }
   }
 ];
 
@@ -250,9 +264,9 @@ function fillDefaults(project: Record<string, unknown>): string[] {
     set(`lyrics.lines[${i}].source`, line, 'source', 'estimate');
   }
 
-  set('ui', project, 'ui', { mode: 'simple', zoomPxPerSecond: 60, selection: null, lastPlayheadUs: 0 });
+  set('ui', project, 'ui', { mode: 'pro', zoomPxPerSecond: 60, selection: null, lastPlayheadUs: 0 });
   const ui = project.ui as Record<string, unknown>;
-  set('ui.mode', ui, 'mode', 'simple');
+  set('ui.mode', ui, 'mode', 'pro');
   set('ui.zoomPxPerSecond', ui, 'zoomPxPerSecond', 60);
   set('ui.selection', ui, 'selection', null);
   set('ui.lastPlayheadUs', ui, 'lastPlayheadUs', 0);

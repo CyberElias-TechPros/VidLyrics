@@ -5,7 +5,7 @@ import { StoryboardThumbnail } from './StoryboardThumbnail';
 import { SceneDirector, TimingReview } from './ProductionTools';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../../state/store';
-import type { AssetRecord, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, EffectInstance, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
+import type { AssetRecord, AudioBinding, AudioCueRole, AudioDuckingConfig, BackgroundKind, CharacterDefinition, EffectInstance, ExportSettings, Line, SceneLayout, SceneTransition, SpriteAction, SpriteMotion, SpritePlacement, VoiceoverMode } from '../../core/types';
 import { EFFECT_DEFINITIONS, getEffectDefinition } from '../../core/render/effects/registry';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
@@ -132,10 +132,11 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
   const imageAssetsVersion = useEditor((s) => s.imageAssetsVersion);
   const store = useEditor();
   const storyboardScene = useMemo(() => buildScene(store.project, {
+    reduceMotion: store.reduceMotion,
     assets: { images: getSceneImages() },
     pixelRatio: 1,
     durationUs: null
-  }), [store.project, imageAssetsVersion]);
+  }), [store.project, store.reduceMotion, imageAssetsVersion]);
   const [query, setQuery] = useState('');
   const [pasteOpen, setPasteOpen] = useState(lines.length === 0);
   const [chosenMode, setComposeMode] = useState<'lyrics' | 'script' | null>(null);
@@ -1261,11 +1262,15 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
   const store = useEditor();
   const theme = getTheme(design.themeId);
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
+  // Beginner mode keeps only the look-defining sections; pro and advanced see
+  // everything (advanced additionally gets the audio-binding editor below).
+  const isBeginner = store.project.ui.mode === 'beginner';
+  const isAdvanced = store.project.ui.mode === 'advanced';
 
   return (
     <>
-      <EnergyMap />
-      <SceneDirector />
+      {isBeginner ? null : <EnergyMap />}
+      {isBeginner ? null : <SceneDirector />}
       <StyleLibrary />
       <div className="ed-panel-section">
         <span className="ed-panel-label">Theme</span>
@@ -1339,6 +1344,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
         </div>
       </div>
 
+      {isBeginner ? null : <>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Type</span>
         <label className="ed-row">
@@ -1370,6 +1376,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           </div>
         </div>
       </div>
+      </>}
 
       <div className="ed-panel-section">
         <span className="ed-panel-label">Background</span>
@@ -1420,6 +1427,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
         </label>
       </div>
 
+      {isBeginner ? null : <>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Motion</span>
         <div className="ed-field">
@@ -1435,7 +1443,9 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           </select>
         </div>
       </div>
+      </>}
 
+      {isBeginner ? null : <>
       <div className="ed-panel-section" aria-label="Effects">
         <span className="ed-panel-label">Effects</span>
         <p className="ed-hint">Painted over the finished frame in this order — preview, frame review and export run the identical stack.</p>
@@ -1514,6 +1524,115 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                     );
                   })
                 : null}
+              {isAdvanced && instance.enabled ? (() => {
+                const numericParams = definition.params.filter((param) => param.kind === 'number');
+                const bindings = instance.audio ?? [];
+                const patchBinding = (index: number, changes: Partial<AudioBinding>) =>
+                  patch({ audio: bindings.map((binding, i) => (i === index ? { ...binding, ...changes } : binding)) });
+                return (
+                  <div className="ed-fx-audio" aria-label={`Audio reactions for ${definition.label}`}>
+                    <div className="ed-row">
+                      <span className="ed-hint">React to audio</span>
+                      {numericParams.length > 0 ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => patch({
+                            audio: [...bindings, {
+                              signal: 'bass',
+                              param: numericParams[0]!.key,
+                              gain: 1,
+                              smoothingUs: 250_000,
+                              threshold: 0.5
+                            }]
+                          })}
+                        >
+                          Add reaction
+                        </button>
+                      ) : null}
+                    </div>
+                    {numericParams.length === 0 ? (
+                      <p className="ed-hint">This effect has no numeric parameters to react with.</p>
+                    ) : null}
+                    {bindings.map((binding, index) => (
+                      <div className="ed-fx-binding" key={`${binding.param}-${index}`}>
+                        <select
+                          className="ed-select"
+                          value={binding.signal}
+                          aria-label="Audio signal"
+                          onChange={(e) => patchBinding(index, { signal: e.target.value as AudioBinding['signal'] })}
+                        >
+                          <option value="bass">Bass</option>
+                          <option value="mid">Mid</option>
+                          <option value="treble">Treble</option>
+                          <option value="volume">Volume</option>
+                          <option value="beat">Beat pulse</option>
+                        </select>
+                        <select
+                          className="ed-select"
+                          value={binding.param}
+                          aria-label="Target parameter"
+                          onChange={(e) => patchBinding(index, { param: e.target.value })}
+                        >
+                          {numericParams.some((param) => param.key === binding.param) ? null : (
+                            <option value={binding.param}>{binding.param}</option>
+                          )}
+                          {numericParams.map((param) => (
+                            <option key={param.key} value={param.key}>{param.label}</option>
+                          ))}
+                        </select>
+                        <label className="ed-hint">
+                          Gain
+                          <input
+                            className="ed-range"
+                            type="range"
+                            min={-4}
+                            max={4}
+                            step={0.1}
+                            value={binding.gain}
+                            aria-label="Gain"
+                            onChange={(e) => patchBinding(index, { gain: Number(e.target.value) })}
+                          />
+                        </label>
+                        <label className="ed-hint">
+                          Center
+                          <input
+                            className="ed-range"
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={binding.threshold}
+                            aria-label="Threshold"
+                            onChange={(e) => patchBinding(index, { threshold: Number(e.target.value) })}
+                          />
+                        </label>
+                        <label className="ed-hint">
+                          Smooth
+                          <input
+                            className="ed-range"
+                            type="range"
+                            min={0}
+                            max={2000}
+                            step={50}
+                            value={Math.round(binding.smoothingUs / 1000)}
+                            aria-label="Smoothing (milliseconds)"
+                            onChange={(e) => patchBinding(index, { smoothingUs: Number(e.target.value) * 1000 })}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          aria-label="Remove audio reaction"
+                          onClick={() => patch({ audio: bindings.filter((_, i) => i !== index) })}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })() : null}
             </div>
           );
         })}
@@ -1540,6 +1659,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           </select>
         </label>
       </div>
+      </>}
 
       <div className="ed-panel-section">
         <span className="ed-panel-label">Intro / outro cards</span>
@@ -1565,6 +1685,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
         ) : null}
       </div>
 
+      {isBeginner ? null : <>
       <div className="ed-panel-section" aria-label="Audio buses">
         <span className="ed-panel-label">Audio buses</span>
         <p className="ed-hint">Cue roles route to these shared buses. Solo and mute affect preview and audio export.</p>
@@ -1603,7 +1724,9 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           );
         })()}
       </div>
+      </>}
 
+      {isBeginner ? null : <>
       <div className="ed-panel-section" aria-label="Audio layers">
         <span className="ed-panel-label">Audio layers</span>
         <p className="ed-hint">Independent cues are placed at the playhead when imported. They preview locally and are mixed into audio exports.</p>
@@ -1647,7 +1770,9 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           );
         })}
       </div>
+      </>}
 
+      {isBeginner ? null : <>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Watermark</span>
         <label className="ed-row">
@@ -1665,6 +1790,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           </>
         ) : null}
       </div>
+      </>}
     </>
   );
 }
@@ -1681,7 +1807,9 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
   const project = useEditor((s) => s.project);
   const render = useEditor((s) => s.render);
   const store = useEditor();
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  // Advanced mode opens the raw settings; pro and beginner start collapsed.
+  // The panel remounts on every visit, so the initial state tracks the mode.
+  const [showAdvanced, setShowAdvanced] = useState(project.ui.mode === 'advanced');
 
   const bytes = estimateOutputBytes(effectiveExport);
   const plan = estimateRender(effectiveExport);

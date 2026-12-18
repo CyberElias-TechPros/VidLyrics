@@ -383,7 +383,11 @@ fun decodeProject(v: JsonValue): Project {
         design = decodeDesign(o["design"], issues),
         export = decodeExport(o["export"], issues),
         ui = EditorUiState(
-            mode = if (ui.s("mode", 32, "simple") == "advanced") "advanced" else "simple",
+            mode = when (ui.s("mode", 32, "pro")) {
+                "beginner" -> "beginner"
+                "advanced" -> "advanced"
+                else -> "pro"
+            },
             zoomPxPerSecond = ui.d("zoomPxPerSecond", 2.0, 4000.0, 80.0),
             selection = ui.nullableS("selection", 128),
             lastPlayheadUs = ui.l("lastPlayheadUs", 0)))

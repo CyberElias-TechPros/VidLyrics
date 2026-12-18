@@ -202,6 +202,15 @@ const effectKeyframeSchema = z.object({
   easing: effectEasingSchema.optional()
 });
 
+const audioBindingSchema = z.object({
+  signal: z.enum(['bass', 'mid', 'treble', 'volume', 'beat']),
+  /** Numeric parameter on the owning effect instance. */
+  param: z.string().min(1).max(64),
+  gain: z.number().finite().min(-100).max(100),
+  smoothingUs: microseconds.max(10_000_000),
+  threshold: z.number().finite().min(0).max(1)
+});
+
 const effectInstanceSchema = z.object({
   id: z.string().min(1).max(128),
   /** Registry id; unknown ids are preserved but never rendered (see effects/registry). */
@@ -216,7 +225,9 @@ const effectInstanceSchema = z.object({
       })
     )
     .max(32)
-    .optional()
+    .optional(),
+  /** Audio-reactive modulation of numeric params (Phase 2). */
+  audio: z.array(audioBindingSchema).max(8).optional()
 });
 
 const designSchema = z.object({
@@ -359,7 +370,9 @@ export const projectSchema = z.object({
   design: designSchema,
   export: exportSchema,
   ui: z.object({
-    mode: z.enum(['simple', 'advanced']),
+    // v11: three-tier interface. Legacy 'simple' is remapped to 'pro' by the
+    // v10→v11 migration before validation ever sees it.
+    mode: z.enum(['beginner', 'pro', 'advanced']),
     zoomPxPerSecond: z.number().min(2).max(4000),
     selection: z.string().max(128).nullable(),
     lastPlayheadUs: z.number().finite()

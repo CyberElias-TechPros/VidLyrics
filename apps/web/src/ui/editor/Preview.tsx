@@ -22,6 +22,7 @@ function AspectCropCard({ project, aspect, timeUs, spectrum, beatGrid, imageAsse
   beatGrid: ReturnType<typeof useEditor.getState>['beatGrid'];
   imageAssetsVersion: number;
 }) {
+  const reduceMotion = useEditor((s) => s.reduceMotion);
   const previewProject = useMemo(() => ({
     ...project,
     design: { ...project.design, aspectId: aspect.id }
@@ -29,10 +30,11 @@ function AspectCropCard({ project, aspect, timeUs, spectrum, beatGrid, imageAsse
   const scene = useMemo(() => buildScene(previewProject, {
     spectrum,
     beatGrid,
+    reduceMotion,
     assets: { images: getSceneImages() },
     pixelRatio: 1,
     durationUs: null
-  }), [previewProject, spectrum, beatGrid, imageAssetsVersion]);
+  }), [previewProject, spectrum, beatGrid, reduceMotion, imageAssetsVersion]);
   const measure = useMemo(() => createMeasureFn(previewProject.design.typography.fontStack), [previewProject.design.typography.fontStack]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { width, height } = compositionSize(previewProject.design);
@@ -141,6 +143,7 @@ export function Preview({ onFrameReview, reviewDisabled }: { onFrameReview: () =
   const project = useEditor((s) => s.project);
   const spectrum = useEditor((s) => s.spectrum);
   const beatGrid = useEditor((s) => s.beatGrid);
+  const reduceMotion = useEditor((s) => s.reduceMotion);
   const playheadUs = useEditor((s) => s.playheadUs);
   const playing = useEditor((s) => s.playing);
   const showGuides = useEditor((s) => s.showGuides);
@@ -159,11 +162,12 @@ export function Preview({ onFrameReview, reviewDisabled }: { onFrameReview: () =
       buildScene(project, {
         spectrum,
         beatGrid,
+        reduceMotion,
         assets: { images: getSceneImages() },
         pixelRatio: 1,
         durationUs: null
       }),
-    [project, spectrum, beatGrid, imageAssetsVersion]
+    [project, spectrum, beatGrid, reduceMotion, imageAssetsVersion]
   );
 
   const measure = useMemo(() => createMeasureFn(project.design.typography.fontStack), [project.design.typography.fontStack]);

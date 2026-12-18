@@ -34,7 +34,7 @@ export interface EffectParamDef {
 
 export interface EffectFrameContext {
   /** Resolved composition dimensions; paint in this space (0,0,w,h). */
-  scene: Pick<Scene, 'width' | 'height'>;
+  scene: Pick<Scene, 'width' | 'height' | 'reduceMotion'>;
   /** Exact composition timestamp this frame represents. */
   timeUs: number;
 }

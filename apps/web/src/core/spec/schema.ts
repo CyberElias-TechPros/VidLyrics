@@ -3,7 +3,7 @@ import type { EffectInstance } from '../types';
 import { effectInstanceIssues } from '../render/effects/registry';
 
 /**
- * Declarative "Video-as-Code" specification (`vidlyrics.spec` v4; v1–v3 remain readable).
+ * Declarative "Video-as-Code" specification (`vidlyrics.spec` v5; v1–v4 remain readable).
  *
  * Designed to be comfortable to hand-edit, version-control in Git, and generate
  * with an AI coding assistant — while upholding the exact same security rule as
@@ -11,11 +11,12 @@ import { effectInstanceIssues } from '../render/effects/registry';
  * arbitrary code is NEVER executed (`eval`/`Function` do not exist anywhere).
  *
  * v4 adds the project-level `effects` stack (registry-validated) and keyframe
- * tracks on numeric effect parameters. Older versions stay readable because the
- * only refusal gate is `version > VIDEO_SPEC_VERSION`.
+ * tracks on numeric effect parameters; v5 adds audio-reactive `audio` bindings
+ * on those instances (durations in seconds). Older versions stay readable
+ * because the only refusal gate is `version > VIDEO_SPEC_VERSION`.
  */
 
-export const VIDEO_SPEC_VERSION = 4;
+export const VIDEO_SPEC_VERSION = 5;
 
 const colorSchema = z.string().min(1).max(64);
 const secondsSchema = z.number().finite().nonnegative().max(60 * 20);
@@ -142,6 +143,17 @@ const specEffectKeyframeSchema = z
   })
   .strict();
 
+const specAudioBindingSchema = z
+  .object({
+    signal: z.enum(['bass', 'mid', 'treble', 'volume', 'beat']),
+    param: z.string().min(1).max(64),
+    gain: z.number().finite().min(-100).max(100),
+    /** Seconds, like every other spec duration; stored as µs in the project. */
+    smoothing: z.number().finite().min(0).max(10),
+    threshold: z.number().finite().min(0).max(1)
+  })
+  .strict();
+
 const specEffectInstanceSchema = z
   .object({
     id: z.string().min(1).max(128),
@@ -159,7 +171,9 @@ const specEffectInstanceSchema = z
           .strict()
       )
       .max(32)
-      .optional()
+      .optional(),
+    /** Audio-reactive bindings (v5): seconds here, µs in the project. */
+    audio: z.array(specAudioBindingSchema).max(8).optional()
   })
   .strict();
 
@@ -177,7 +191,18 @@ function specEffectAsInstance(spec: z.infer<typeof specEffectInstanceSchema>): E
         value: key.value,
         ...(key.easing ? { easing: key.easing } : {})
       }))
-    }))
+    })),
+    ...(spec.audio && spec.audio.length > 0
+      ? {
+          audio: spec.audio.map((binding) => ({
+            signal: binding.signal,
+            param: binding.param,
+            gain: binding.gain,
+            smoothingUs: Math.round(binding.smoothing * 1_000_000),
+            threshold: binding.threshold
+          }))
+        }
+      : {})
   };
 }
 

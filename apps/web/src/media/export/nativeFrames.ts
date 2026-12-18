@@ -77,7 +77,10 @@ export async function prepare(source: string, hashes: string[], files: Blob[]) {
     for (let i = 0; i < samples.length; i++) mono[i]! += samples[i]! / song.numberOfChannels;
   }
   const spectrum = mono ? await computeSpectrum(mono, song?.sampleRate ?? speech!.sampleRate) : null;
-  const scene = buildScene(p, { spectrum, beatGrid: spectrum && song ? detectBeatGrid(spectrum) : null, assets: { images } });
+  const reduceMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+  const scene = buildScene(p, { spectrum, beatGrid: spectrum && song ? detectBeatGrid(spectrum) : null, reduceMotion, assets: { images } });
   wav = layers.length ? await encodeWavBlocks(createAudioMixer({ layers, sampleRate: rate, channels,
     rangeStartUs: start, rangeEndUs: end, ducking: p.audioBuses.music.ducking }), rate, channels) : null;
   const canvas = document.createElement('canvas'); canvas.width=width; canvas.height=height;

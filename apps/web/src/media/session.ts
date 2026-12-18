@@ -900,6 +900,7 @@ export function buildCurrentScene(pixelRatio = 1) {
   const scene = buildScene(state.project, {
     spectrum: state.spectrum,
     beatGrid: state.beatGrid,
+    reduceMotion: state.reduceMotion,
     assets: { images: new Map(sceneImages) },
     pixelRatio,
     durationUs: null

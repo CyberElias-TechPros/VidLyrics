@@ -61,6 +61,8 @@ export interface Scene {
   offsetUs: Microseconds;
   spectrum: SpectrumEnvelope | null;
   beatGrid: BeatGrid | null;
+  /** OS reduced-motion preference: audio bindings contribute nothing. */
+  reduceMotion: boolean;
   assets: SceneAssets;
   /** 1 for export; devicePixelRatio for preview. */
   pixelRatio: number;
@@ -73,6 +75,8 @@ export interface Scene {
 export interface BuildSceneOptions {
   spectrum?: SpectrumEnvelope | null;
   beatGrid?: BeatGrid | null;
+  /** Mirror of `prefers-reduced-motion`; see `Scene.reduceMotion`. */
+  reduceMotion?: boolean;
   assets?: SceneAssets;
   pixelRatio?: number;
   fps?: number;
@@ -208,6 +212,7 @@ export function buildScene(project: Project, options: BuildSceneOptions = {}): S
     offsetUs,
     spectrum: options.spectrum ?? null,
     beatGrid: options.beatGrid ?? null,
+    reduceMotion: options.reduceMotion ?? false,
     assets: options.assets ?? { images: new Map() },
     pixelRatio: options.pixelRatio ?? 1,
     requiredFonts: [...fonts].filter(Boolean),

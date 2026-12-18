@@ -111,6 +111,7 @@ export interface EditorState {
   showGuides: boolean;
   showStageGuides: boolean;
   showHeat: boolean;
+  reduceMotion: boolean;
   imageAssetsVersion: number;
   dirty: boolean;
   lastSavedAt: number | null;
@@ -185,7 +186,8 @@ export interface EditorState {
   setShowStageGuides: (show: boolean) => void;
   setShowHeat: (show: boolean) => void;
   bumpImageAssets: () => void;
-  setUiMode: (mode: 'simple' | 'advanced') => void;
+  setUiMode: (mode: 'beginner' | 'pro' | 'advanced') => void;
+  setReduceMotion: (reduce: boolean) => void;
   setZoom: (zoomPxPerSecond: number) => void;
   markDirty: () => void;
   notify: (notice: Omit<EditorState['notices'][number], 'id'>) => void;
@@ -227,6 +229,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   showGuides: false,
   showStageGuides: false,
   showHeat: true,
+  reduceMotion: false,
   imageAssetsVersion: 0,
   dirty: false,
   lastSavedAt: null,
@@ -975,6 +978,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     }),
   setPanel: (panel) => set({ panel }),
   setShowGuides: (show) => set({ showGuides: show }),
+  setReduceMotion: (reduce) => set({ reduceMotion: reduce }),
   setShowStageGuides: (show) => set({ showStageGuides: show }),
   setShowHeat: (show) => set({ showHeat: show }),
   bumpImageAssets: () => set((s) => ({ imageAssetsVersion: s.imageAssetsVersion + 1 })),

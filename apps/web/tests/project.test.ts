@@ -224,9 +224,11 @@ describe('project schema', () => {
 
   it('validates the original Moonbot sample and its licensed content-addressed artwork', () => {
     const sampleFile = JSON.parse(readFileSync(new URL('../../../examples/moonbot-explainer.vidlyricsproject', import.meta.url), 'utf8')) as unknown;
-    const validation = validateProjectFile(sampleFile);
-    expect(validation.ok).toBe(true);
+    // The sample on disk is a legacy-format file; the app always migrates
+    // before schema validation, so validate the migrated envelope.
     const loaded = loadProjectJson(sampleFile).project;
+    const validation = validateProjectFile({ ...(sampleFile as Record<string, unknown>), project: loaded });
+    expect(validation.ok).toBe(true);
     const timeline = [...loaded.lyrics.lines].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
     expect(timeline.map(line => line.id)).toEqual(['moonbot_intro', 'moonbot_discovery', 'moonbot_outro']);
     expect(timeline).toHaveLength(3);

@@ -15,6 +15,7 @@ The demo opens an editable copy of *Follow the Beat*: an 8-second original CC0 i
 | **Lyric video** | **Import a song**, then paste lyrics, import timed lyrics, or use tap-sync. Review words and timing, choose a look, and preview the cut. Optional local Whisper is a starting point, not a substitute for checking sung words and repeated choruses. |
 | **Script, storyboard or JSON video** | **Other ways to start** opens the advanced tools. Build text scenes, add artwork, or apply a declarative JSON spec. Local Piper narration is optional on a full speech-model build. |
 | **Frame review and proof** | In **Preview → Frame review**, inspect the exact export frame, download a PNG or contact sheet, or render up to 10 seconds to check the target player. |
+| **Pick your interface mode** | The header switcher offers **Beginner** (a guided workflow with only Script, Design and Export), **Pro** (the full studio — the default, and where existing projects open) and **Advanced** (Pro plus audio-reactive effect bindings and raw export settings). |
 | **Move or back up a project** | **Projects → Save backup with media** saves a `.vidlyricsbundle`. Reopen it as a copy in another browser; the Android studio can import a [supported subset](docs/portable-projects.md). |
 
 ### Deliver the cut you previewed
