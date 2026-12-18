@@ -97,9 +97,9 @@ jobs:
           fi
           # Surface the failure as annotations: raw job logs are not readable
           # from every client, but annotations are (checks API).
-          grep -E '^e: |> Task .* FAILED|FAILURE:|What went wrong' "$LOG" | head -8 \
+          grep -E '^e: |> Task .* FAILED|FAILURE:|What went wrong|^> ' "$LOG" | head -6 \
             | while IFS= read -r line; do echo "::error::$line"; done
-          grep -rho 'message="[^"]\{10,400\}"' app/build/outputs/androidTest-results 2>/dev/null | sort -u | head -8 \
+          grep -rh -A4 '<failure' app/build/outputs/androidTest-results 2>/dev/null | head -20 \
             | while IFS= read -r line; do echo "::error::test $line"; done
           exit 1
           EOF
