@@ -73,6 +73,32 @@ export function inspectReviewFrame(scene: Scene, state: FrameState) {
   const blocks = state.blocks.filter(block => block.opacity > 0.01);
   const fit = Math.min(1, ...blocks.map(block => block.fitScale));
   if (fit < 0.75) warnings.push(`A graphic block shrinks to ${Math.round(fit * 100)}% to fit. Check readability.`);
+
+  // Safe-zone check (the same content box the safe-area guides draw): any
+  // visible line whose live row boxes cross the box — speaker offsets,
+  // entrances and scale included — is flagged with its worst overflow.
+  const safeLeft = scene.box.contentLeft;
+  const safeRight = scene.box.contentLeft + scene.box.contentWidth;
+  let worstOverflow = 0;
+  const overflowing = new Set<string>();
+  for (const line of state.lines) {
+    if (line.opacity <= 0.01) continue;
+    for (const row of line.rows) {
+      const cx = scene.width / 2;
+      const left = cx + (row.originX + line.translateX - cx) * line.scale;
+      const right = cx + (row.originX + row.widthPx + line.translateX - cx) * line.scale;
+      const over = Math.max(safeLeft - left, right - safeRight, 0);
+      if (over > 1) {
+        overflowing.add(line.id);
+        worstOverflow = Math.max(worstOverflow, over);
+      }
+    }
+  }
+  if (overflowing.size) {
+    warnings.push(
+      `${overflowing.size === 1 ? 'A line extends' : `${overflowing.size} lines extend`} past the safe area by up to ${Math.ceil(worstOverflow)}px. Check alignment, anchor or speaker offset.`
+    );
+  }
   const ids = new Set([...state.lines.filter(line => line.opacity > 0.01).map(line => line.id), ...blocks.map(block => block.id)]);
   const text = state.card ? [state.card.title, state.card.subtitle].filter(Boolean).join(' — ')
     : scene.lines.filter(line => ids.has(line.id)).slice(0, 3).map(line => line.text).join(' / ');

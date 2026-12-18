@@ -1,6 +1,8 @@
 package com.vidlyrics.core
 
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -17,6 +19,14 @@ fun easeOutBack(t: Double): Double {
     val x = clamp01(t)
     val c1 = 1.70158; val c3 = c1 + 1
     return 1 + c3 * (x - 1).pow(3.0) + c1 * (x - 1).pow(2.0)
+}
+
+/** Damped spring settle, matching the web `easing.ts` spring() exactly:
+ *  `1 - exp(-stiffness * x) * cos(damping * stiffness * x * 0.35)`. */
+fun spring(t: Double, stiffness: Double, damping: Double): Double {
+    val x = clamp01(t)
+    if (x == 0.0) return 0.0
+    return 1.0 - exp(-stiffness * x) * cos(damping * stiffness * x * 0.35)
 }
 
 /**

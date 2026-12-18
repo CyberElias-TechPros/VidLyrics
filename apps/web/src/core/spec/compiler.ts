@@ -113,7 +113,8 @@ export function compileVideoSpec(spec: VideoSpec, options: CompileSpecOptions = 
       ...(spec.background.assetId !== undefined ? { assetId: spec.background.assetId } : {}),
       ...(spec.background.colors !== undefined ? { colors: [...spec.background.colors] } : {}),
       ...(spec.background.motion !== undefined ? { motion: spec.background.motion } : {}),
-      ...(spec.background.scrim !== undefined ? { scrim: spec.background.scrim } : {})
+      ...(spec.background.scrim !== undefined ? { scrim: spec.background.scrim } : {}),
+      ...(spec.background.particles !== undefined ? { particles: { ...spec.background.particles } } : {})
     };
   } else if (base.design.background.kind === 'image' && base.design.background.assetId && spec.theme === base.design.themeId) {
     design.background.assetId = base.design.background.assetId;
@@ -179,6 +180,7 @@ export function compileVideoSpec(spec: VideoSpec, options: CompileSpecOptions = 
     effectId: instance.effectId,
     enabled: instance.enabled ?? true,
     params: { ...(instance.params ?? {}) },
+    ...(instance.target ? { target: instance.target } : {}),
     keyframes: (instance.keyframes ?? []).map((track) => ({
       param: track.param,
       keys: track.keys.map((key) => ({
@@ -391,7 +393,8 @@ export function projectToVideoSpec(project: Project): VideoSpec {
     bg.assetId !== themeBg.assetId ||
     Math.abs(bg.motion - themeBg.motion) > 0.001 ||
     Math.abs(bg.scrim - themeBg.scrim) > 0.001 ||
-    JSON.stringify(bg.colors) !== JSON.stringify(themeBg.colors);
+    JSON.stringify(bg.colors) !== JSON.stringify(themeBg.colors) ||
+    JSON.stringify(bg.particles) !== JSON.stringify(themeBg.particles);
 
   const typoDiff: NonNullable<VideoSpec['typography']> = {};
   if (typo.weight !== themeTypo.weight) typoDiff.weight = typo.weight;
@@ -402,6 +405,7 @@ export function projectToVideoSpec(project: Project): VideoSpec {
   if (typo.color !== themeTypo.color) typoDiff.color = typo.color;
   if (typo.activeColor !== themeTypo.activeColor) typoDiff.activeColor = typo.activeColor;
   if (typo.outlineWidth !== themeTypo.outlineWidth) typoDiff.outlineWidth = typo.outlineWidth;
+  if ((typo.fill ?? 'solid') !== (themeTypo.fill ?? 'solid')) typoDiff.fill = typo.fill ?? 'solid';
 
   const motionDiff: NonNullable<VideoSpec['motion']> = {};
   if (motion.enter !== themeMotion.enter) motionDiff.enter = motion.enter;
@@ -460,7 +464,8 @@ export function projectToVideoSpec(project: Project): VideoSpec {
             ...(bg.assetId ? { assetId: bg.assetId } : {}),
             colors: bg.colors,
             motion: bg.motion,
-            scrim: bg.scrim
+            scrim: bg.scrim,
+            ...(bg.particles ? { particles: { ...bg.particles } } : {})
           }
         }
       : {}),
@@ -501,6 +506,7 @@ export function projectToVideoSpec(project: Project): VideoSpec {
             id: instance.id,
             effectId: instance.effectId,
             ...(instance.enabled === false ? { enabled: false } : {}),
+            ...(instance.target && instance.target !== 'frame' ? { target: instance.target } : {}),
             ...(Object.keys(instance.params ?? {}).length > 0 ? { params: { ...instance.params } } : {}),
             ...(instance.keyframes && instance.keyframes.length > 0
               ? {

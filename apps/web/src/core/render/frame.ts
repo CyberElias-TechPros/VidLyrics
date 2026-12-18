@@ -1,4 +1,4 @@
-import type { BackgroundSpec, Microseconds, SceneTransition, SpritePlacement } from '../types';
+import type { BackgroundSpec, Microseconds, ParticleFormation, SceneTransition, SpritePlacement } from '../types';
 import type { CompositionBox, Scene } from './scene';
 import { activeLineIndex, toMusicTime, totalDuration } from './scene';
 import { layoutWords, rowOriginX, blockAnchorY, type Measurer } from './layout';
@@ -13,6 +13,7 @@ import {
 } from './easing';
 import { energyAt, bandsAt } from '../audio/spectrum';
 import { beatStrength } from '../audio/beats';
+import { baseDirection } from '../lyrics/normalize';
 import {
   buildBlockFrame,
   wrapTextRows,
@@ -23,6 +24,8 @@ import {
   type BlockFrame
 } from './blocks';
 import { getEffectDefinition, resolveEffects, type ResolvedEffect } from './effects/registry';
+import { particleCount, particlePixel, particleRand, particleSize, particleWorld } from './particles';
+import { drawWebglParticles, loadWebglLayer, webglLayerReady } from './webglLayer';
 
 export type { BlockFrame } from './blocks';
 export type { ResolvedEffect } from './effects/registry';
@@ -55,6 +58,10 @@ export interface WordFrame {
   /** Extra glow at this instant (beat-reactive). */
   glow: number;
   scale: number;
+  /** Per-word entrance scale (wordPop); 1 when the entrance is complete. */
+  enterScale: number;
+  /** Per-word entrance alpha (wordPop); 1 when the entrance is complete. */
+  enterAlpha: number;
 }
 
 export interface RowFrame {
@@ -93,6 +100,10 @@ export interface LineFrame {
   translation: { rows: TextRowSpec[]; opacity: number; fontSizePx: number } | null;
   /** Lowest confidence on this line, so preview can flag uncertain timing. */
   minConfidence: number;
+  /** Base writing direction of this line's text (bidi first-strong). */
+  dir: 'ltr' | 'rtl';
+  /** How the un-sung word fill is painted (typography.fill, default solid). */
+  fillMode: 'solid' | 'outline' | 'gradient';
 }
 
 export interface BackgroundFrame {
@@ -112,6 +123,8 @@ export interface BackgroundFrame {
   bands: number[];
   /** Beat pulse 0..1 for beat-reactive backgrounds. */
   pulse: number;
+  /** Particle-world inputs when kind is 'particles' (null otherwise). */
+  particles: { seed: number; formation: ParticleFormation; seconds: number; energy: number; speed: number } | null;
 }
 
 export interface CardFrame {
@@ -154,6 +167,11 @@ export interface FrameState {
    * draws the same numbers the unit tests assert.
    */
   effects: ResolvedEffect[];
+  /**
+   * Effects targeted at the background layer: resolved with the same
+   * pipeline but painted behind sprites and captions so text stays sharp.
+   */
+  backgroundEffects: ResolvedEffect[];
   /** Safe-area rectangle, drawn only when guides are enabled. */
   guides: { x: number; y: number; width: number; height: number };
 }
@@ -328,12 +346,26 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
     lines,
     blocks,
     card,
-    effects: resolveEffects(scene.design.effects, timeUs, {
-      spectrum: scene.spectrum,
-      beatGrid: scene.beatGrid,
-      musicTimeUs,
-      reduceMotion: scene.reduceMotion
-    }),
+    effects: resolveEffects(
+      (scene.design.effects ?? []).filter((effect) => (effect.target ?? 'frame') === 'frame'),
+      timeUs,
+      {
+        spectrum: scene.spectrum,
+        beatGrid: scene.beatGrid,
+        musicTimeUs,
+        reduceMotion: scene.reduceMotion
+      }
+    ),
+    backgroundEffects: resolveEffects(
+      (scene.design.effects ?? []).filter((effect) => effect.target === 'background'),
+      timeUs,
+      {
+        spectrum: scene.spectrum,
+        beatGrid: scene.beatGrid,
+        musicTimeUs,
+        reduceMotion: scene.reduceMotion
+      }
+    ),
     guides: {
       x: box.contentLeft,
       y: box.contentTop,
@@ -406,9 +438,10 @@ function buildLineFrame(
   // Entrance / exit progress, both derived from the same clock.
   const enterProgress = motion.enterUs > 0 ? clamp01((musicTimeUs - (line.start - motion.enterUs)) / motion.enterUs) : 1;
   const exitProgress = motion.exitUs > 0 ? clamp01((musicTimeUs - line.end) / motion.exitUs) : 0;
+  const enterName = line.scene?.enter ?? motion.enter;
 
   const { opacity, translateX, translateY, blurPx, scaleFactor, clipWipe } = transitionTransform(
-    line.scene?.enter ?? motion.enter,
+    enterName,
     line.scene?.exit ?? motion.exit,
     enterProgress,
     exitProgress,
@@ -440,7 +473,19 @@ function buildLineFrame(
         const activate = clamp01((musicTimeUs - wStart) / Math.max(1, Math.min(160_000, wEnd - wStart)));
         scale = 1 + (karaoke.scale - 1) * easeOutBack(activate) * (1 - activate * 0.6);
       }
-      tokens.push({ text: token.text, fill, state, widthPx: token.widthPx, glow, scale });
+
+      // Per-word entrance (wordPop): words pop in sequence as the line's
+      // entrance progresses; every other entrance keeps the words together.
+      let enterScale = 1;
+      let enterAlpha = 1;
+      if (enterName === 'wordPop') {
+        const wordCount = Math.max(1, rawWords.length);
+        const wordProgress = clamp01(enterProgress * (wordCount + 1) - token.wordIndex);
+        enterScale = 0.55 + 0.45 * easeOutBack(wordProgress);
+        enterAlpha = easeOutCubic(wordProgress);
+      }
+
+      tokens.push({ text: token.text, fill, state, widthPx: token.widthPx, glow, scale, enterScale, enterAlpha });
     }
 
     const originX = rowOriginX(row, box.contentLeft, box.contentWidth, align);
@@ -489,7 +534,9 @@ function buildLineFrame(
     translation: translationText
       ? { rows: sub.rows.map(r => ({ ...r, baselineY: blockTop + layout.heightPx + subGap + r.baselineY })), opacity: opacity * 0.85, fontSizePx: subSize }
       : null,
-    minConfidence: line.minConfidence
+    minConfidence: line.minConfidence,
+    dir: baseDirection(rawWords.map((w) => w.text).join(' ')),
+    fillMode: typography.fill ?? 'solid'
   };
 }
 
@@ -528,6 +575,21 @@ function transitionTransform(
       break;
     case 'zoom':
       scaleFactor = 1 - (1 - e) * 0.12 * intensity;
+      break;
+    case 'typewriter':
+      // Linear left-to-right reveal reads as typing; keep it flat and crisp.
+      clipWipe = clamp01(enterProgress);
+      opacity = Math.min(1, e * 3) * (1 - x);
+      break;
+    case 'drop': {
+      const d = spring(enterProgress, 11, 0.72);
+      translateY -= (1 - d) * fontSizePx * 1.1 * intensity;
+      scaleFactor = 0.97 + 0.03 * d;
+      break;
+    }
+    case 'wordPop':
+      // The line fades as a whole; words pop individually in computeLine.
+      translateY += (1 - e) * fontSizePx * 0.18 * intensity;
       break;
     case 'spring': {
       const s = spring(enterProgress, 8.5, 0.85);
@@ -578,7 +640,7 @@ function computeBackground(scene: Scene, musicTimeUs: Microseconds, bgSpec?: Bac
   const bands: number[] = [];
   let pulse = 0;
 
-  if (scene.spectrum && (bg.kind === 'visualizer' || bg.visualizerGain > 0)) {
+  if (scene.spectrum && (bg.kind === 'visualizer' || bg.visualizerGain > 0 || bg.kind === 'particles')) {
     const raw = bandsAt(scene.spectrum, musicTimeUs);
     for (let i = 0; i < raw.length; i += 1) bands.push(Math.min(1, (raw[i] ?? 0) / 255));
     pulse = Math.min(1, energyAt(scene.spectrum, musicTimeUs, bg.visualizerBand));
@@ -614,7 +676,18 @@ function computeBackground(scene: Scene, musicTimeUs: Microseconds, bgSpec?: Bac
       translateY: bg.motion * 0.04 * smoothNoise(drift * 0.17, 2)
     },
     bands,
-    pulse
+    pulse,
+    particles:
+      bg.kind === 'particles'
+        ? {
+            seed: bg.particles?.seed ?? 1,
+            formation: bg.particles?.formation ?? 'sphere',
+            // Reduced motion freezes the field at its t=0 pose (grain precedent).
+            seconds: scene.reduceMotion ? 0 : seconds,
+            energy: pulse,
+            speed: bg.motion
+          }
+        : null
   };
 }
 
@@ -663,6 +736,10 @@ export function renderFrame(
   ctx.clearRect(0, 0, width, height);
 
   paintBackground(ctx, scene, state);
+  // Background-target effects sit under the visuals (captions stay sharp).
+  for (const effect of state.backgroundEffects) {
+    getEffectDefinition(effect.effectId)?.paint(ctx, { scene, timeUs }, effect.params);
+  }
   paintSpriteLayers(ctx, scene, state.sprites);
   for (const block of state.blocks) paintBlock(ctx, scene, block);
   for (const line of state.lines) paintLine(ctx, scene, line, state);
@@ -710,6 +787,40 @@ function sourceDimensions(image: CanvasImageSource): { width: number; height: nu
   return w > 0 && h > 0 ? { width: w, height: h } : null;
 }
 
+/** Canvas2D particle field — the deterministic fallback (and preview path
+ * until the lazy WebGL layer loads). Same world, same palette, same sizes. */
+function paintParticles2D(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  bg: BackgroundFrame
+): void {
+  const spec = bg.particles;
+  if (!spec) return;
+  ctx.fillStyle = bg.stops[0]?.color ?? '#000000';
+  ctx.fillRect(0, 0, width, height);
+  const count = particleCount(width, height, '2d');
+  const world = particleWorld(
+    { seed: spec.seed, formation: spec.formation, speed: spec.speed },
+    { seconds: spec.seconds, energy: spec.energy },
+    count
+  );
+  const palette = bg.stops.map((stop) => stop.color);
+  const paletteLen = Math.max(1, palette.length);
+  ctx.save();
+  for (let i = 0; i < count; i += 1) {
+    const p = particlePixel(world, i, width, height);
+    const size = Math.max(
+      1,
+      particleSize(spec.seed, i) * (width / 900) * (1 + spec.energy * 0.5) * (1 + p.depth * 0.3)
+    );
+    ctx.globalAlpha = Math.min(1, 0.35 + 0.55 * particleRand(spec.seed, i, 3) + spec.energy * 0.1);
+    ctx.fillStyle = palette[i % paletteLen] ?? '#ffffff';
+    ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+  }
+  ctx.restore();
+}
+
 function paintBackgroundLayer(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   scene: Scene,
@@ -741,6 +852,21 @@ function paintBackgroundLayer(
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
     }
+  } else if (bg.kind === 'particles') {
+    // Warm the lazily-loaded GPU layer (idempotent); draw 2D until it is ready.
+    void loadWebglLayer();
+    const spec = bg.particles;
+    const drewOnGpu =
+      spec !== null &&
+      drawWebglParticles(
+        ctx,
+        width,
+        height,
+        { seed: spec.seed, formation: spec.formation, speed: spec.speed },
+        { seconds: spec.seconds, energy: spec.energy },
+        bg.stops.map((stop) => stop.color)
+      );
+    if (!drewOnGpu) paintParticles2D(ctx, width, height, bg);
   } else {
     const cx = width / 2;
     const cy = height / 2;
@@ -866,11 +992,15 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     ctx.clip();
   }
   ctx.textBaseline = 'alphabetic';
+  // Bidi: paint the run with its own base direction so mixed text and
+  // punctuation land on the correct side; token order flips for RTL rows.
+  ctx.direction = line.dir;
 
   if (line.kicker) {
     const firstBaseline = line.rows[0]?.baselineY ?? scene.height / 2;
     ctx.save();
     ctx.globalAlpha = clamp01(line.kicker.opacity);
+    ctx.direction = baseDirection(line.kicker.text);
     ctx.font = `700 ${line.kicker.fontSizePx}px ${fontStack}`;
     if ('letterSpacing' in ctx) {
       (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${Math.round(line.kicker.fontSizePx * 0.14)}px`;
@@ -895,13 +1025,29 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   ctx.textAlign = 'left';
 
   for (const row of line.rows) {
-    let cursorX = row.originX;
+    // RTL rows run right-to-left: start at the row's right edge and step back.
+    let cursorX = line.dir === 'rtl' ? row.originX + row.widthPx : row.originX;
+    const step = line.dir === 'rtl' ? -1 : 1;
+    // Gradient fill is per row (one vertical ramp across the line box).
+    let rowFill: string | CanvasGradient = line.color;
+    if (line.fillMode === 'gradient') {
+      const grad = ctx.createLinearGradient(
+        0,
+        row.baselineY - line.fontSizePx * 0.85,
+        0,
+        row.baselineY + line.fontSizePx * 0.18
+      );
+      grad.addColorStop(0, line.activeColor);
+      grad.addColorStop(1, line.color);
+      rowFill = grad;
+    }
 
     for (const token of row.tokens) {
       const width = token.widthPx;
-      const scale = token.scale;
+      const scale = token.scale * token.enterScale;
 
       ctx.save();
+      ctx.globalAlpha = clamp01(line.opacity * token.enterAlpha);
       if (scale !== 1) {
         ctx.translate(cursorX + width / 2, row.baselineY);
         ctx.scale(scale, scale);
@@ -912,14 +1058,23 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
       ctx.shadowColor = line.shadowColor;
       ctx.shadowBlur = line.shadowBlur;
       ctx.shadowOffsetY = line.shadowOffsetY;
-      if (line.outlineWidth > 0) {
-        ctx.lineWidth = line.outlineWidth;
+      // Hollow ('outline' fill) needs a stroke even when no halo is set.
+      const outlineW =
+        line.fillMode === 'outline' && line.outlineWidth <= 0
+          ? Math.max(1, line.fontSizePx * 0.05)
+          : line.outlineWidth;
+      if (outlineW > 0) {
+        ctx.lineWidth = outlineW;
         ctx.strokeStyle = line.outlineColor;
         ctx.lineJoin = 'round';
         ctx.strokeText(token.text, cursorX, row.baselineY);
       }
-      ctx.fillStyle = line.color;
-      ctx.fillText(token.text, cursorX, row.baselineY);
+      // 'outline' fill mode skips the solid pass so hollow words fill in as
+      // karaoke activates them (pass 2 below still paints the sung portion).
+      if (line.fillMode !== 'outline') {
+        ctx.fillStyle = rowFill;
+        ctx.fillText(token.text, cursorX, row.baselineY);
+      }
 
       // Pass 2: the sung portion, clipped to the fill width.
       if (token.fill > 0.001) {
@@ -929,8 +1084,8 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
         ctx.clip();
         ctx.shadowBlur = line.shadowBlur + token.glow * line.fontSizePx * 0.5;
         ctx.shadowColor = withAlpha(line.activeColor, Math.min(1, 0.5 + token.glow * 0.4));
-        if (line.outlineWidth > 0) {
-          ctx.lineWidth = line.outlineWidth;
+        if (outlineW > 0) {
+          ctx.lineWidth = outlineW;
           ctx.strokeStyle = line.outlineColor;
           ctx.strokeText(token.text, cursorX, row.baselineY);
         }
@@ -940,7 +1095,7 @@ function paintLine(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
       }
 
       ctx.restore();
-      cursorX += width;
+      cursorX += step * width;
     }
   }
 

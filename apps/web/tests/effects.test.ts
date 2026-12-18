@@ -36,6 +36,7 @@ interface MockContext {
   gradients: number;
   filterSets: string[];
   compositeSets: string[];
+  ops: string[];
   canvas: { width: number; height: number };
 }
 
@@ -44,6 +45,9 @@ function makeMockContext(width = 640, height = 360): MockContext {
   const drawImages: unknown[] = [];
   const filterSets: string[] = [];
   const compositeSets: string[] = [];
+  // Unified fillRect/fillText order so layering assertions can compare
+  // positions across both operations.
+  const ops: string[] = [];
   let filter = 'none';
   let composite = 'source-over';
   const gradient = { addColorStop: vi.fn() };
@@ -68,10 +72,13 @@ function makeMockContext(width = 640, height = 360): MockContext {
     stroke: vi.fn(),
     fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
       fillRects.push([x, y, w, h]);
+      ops.push(`rect:${x},${y},${w},${h}`);
     }),
     strokeRect: vi.fn(),
     clearRect: vi.fn(),
-    fillText: vi.fn(),
+    fillText: vi.fn((text: string) => {
+      ops.push(`text:${text}`);
+    }),
     strokeText: vi.fn(),
     setLineDash: vi.fn(),
     drawImage: vi.fn((...args: unknown[]) => {
@@ -111,7 +118,7 @@ function makeMockContext(width = 640, height = 360): MockContext {
       filterSets.push(value);
     }
   } as unknown as CanvasRenderingContext2D;
-  return { ctx, fillRects, drawImages, gradients: 0, filterSets, compositeSets, canvas };
+  return { ctx, fillRects, drawImages, gradients: 0, filterSets, compositeSets, ops, canvas };
 }
 
 /** Scratch surfaces come from OffscreenCanvas, absent in node — stub a minimal one. */
@@ -497,6 +504,48 @@ describe('effect paint passes', () => {
     // The stack left the context exactly as it found it.
     expect(ctx.globalCompositeOperation).toBe('source-over');
     expect(ctx.filter).toBe('none');
+  });
+
+  it('paints background-target effects under the captions and frame-target above', () => {
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    const project = projectWithEffects([
+      instance({ id: 'fx_bg', effectId: 'vignette', params: { strength: 0.5 }, target: 'background' }),
+      instance({ id: 'fx_fg', effectId: 'vignette', params: { strength: 0.5 }, target: 'frame' })
+    ]);
+    expect(validateProject(project).ok).toBe(true);
+    const scene = buildScene(project, { pixelRatio: 1 });
+    const { ctx, ops } = makeMockContext(scene.width, scene.height);
+    const state = renderFrame(ctx, scene, usFromSeconds(2), { measure: monoMeasure });
+
+    // The stack partitions by layer target, preserving order inside each half.
+    expect(state.backgroundEffects.map((fx) => fx.id)).toEqual(['fx_bg']);
+    expect(state.effects.map((fx) => fx.id)).toEqual(['fx_fg']);
+
+    // Unified op log: the background wash, scrim and background-target
+    // vignette must all paint before the lyric text; exactly the one
+    // frame-target vignette paints after it. (If the partition broke,
+    // both vignettes would land after the text.)
+    const fullRectOp = `rect:0,0,${scene.width},${scene.height}`;
+    const textIndex = ops.indexOf('text:Hello');
+    expect(textIndex).toBeGreaterThanOrEqual(0);
+    const rectIndexes = ops.map((op, index) => (op === fullRectOp ? index : -1)).filter((index) => index >= 0);
+    const beforeText = rectIndexes.filter((index) => index < textIndex).length;
+    const afterText = rectIndexes.filter((index) => index > textIndex).length;
+    expect(beforeText).toBeGreaterThanOrEqual(3);
+    expect(afterText).toBe(1);
+
+    // Layer target round-trips through schema and the video spec.
+    const parsed = parseVideoSpecJson(JSON.stringify(projectToVideoSpec(project)));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok || !parsed.spec) throw new Error('spec round-trip failed');
+    expect(parsed.spec.effects?.find((fx) => fx.id === 'fx_bg')?.target).toBe('background');
+    const compiled = compileVideoSpec(parsed.spec);
+    expect(compiled.design.effects.find((fx) => fx.id === 'fx_bg')?.target).toBe('background');
+    expect(compiled.design.effects.find((fx) => fx.id === 'fx_fg')?.target).toBeUndefined();
+    // Unknown targets are rejected at the schema boundary.
+    const bad = JSON.parse(JSON.stringify(project)) as Project;
+    bad.design.effects[0]!.target = 'sky' as never;
+    expect(validateProject(bad).ok).toBe(false);
   });
 
   it('leaves an enabled-but-neutral stack costing nothing', () => {

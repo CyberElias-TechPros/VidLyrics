@@ -737,6 +737,39 @@
 .ed-effect-item { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); }
 .ed-effect-item .ed-row { display: flex; gap: var(--sp-2); align-items: center; }
 .ed-effect-item .ed-row .ed-hint { flex: 1; }
+/* Per-parameter keyframe strip (Phase 6): key button + time chips. */
+.ed-fx-keys { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding-left: var(--sp-6); }
+.ed-fx-key { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; color: var(--text-faint); }
+/* Visual layer tracks on the timeline (Phase 6). */
+.ed-effect-lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: linear-gradient(180deg, rgba(124, 132, 245, 0.18), rgba(124, 132, 245, 0.08));
+  color: var(--text);
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ed-effect-lane[data-enabled='false'] { opacity: 0.45; }
+.ed-effect-lane:focus-visible { outline: 2px solid var(--accent, #7c84f5); outline-offset: -2px; }
+.ed-effect-lane-label { position: sticky; left: 8px; font-weight: 600; }
+.ed-effect-lane-key {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  background: #ffd166;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
 .ed-cue-card legend { max-width: 100%; overflow-wrap: anywhere; color: var(--text); font-size: var(--step--1); }
 .ed-panel-label {
   font-family: var(--font-mono);

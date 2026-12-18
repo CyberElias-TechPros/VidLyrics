@@ -65,7 +65,8 @@ enum class FillEase(val wire: String) {
 }
 
 enum class MotionEnter(val wire: String) {
-    FADE("fade"), RISE("rise"), CLIP("clip"), BLUR("blur"), WORD_CASCADE("wordCascade"), NONE("none");
+    FADE("fade"), RISE("rise"), CLIP("clip"), BLUR("blur"), WORD_CASCADE("wordCascade"),
+    TYPEWRITER("typewriter"), DROP("drop"), WORD_POP("wordPop"), NONE("none");
     companion object { fun fromWire(s: String): MotionEnter = entries.firstOrNull { it.wire == s } ?: FADE }
 }
 

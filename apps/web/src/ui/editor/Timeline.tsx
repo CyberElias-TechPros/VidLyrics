@@ -5,6 +5,7 @@ import { useEditor } from '../../state/store';
 import { decimate } from '../../core/audio/peaks';
 import { formatClock, usFromMs, usToMs, type Microseconds } from '../../core/time';
 import type { AudioCue, Line } from '../../core/types';
+import { getEffectDefinition } from '../../core/render/effects/registry';
 import { moveLineBlock, setLineTime } from './commands';
 
 /**
@@ -405,6 +406,50 @@ export function Timeline() {
                   <span className="ed-audio-cue-label">{cue.role} · {cue.fileName}{audible ? '' : ' · muted'}</span>
                   <span className="ed-audio-cue-handle right" onPointerDown={event => startAudioCueDrag(event, cue.id, 'end')} aria-hidden="true" />
                 </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* Visual layer tracks: effect stack order, keyframe markers, click to focus */}
+          {(project.design.effects ?? []).length > 0 ? (
+            <div
+              className="ed-effect-lanes"
+              role="group"
+              aria-label="Effect layers"
+              style={{ position: 'relative', height: (project.design.effects ?? []).length * (TRACK_HEIGHT + TRACK_GAP) + 4 }}
+            >
+              {(project.design.effects ?? []).map((fx, index) => {
+                const definition = getEffectDefinition(fx.effectId);
+                return (
+                  <div
+                    key={fx.id}
+                    className="ed-effect-lane"
+                    role="button"
+                    tabIndex={0}
+                    data-enabled={fx.enabled ? 'true' : 'false'}
+                    aria-label={`${definition?.label ?? fx.effectId} layer, ${fx.target === 'background' ? 'background' : 'frame'} target${fx.enabled ? '' : ', disabled'}${fx.locked ? ', locked' : ''}. Focus its controls in the Effects panel.`}
+                    style={{ top: index * (TRACK_HEIGHT + TRACK_GAP), height: TRACK_HEIGHT }}
+                    onClick={() => document.getElementById(`ed-effect-${fx.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        document.getElementById(`ed-effect-${fx.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                      }
+                    }}
+                  >
+                    <span className="ed-effect-lane-label">{definition?.label ?? fx.effectId}</span>
+                    {(fx.keyframes ?? []).flatMap((track) =>
+                      track.keys.map((key, keyIndex) => (
+                        <span
+                          key={`${track.param}-${keyIndex}`}
+                          className="ed-effect-lane-key"
+                          aria-hidden="true"
+                          style={{ left: key.t * pxPerUs }}
+                        />
+                      ))
+                    )}
+                  </div>
                 );
               })}
             </div>

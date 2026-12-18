@@ -23,11 +23,11 @@ const secondsSchema = z.number().finite().nonnegative().max(60 * 20);
 const positiveSecondsSchema = z.number().finite().positive().max(60 * 10);
 
 export const specLayoutSchema = z.enum(['caption', 'title', 'stat', 'bullets', 'quote', 'code', 'chart']);
-export const specEnterSchema = z.enum(['fade', 'rise', 'clip', 'blur', 'wordCascade', 'zoom', 'spring', 'none']);
+export const specEnterSchema = z.enum(['fade', 'rise', 'clip', 'blur', 'wordCascade', 'zoom', 'spring', 'typewriter', 'drop', 'wordPop', 'none']);
 export const specExitSchema = z.enum(['fade', 'sink', 'blur', 'none']);
 export const specTransitionSchema = z.enum(['fade', 'wipe', 'slide', 'zoom', 'none']);
 export const specAspectSchema = z.enum(['16:9', '9:16', '1:1', '4:5', '4:3', 'custom']);
-export const specBackgroundKindSchema = z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon']);
+export const specBackgroundKindSchema = z.enum(['gradient', 'image', 'solid', 'mesh', 'visualizer', 'horizon', 'particles']);
 
 export const specBackgroundSchema = z
   .object({
@@ -35,7 +35,13 @@ export const specBackgroundSchema = z
     assetId: z.string().max(128).nullable().optional(),
     colors: z.array(colorSchema).min(1).max(8).optional(),
     motion: z.number().finite().min(0).max(2).optional(),
-    scrim: z.number().finite().min(0).max(1).optional()
+    scrim: z.number().finite().min(0).max(1).optional(),
+    particles: z
+      .object({
+        seed: z.number().int().min(0).max(2_147_483_647),
+        formation: z.enum(['sphere', 'heart', 'explosion', 'morph'])
+      })
+      .optional()
   })
   .strict();
 
@@ -173,7 +179,9 @@ const specEffectInstanceSchema = z
       .max(32)
       .optional(),
     /** Audio-reactive bindings (v5): seconds here, µs in the project. */
-    audio: z.array(specAudioBindingSchema).max(8).optional()
+    audio: z.array(specAudioBindingSchema).max(8).optional(),
+    /** Layer target: 'frame' (default) or 'background' behind the visuals. */
+    target: z.enum(['frame', 'background']).optional()
   })
   .strict();
 
@@ -202,7 +210,8 @@ function specEffectAsInstance(spec: z.infer<typeof specEffectInstanceSchema>): E
             threshold: binding.threshold
           }))
         }
-      : {})
+      : {}),
+    ...(spec.target ? { target: spec.target } : {})
   };
 }
 
@@ -243,7 +252,8 @@ export const videoSpecSchema = z.object({
       uppercase: z.boolean().optional(),
       color: colorSchema.optional(),
       activeColor: colorSchema.optional(),
-      outlineWidth: z.number().min(0).max(40).optional()
+      outlineWidth: z.number().min(0).max(40).optional(),
+      fill: z.enum(['solid', 'outline', 'gradient']).optional()
     })
     .optional(),
   karaoke: z.enum(['line', 'word', 'progressive', 'none']).optional(),

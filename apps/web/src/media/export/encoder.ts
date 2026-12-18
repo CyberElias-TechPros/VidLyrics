@@ -6,6 +6,7 @@ import type { Scene } from '../../core/render/scene';
 import type { MeasureFn } from '../../core/render/frame';
 import { outputFrameTimeUs, type VideoFramePlan } from '../../core/export/frames';
 import { createOutputCanvas, createOutputPainter, prepareSceneFonts } from './framePainter';
+import { loadWebglLayer } from '../../core/render/webglLayer';
 
 /**
  * Offline video export.
@@ -229,6 +230,8 @@ export async function exportVideo(request: ExportRequest): Promise<{ blob: Blob;
   const canvas = createOutputCanvas(width, height);
   const paint = createOutputPainter(canvas, scene, measure);
   await prepareSceneFonts(scene);
+  // Phase 4: warm the lazy WebGL layer so export and preview share the GPU path.
+  await loadWebglLayer();
   if (aborted()) throw new ExportError('Export was cancelled.', 'CANCELLED');
 
   const sink = await openMovieTarget(Math.ceil(durationUs * (videoBitrate + (audio ? audioBitrate : 0)) / 8_000_000));

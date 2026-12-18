@@ -4,6 +4,7 @@ import { collectPlacedArtwork } from '../../core/project/assets';
 import { compileVideoSpec } from '../../core/spec/compiler';
 import { isVideoSpecJson, parseVideoSpecJson } from '../../core/spec/schema';
 import { buildScene } from '../../core/render/scene';
+import { loadWebglLayer } from '../../core/render/webglLayer';
 import { exportSettingsForTimeline, projectTimelineDurationUs } from '../../core/project/production';
 import { outputFrameCount, outputFrameTimeUs } from '../../core/export/frames';
 import { createOutputPainter, prepareSceneFonts } from './framePainter';
@@ -85,6 +86,7 @@ export async function prepare(source: string, hashes: string[], files: Blob[]) {
     rangeStartUs: start, rangeEndUs: end, ducking: p.audioBuses.music.ducking }), rate, channels) : null;
   const canvas = document.createElement('canvas'); canvas.width=width; canvas.height=height;
   await prepareSceneFonts(scene);
+  await loadWebglLayer();
   const paintFrame = createOutputPainter(canvas, scene, createMeasureFn(scene.design.typography.fontStack));
   paint = i => { paintFrame(outputFrameTimeUs(settings, i)); return canvas.toDataURL('image/png').split(',')[1]!; };
   return {count,fps,videoBitrate,audioBitrate,wavBytes:wav?.size ?? 0};

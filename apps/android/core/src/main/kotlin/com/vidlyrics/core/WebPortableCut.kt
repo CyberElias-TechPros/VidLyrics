@@ -17,6 +17,9 @@ internal fun prepareWebCut(raw: JsonValue): JsonValue {
         throw IllegalArgumentException("Select H.264 on the web before transferring this cut to Android.")
     }
     if (design?.get("motion")?.string("enter") in setOf("zoom", "spring", "wordCascade")) unsupported("this entrance animation")
+    // 'solid' is the native default word fill: strip it so requireNoLostFields
+    // sees no unknown key. Any other fill style is a web-only render mode.
+    design?.get("typography")?.string("fill")?.let { fill -> if (fill != "solid") unsupported("this word fill style") }
     val buses = raw.obj("audioBuses") ?: unsupported("these audio buses")
     if (buses.keys != setOf("music", "dialogue", "ambience", "sfx")) unsupported("these audio buses")
     val neutral = jObj("gain" to jNum(1), "muted" to jBool(false), "solo" to jBool(false))
@@ -51,8 +54,15 @@ internal fun prepareWebCut(raw: JsonValue): JsonValue {
     // an empty `effects: []` is a known no-op, stripped here so requireNoLostFields
     // sees a project the native renderer can reproduce exactly.
     val designFields = design?.asObject
-    val fields = (if (designFields != null && "effects" in designFields)
-        source + ("design" to JsonValue.Obj(designFields - "effects"))
+    val cleanedDesign = designFields?.let { d ->
+        var out = d
+        if ("effects" in out) out = out - "effects"
+        val typo = out["typography"]?.asObject
+        if (typo != null && "fill" in typo) out = out + ("typography" to JsonValue.Obj(typo - "fill"))
+        out
+    }
+    val fields = (if (cleanedDesign != null && cleanedDesign != designFields)
+        source + ("design" to JsonValue.Obj(cleanedDesign))
     else source) - setOf("audioBuses", "audioCues", "characters") + mapOf(
         "formatVersion" to jNum(PROJECT_FORMAT_VERSION), "lyrics" to JsonValue.Obj(lyrics + ("lines" to jArr(nativeLines))))
     val voice = raw.obj("voiceover")

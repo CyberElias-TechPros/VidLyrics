@@ -21,7 +21,21 @@ export type SceneLayout = 'caption' | 'title' | 'stat' | 'bullets' | 'quote' | '
 
 export type SceneTransition = 'fade' | 'wipe' | 'slide' | 'zoom' | 'none';
 
-export type EnterMotion = 'fade' | 'rise' | 'clip' | 'blur' | 'wordCascade' | 'zoom' | 'spring' | 'none';
+export type EnterMotion =
+  | 'fade'
+  | 'rise'
+  | 'clip'
+  | 'blur'
+  | 'wordCascade'
+  | 'zoom'
+  | 'spring'
+  /** Character-by-character reveal (linear wipe, typewriter cadence). */
+  | 'typewriter'
+  /** Falls from above with a springy settle. */
+  | 'drop'
+  /** Words pop in one after another (per-word stagger on top of a fade). */
+  | 'wordPop'
+  | 'none';
 
 export type ExitMotion = 'fade' | 'sink' | 'blur' | 'none';
 
@@ -184,7 +198,9 @@ export interface Aspect {
   safeArea: { top: number; right: number; bottom: number; left: number };
 }
 
-export type BackgroundKind = 'gradient' | 'image' | 'solid' | 'mesh' | 'visualizer' | 'horizon';
+export type BackgroundKind = 'gradient' | 'image' | 'solid' | 'mesh' | 'visualizer' | 'horizon' | 'particles';
+
+export type ParticleFormation = 'sphere' | 'heart' | 'explosion' | 'morph';
 
 export interface BackgroundSpec {
   kind: BackgroundKind;
@@ -198,6 +214,8 @@ export interface BackgroundSpec {
   /** FFT band used to drive the visualizer, 0..1. */
   visualizerBand: number;
   visualizerGain: number;
+  /** Seeded particle-world settings used when kind is 'particles'. */
+  particles?: { seed: number; formation: ParticleFormation };
 }
 
 export interface TypographySpec {
@@ -220,6 +238,13 @@ export interface TypographySpec {
   /** Outline/halo width in px at 1080p, scaled with composition. */
   outlineWidth: number;
   outlineColor: string;
+  /**
+   * How the un-sung portion of each word is painted. `solid` fills with
+   * `color` (historical behaviour), `outline` strokes only so words fill in
+   * as karaoke activates them, and `gradient` runs `activeColor`→`color`
+   * top-to-bottom. Optional so older projects validate unchanged.
+   */
+  fill?: 'solid' | 'outline' | 'gradient';
 }
 
 export type KaraokeMode = 'line' | 'word' | 'progressive' | 'none';
@@ -310,6 +335,14 @@ export interface EffectInstance {
   keyframes?: EffectKeyframeSet[];
   /** Optional audio bindings; only numeric params are modulated. */
   audio?: AudioBinding[];
+  /**
+   * Layer target: 'frame' (default) paints over the finished frame;
+   * 'background' paints behind sprites and captions so text stays sharp
+   * (the ContentSkills "effects apply to visual only" rule).
+   */
+  target?: 'frame' | 'background';
+  /** Editing lock: the panel refuses param/order changes while set. */
+  locked?: boolean;
 }
 
 export interface BrandSpec {
