@@ -95,11 +95,11 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             cd apps/android
-            set -o pipefail
             LOG="$RUNNER_TEMP/connected.log"
-            if ./gradlew --no-daemon :app:connectedDebugAndroidTest 2>&1 | tee "$LOG"; then
-              exit 0
-            fi
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest > "$LOG" 2>&1
+            STATUS=$?
+            cat "$LOG"
+            if [ "$STATUS" -eq 0 ]; then exit 0; fi
             # Surface the failure as annotations: raw job logs are not readable
             # from every client, but annotations are (checks API).
             grep -E '^e: |> Task .* FAILED|FAILURE:|What went wrong' "$LOG" | head -8 \
