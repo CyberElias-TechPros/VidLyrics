@@ -26,7 +26,7 @@ import {
 import { listProjects } from '../../storage/projectRepo';
 import { flushBeforeLeaving } from '../../media/projectPersistence';
 import { requestPersistentStorage } from '../../storage/idb';
-import { useEvent, useHotkeys, useModifierHotkeys } from '../../lib/hooks';
+import { useEvent, useHotkeys, useModifierHotkeys, usePrefersReducedMotion } from '../../lib/hooks';
 import { useDialogFocus } from './dialogFocus';
 import { RECOVERY_LABELS } from '../../core/errors';
 import { classifyFile, validateLyricsText } from '../../core/validation/files';
@@ -94,6 +94,18 @@ function RailIcon({ name }: { name: RailIconName }) {
 export function Editor() {
   const store = useEditor();
   const { project, media, render, tap, tapActive, playheadUs, playing, panel, dirty, notices } = store;
+  // Reduced motion is a rendering input (Scene.reduceMotion), not a style
+  // preference: mirror the OS setting into the store for every scene builder.
+  const prefersReducedMotion = usePrefersReducedMotion();
+  useEffect(() => {
+    useEditor.getState().setReduceMotion(prefersReducedMotion);
+  }, [prefersReducedMotion]);
+  // Beginner mode has no code tab: leave it if that is where we were.
+  useEffect(() => {
+    if (project.ui.mode === 'beginner' && useEditor.getState().panel === 'code') {
+      useEditor.getState().setPanel('lyrics');
+    }
+  }, [project.ui.mode]);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const startsWithDemo = useRef(searchParams.get('demo') === 'song');
@@ -559,6 +571,23 @@ export function Editor() {
           </div>
         </details>
         <button className="ed-mobile-action btn btn-sm btn-ghost" aria-expanded={actionsOpen} aria-controls="studio-actions" onClick={() => setActionsOpen(!actionsOpen)}>Actions</button>
+        <div className="ed-mode-switch" role="radiogroup" aria-label="Interface mode">
+          {([
+            ['beginner', 'Beginner', 'Guided workflow with only the essentials'],
+            ['pro', 'Pro', 'The full studio'],
+            ['advanced', 'Advanced', 'Full studio plus audio-reactive power tools']
+          ] as const).map(([id, label, title]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={project.ui.mode === id}
+              className={project.ui.mode === id ? 'is-on' : undefined}
+              title={title}
+              onClick={() => store.setUiMode(id)}
+            >{label}</button>
+          ))}
+        </div>
         <div className="ed-top-actions" id="studio-actions" onClick={event => {
           if (event.target instanceof Element && event.target.closest('button')) setActionsOpen(false);
         }}>
@@ -606,13 +635,20 @@ export function Editor() {
       {/* ---------------- rail ---------------- */}
       <nav className="ed-rail" aria-label="Tools">
         <button className="ed-rail-btn" aria-label="Script and lyrics" aria-pressed={panel === 'lyrics'} title="Script & lyrics" onClick={() => openInspector('lyrics')}><RailIcon name="script" /></button>
-        <button className="ed-rail-btn" aria-label="Video as code" aria-pressed={panel === 'code'} title="Video as code (C)" onClick={() => openInspector('code')}><RailIcon name="code" /></button>
+        {project.ui.mode !== 'beginner' ? (
+          <button className="ed-rail-btn" aria-label="Video as code" aria-pressed={panel === 'code'} title="Video as code (C)" onClick={() => openInspector('code')}><RailIcon name="code" /></button>
+        ) : null}
         <button className="ed-rail-btn" aria-label="Design" aria-pressed={panel === 'design'} title="Design" onClick={() => openInspector('design')}><RailIcon name="design" /></button>
         <button className="ed-rail-btn" aria-label="Export" aria-pressed={panel === 'export'} title="Export" onClick={() => openInspector('export', 'editor-tabpanel')}><RailIcon name="export" /></button>
+        {project.ui.mode !== 'beginner' ? (
+          <>
+            <span className="ed-rail-sep" />
+            <button className="ed-rail-btn" aria-label="Safe-area guides" aria-pressed={store.showGuides} title="Safe-area guides (G)" onClick={() => store.setShowGuides(!store.showGuides)}><RailIcon name="safe" /></button>
+            <button className="ed-rail-btn" aria-label="Staging guides" aria-pressed={store.showStageGuides} title="Staging guides: thirds, center and ground line" onClick={() => store.setShowStageGuides(!store.showStageGuides)}><RailIcon name="staging" /></button>
+            <button className="ed-rail-btn" aria-label="Timing confidence heat" aria-pressed={store.showHeat} title="Confidence heat (H)" onClick={() => store.setShowHeat(!store.showHeat)}><RailIcon name="confidence" /></button>
+          </>
+        ) : null}
         <span className="ed-rail-sep" />
-        <button className="ed-rail-btn" aria-label="Safe-area guides" aria-pressed={store.showGuides} title="Safe-area guides (G)" onClick={() => store.setShowGuides(!store.showGuides)}><RailIcon name="safe" /></button>
-        <button className="ed-rail-btn" aria-label="Staging guides" aria-pressed={store.showStageGuides} title="Staging guides: thirds, center and ground line" onClick={() => store.setShowStageGuides(!store.showStageGuides)}><RailIcon name="staging" /></button>
-        <button className="ed-rail-btn" aria-label="Timing confidence heat" aria-pressed={store.showHeat} title="Confidence heat (H)" onClick={() => store.setShowHeat(!store.showHeat)}><RailIcon name="confidence" /></button>
         <button className="ed-rail-btn" aria-label="Tap-sync" aria-pressed={tapActive} title="Tap-sync (T)" onClick={() => (tapActive ? store.stopTapSync() : store.startTapSync())}><RailIcon name="sync" /></button>
         <span className="ed-rail-sep" />
         <button className="ed-rail-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={() => setShowShortcuts(true)}><RailIcon name="help" /></button>
@@ -692,7 +728,10 @@ export function Editor() {
       <aside className="ed-panel" aria-label="Inspector">
         <div className="ed-tabs">
           <div className="ed-tab-list" role="tablist" aria-label="Editor panels">
-            {(['lyrics', 'code', 'design', 'export'] as const).map((tab, index, tabs) => (
+            {(project.ui.mode === 'beginner'
+              ? (['lyrics', 'design', 'export'] as const)
+              : (['lyrics', 'code', 'design', 'export'] as const)
+            ).map((tab, index, tabs) => (
               <button
                 key={tab}
                 id={`editor-tab-${tab}`}

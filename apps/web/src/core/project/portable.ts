@@ -20,7 +20,7 @@ export const SHA256 = /^[a-f0-9]{64}$/;
 const SAFE_ID = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/;
 const NATIVE_FORMAT = 2;
 /** Web portable bundles are format-exact: bumped in lockstep with PROJECT_FORMAT_VERSION. */
-const WEB_FORMAT = 10;
+const WEB_FORMAT = 11;
 
 type Obj = Record<string, unknown>;
 export interface BundleManifest {

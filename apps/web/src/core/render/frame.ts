@@ -328,7 +328,12 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
     lines,
     blocks,
     card,
-    effects: resolveEffects(scene.design.effects, timeUs),
+    effects: resolveEffects(scene.design.effects, timeUs, {
+      spectrum: scene.spectrum,
+      beatGrid: scene.beatGrid,
+      musicTimeUs,
+      reduceMotion: scene.reduceMotion
+    }),
     guides: {
       x: box.contentLeft,
       y: box.contentTop,

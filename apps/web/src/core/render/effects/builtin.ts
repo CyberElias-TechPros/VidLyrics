@@ -127,7 +127,8 @@ export const filmGrainEffect: EffectDefinition = {
     const count = Math.round(Math.min(1400, Math.max(160, (width * height) / 2600)));
     const scale = Math.max(1, height / 1080);
     const dot = Math.max(1, num(params, 'size', 1.6) * scale);
-    const phase = Math.floor(timeUs / 16_667);
+    // Reduced motion freezes the flicker at phase 0 — grain stays, strobing goes.
+    const phase = scene.reduceMotion ? 0 : Math.floor(timeUs / 16_667);
     ctx.save();
     ctx.globalCompositeOperation = 'overlay';
     ctx.globalAlpha = clamp01(amount);
@@ -296,10 +297,166 @@ export const rgbSplitEffect: EffectDefinition = {
   }
 };
 
+/* ------------------------------------------------------------------ *
+ * GLITCH
+ * ------------------------------------------------------------------ */
+
+/**
+ * Time-seeded horizontal slice tearing. The band offsets come from
+ * `noise1(band, phase)` at a fixed ~20 Hz phase, so the same timestamp
+ * always tears identically — no randomness, no wall clock. Under reduced
+ * motion the pass is skipped entirely (strobing displacement).
+ */
+export const glitchEffect: EffectDefinition = {
+  id: 'glitch',
+  label: 'Glitch',
+  category: 'distortion',
+  description: 'Tears the frame into displaced horizontal slices.',
+  params: [
+    { key: 'amount', label: 'Amount', kind: 'number', default: 0.35, min: 0, max: 1, step: 0.01 },
+    { key: 'slices', label: 'Slices', kind: 'number', default: 8, min: 2, max: 24, step: 1 }
+  ],
+  paint(ctx, { scene, timeUs }, params) {
+    const amount = num(params, 'amount', 0.35);
+    if (amount <= 0.001 || scene.reduceMotion) return;
+    const destination = ctx.canvas as (AnyCanvas & { width: number; height: number }) | undefined;
+    if (!destination) return;
+    const { a } = getScratch(destination);
+    if (!a) return;
+    const aCtx = context2d(a);
+    if (!aCtx) return;
+
+    // Identity transform below, so everything is in device pixels — the same
+    // space the snapshot and the destination canvas share.
+    const width = destination.width;
+    const height = destination.height;
+    const slices = Math.round(Math.min(24, Math.max(2, num(params, 'slices', 8))));
+    const phase = Math.floor(timeUs / 50_000);
+
+    aCtx.setTransform(1, 0, 0, 1, 0, 0);
+    aCtx.globalCompositeOperation = 'source-over';
+    aCtx.globalAlpha = 1;
+    aCtx.clearRect(0, 0, a.width, a.height);
+    aCtx.drawImage(destination, 0, 0);
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    const bandH = height / slices;
+    for (let band = 0; band < slices; band += 1) {
+      // Only bands whose roll is non-negative move; the rest stay put so the
+      // frame still reads.
+      const roll = noise1(band * 17.31 + phase * 5.9);
+      if (roll < 0) continue;
+      const offset = (roll - 0.5) * 2 * amount * width * 0.18;
+      const y = band * bandH;
+      ctx.drawImage(a, 0, y, width, bandH, offset, y, width, bandH);
+    }
+    ctx.restore();
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * BLOOM
+ * ------------------------------------------------------------------ */
+
+/**
+ * Cheap bloom: a brightness-boosted, blurred copy added back with `lighter`.
+ * Requires the canvas `filter` property; where it is unavailable the pass is
+ * a documented no-op rather than a silently different picture.
+ */
+export const bloomEffect: EffectDefinition = {
+  id: 'bloom',
+  label: 'Bloom',
+  category: 'light',
+  description: 'Soft glow bleeding from the bright areas of the frame.',
+  params: [
+    { key: 'strength', label: 'Strength', kind: 'number', default: 0.5, min: 0, max: 1, step: 0.01 },
+    { key: 'radius', label: 'Radius', kind: 'number', default: 14, min: 0, max: 60, step: 1 }
+  ],
+  paint(ctx, { scene }, params) {
+    const strength = num(params, 'strength', 0.5);
+    if (strength <= 0.001) return;
+    const supportsFilter = typeof (ctx as { filter?: string }).filter === 'string';
+    if (!supportsFilter) return;
+    const destination = ctx.canvas as (AnyCanvas & { width: number; height: number }) | undefined;
+    if (!destination) return;
+    const { a } = getScratch(destination);
+    if (!a) return;
+    const aCtx = context2d(a);
+    if (!aCtx) return;
+
+    aCtx.setTransform(1, 0, 0, 1, 0, 0);
+    aCtx.globalCompositeOperation = 'source-over';
+    aCtx.globalAlpha = 1;
+    aCtx.clearRect(0, 0, a.width, a.height);
+    aCtx.drawImage(destination, 0, 0);
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = clamp01(strength);
+    ctx.filter = `brightness(1.35) blur(${Math.round(num(params, 'radius', 14))}px)`;
+    ctx.drawImage(a, 0, 0);
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * LIGHT LEAK
+ * ------------------------------------------------------------------ */
+
+/**
+ * Warm wash entering from one edge — a soft radial gradient screened over
+ * the frame. Fully static for fixed parameters (keyframes animate it), so
+ * it is safe under reduced motion as-is.
+ */
+export const lightLeakEffect: EffectDefinition = {
+  id: 'lightLeak',
+  label: 'Light leak',
+  category: 'light',
+  description: 'Warm light bleeding in from the edge of the frame.',
+  params: [
+    { key: 'strength', label: 'Strength', kind: 'number', default: 0.4, min: 0, max: 1, step: 0.01 },
+    { key: 'angle', label: 'Angle', kind: 'number', default: 45, min: 0, max: 360, step: 1 }
+  ],
+  paint(ctx, { scene }, params) {
+    const strength = num(params, 'strength', 0.4);
+    if (strength <= 0.001) return;
+    const { width, height } = scene;
+    const angle = (num(params, 'angle', 45) * Math.PI) / 180;
+    const cx = width / 2;
+    const cy = height / 2;
+    const reach = Math.hypot(width, height) * 0.75;
+    // Anchor just outside the frame along the angle, glow reaching inward.
+    const sx = cx + Math.cos(angle) * reach;
+    const sy = cy + Math.sin(angle) * reach;
+    const gradient = ctx.createRadialGradient(sx, sy, 0, sx, sy, reach * 1.4);
+    gradient.addColorStop(0, `rgba(255, 176, 104, ${clamp01(strength)})`);
+    gradient.addColorStop(0.45, `rgba(255, 142, 92, ${clamp01(strength) * 0.45})`);
+    gradient.addColorStop(1, 'rgba(255, 130, 80, 0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+    // Explicitly restore the blend (like the filter resets above) so the pass
+    // leaves the context exactly as it found it even before restore applies.
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+};
+
 /** Painted in catalogue order; instances render in project stack order. */
 export const BUILTIN_EFFECTS: readonly EffectDefinition[] = [
   colorGradeEffect,
   vignetteEffect,
   filmGrainEffect,
-  rgbSplitEffect
+  rgbSplitEffect,
+  glitchEffect,
+  bloomEffect,
+  lightLeakEffect
 ];

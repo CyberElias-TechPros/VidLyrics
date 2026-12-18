@@ -17,7 +17,7 @@ const val BUNDLE_MAX_ASSET = 128L * 1024 * 1024
 const val BUNDLE_MAX_ITEMS = 200
 const val BUNDLE_MAGIC = "VLBUNDLE"
 const val BUNDLE_MAX_FILE = BUNDLE_MAX_MEDIA + BUNDLE_MAX_MANIFEST + 8 + 4 + 64
-internal const val BUNDLE_WEB_FORMAT = 10
+internal const val BUNDLE_WEB_FORMAT = 11
 private val safeId = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}")
 private val sha256 = Regex("[0-9a-f]{64}")
 

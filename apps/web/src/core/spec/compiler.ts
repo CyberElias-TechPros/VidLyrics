@@ -186,7 +186,18 @@ export function compileVideoSpec(spec: VideoSpec, options: CompileSpecOptions = 
         value: key.value,
         ...(key.easing ? { easing: key.easing } : {})
       }))
-    }))
+    })),
+    ...(instance.audio && instance.audio.length > 0
+      ? {
+          audio: instance.audio.map((binding) => ({
+            signal: binding.signal,
+            param: binding.param,
+            gain: binding.gain,
+            smoothingUs: Math.round(binding.smoothing * 1_000_000),
+            threshold: binding.threshold
+          }))
+        }
+      : {})
   }));
 
   // Compile sections and timed scenes.
@@ -500,6 +511,17 @@ export function projectToVideoSpec(project: Project): VideoSpec {
                       value: key.value,
                       ...(key.easing ? { easing: key.easing } : {})
                     }))
+                  }))
+                }
+              : {}),
+            ...(instance.audio && instance.audio.length > 0
+              ? {
+                  audio: instance.audio.map((binding) => ({
+                    signal: binding.signal,
+                    param: binding.param,
+                    gain: binding.gain,
+                    smoothing: roundKeySec(binding.smoothingUs),
+                    threshold: binding.threshold
                   }))
                 }
               : {})

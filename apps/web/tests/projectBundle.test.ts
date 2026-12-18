@@ -140,7 +140,7 @@ describe('portable project v1', () => {
   it('rejects forward versions, unknown fields, duplicate references and missing/unlisted media', async () => {
     const file = await (await fixture()).write();
     await expect(readProjectBundle(await repack(file, m => { (m as { version: number }).version = 2; }))).rejects.toThrow(/Unsupported/);
-    await expect(readProjectBundle(await repack(file, m => { (m.project as Project).formatVersion = 11; }))).rejects.toThrow(/Update VidLyrics/);
+    await expect(readProjectBundle(await repack(file, m => { (m.project as Project).formatVersion = 12; }))).rejects.toThrow(/Update VidLyrics/);
     await expect(readProjectBundle(await repack(file, m => { Object.assign(m.project as Project, { futureFeature: [] }); }))).rejects.toThrow(/cannot preserve/);
     await expect(readProjectBundle(await repack(file, m => { m.assets.push(m.assets[0]!); }))).rejects.toThrow(/duplicate/);
     await expect(readProjectBundle(await repack(file, m => { m.assets[0]!.id = '../not-an-id'; }))).rejects.toThrow(/invalid/);

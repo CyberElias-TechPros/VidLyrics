@@ -17,7 +17,8 @@ import { loadProjectJson } from '../src/core/project/migrate';
 import { projectSchema, validateProject } from '../src/core/project/schema';
 import { VIDEO_SPEC_VERSION, parseVideoSpecJson } from '../src/core/spec/schema';
 import { compileVideoSpec, projectToVideoSpec } from '../src/core/spec/compiler';
-import { usFromSeconds } from '../src/core/time';
+import { usFromSeconds, type Microseconds } from '../src/core/time';
+import type { SpectrumEnvelope } from '../src/core/audio/spectrum';
 import type { Design, EffectInstance, Keyframe, Project } from '../src/core/types';
 
 const monoMeasure: MeasureFn = (fontSizePx, _weight, letterSpacingPx) => ({
@@ -239,8 +240,8 @@ describe('keyframe sampling', () => {
  * ------------------------------------------------------------------ */
 
 describe('effect registry', () => {
-  it('registers the four phase-1 effects with bounded numeric parameters', () => {
-    expect(EFFECT_DEFINITIONS.map((d) => d.id)).toEqual(['colorGrade', 'vignette', 'filmGrain', 'rgbSplit']);
+  it('registers the seven effects with bounded numeric parameters', () => {
+    expect(EFFECT_DEFINITIONS.map((d) => d.id)).toEqual(['colorGrade', 'vignette', 'filmGrain', 'rgbSplit', 'glitch', 'bloom', 'lightLeak']);
     for (const definition of EFFECT_DEFINITIONS) {
       expect(defaultEffectParams(definition)).not.toEqual({});
       for (const param of definition.params) {
@@ -307,6 +308,94 @@ describe('effect registry', () => {
       0
     );
     expect(resolved?.params.exposure).toBe(0.3);
+  });
+
+  it('applies audio bindings over the keyframed base value', () => {
+    const bound = instance({
+      effectId: 'vignette',
+      params: { strength: 0.4 },
+      audio: [{ signal: 'bass', param: 'strength', gain: 2, smoothingUs: 0, threshold: 0.5 }]
+    });
+    const loud: SpectrumEnvelope = {
+      bands: new Uint8Array(32).fill(200),
+      frameCount: 1,
+      frameUs: 1_000_000 as Microseconds,
+      sampleRate: 44100,
+      fftSize: 2048,
+      bandMeans: new Float32Array(32).fill(8)
+    };
+    const silence: SpectrumEnvelope = { ...loud, bands: new Uint8Array(32) };
+    const ctxFor = (spectrum: SpectrumEnvelope | null, reduceMotion = false) => ({
+      spectrum,
+      beatGrid: null,
+      musicTimeUs: 0,
+      reduceMotion
+    });
+
+    // No context → the stored base stands (legacy projects unaffected).
+    expect(resolveEffectInstance(bound, 0)?.params.strength).toBe(0.4);
+    // Loud bass: signal 1 → 0.4 + (1 − 0.5) × 2 = 1.4 → clamped to 1.
+    expect(resolveEffectInstance(bound, 0, ctxFor(loud))?.params.strength).toBe(1);
+    // Silence pulls below the threshold centre → 0.4 − 1 → clamped to the floor.
+    expect(resolveEffectInstance(bound, 0, ctxFor(silence))?.params.strength).toBe(0);
+    // Reduced motion zeroes every binding contribution.
+    expect(resolveEffectInstance(bound, 0, ctxFor(loud, true))?.params.strength).toBe(0.4);
+    // Smoothing keeps a constant signal at its instant value.
+    const smoothed = instance({
+      effectId: 'vignette',
+      params: { strength: 0.4 },
+      audio: [{ signal: 'bass', param: 'strength', gain: 1, smoothingUs: 500_000, threshold: 0 }]
+    });
+    expect(resolveEffectInstance(smoothed, 0, ctxFor(loud))?.params.strength).toBe(1);
+  });
+
+  it('ignores audio bindings that target non-numeric or unknown parameters', () => {
+    const resolved = resolveEffectInstance(
+      instance({
+        effectId: 'colorGrade',
+        params: { exposure: 0.3 },
+        audio: [
+          { signal: 'volume', param: 'tint', gain: 1, smoothingUs: 0, threshold: 0 },
+          { signal: 'bass', param: 'nope', gain: 1, smoothingUs: 0, threshold: 0 }
+        ]
+      }),
+      0,
+      { spectrum: null, beatGrid: null, musicTimeUs: 0, reduceMotion: false }
+    );
+    expect(resolved?.params.exposure).toBe(0.3);
+  });
+
+  it('reports malformed audio bindings with readable paths', () => {
+    expect(
+      effectInstanceIssues(
+        instance({ effectId: 'vignette', audio: [{ signal: 'sub', param: 'strength', gain: 1, smoothingUs: 0, threshold: 0.5 } as never] }),
+        'effects[0]'
+      )[0]
+    ).toContain('expected one of bass');
+    expect(
+      effectInstanceIssues(
+        instance({ effectId: 'vignette', audio: [{ signal: 'bass', param: 'nope', gain: 1, smoothingUs: 0, threshold: 0.5 }] }),
+        'effects[0]'
+      )[0]
+    ).toContain('no such numeric parameter');
+    expect(
+      effectInstanceIssues(
+        instance({ effectId: 'vignette', audio: [{ signal: 'bass', param: 'strength', gain: 1, smoothingUs: 0, threshold: 2 }] }),
+        'effects[0]'
+      )[0]
+    ).toContain('between 0 and 1');
+    expect(
+      effectInstanceIssues(
+        instance({ effectId: 'vignette', audio: [{ signal: 'bass', param: 'strength', gain: 1, smoothingUs: 20_000_000, threshold: 0.5 }] }),
+        'effects[0]'
+      )[0]
+    ).toContain('smoothingUs');
+    expect(
+      effectInstanceIssues(
+        instance({ effectId: 'vignette', audio: [{ signal: 'bass', param: 'strength', gain: 1, smoothingUs: 0, threshold: 0.5 }] }),
+        'effects[0]'
+      )
+    ).toEqual([]);
   });
 
   it('reports authoring issues for unknown ids, bad ranges and unordered tracks', () => {
@@ -448,7 +537,7 @@ describe('effect paint passes', () => {
   it('reconstructs the original channels when the split amount is zero', () => {
     vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
     const { ctx, fillRects, drawImages, compositeSets } = makeMockContext(320, 180);
-    const scene = { width: 320, height: 180 };
+    const scene = { width: 320, height: 180, reduceMotion: false };
     const effect = getEffectDefinition('rgbSplit')!;
     effect.paint(ctx, { scene, timeUs: 0 }, { amount: 0, angle: 0 });
     expect(fillRects).toHaveLength(0);
@@ -470,10 +559,89 @@ describe('effect paint passes', () => {
     const filterValue = bare.filter;
     delete bare.filter;
     const effect = getEffectDefinition('colorGrade')!;
-    effect.paint(ctx, { scene: { width: 320, height: 180 }, timeUs: 0 }, { exposure: 0.5, saturation: 1, contrast: 1 });
+    effect.paint(ctx, { scene: { width: 320, height: 180, reduceMotion: false }, timeUs: 0 }, { exposure: 0.5, saturation: 1, contrast: 1 });
     expect(filterSets).toHaveLength(0);
     expect(fillRects.length).toBeGreaterThan(0);
     bare.filter = filterValue;
+  });
+
+  it('tears glitch bands from a snapshot and stands down under reduced motion', () => {
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    const { ctx, drawImages } = makeMockContext(320, 180);
+    const effect = getEffectDefinition('glitch')!;
+    const scene = { width: 320, height: 180, reduceMotion: false };
+    effect.paint(ctx, { scene, timeUs: 50_000 }, { amount: 0.6, slices: 8 });
+    // Band draws pull from the scratch snapshot (the snapshot itself is
+    // recorded on the scratch context, not this one).
+    expect(drawImages.length).toBeGreaterThanOrEqual(1);
+    expect((drawImages[0] as unknown[])[0]).toBeInstanceOf(FakeOffscreenCanvas);
+    // Identity transform was set for device-pixel band math.
+    const setCalls = (ctx.setTransform as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(
+      setCalls.some((args) => args[0] === 1 && args[1] === 0 && args[2] === 0 && args[3] === 1 && args[4] === 0 && args[5] === 0)
+    ).toBe(true);
+    drawImages.length = 0;
+    // Reduced motion skips the tear entirely.
+    effect.paint(ctx, { scene: { ...scene, reduceMotion: true }, timeUs: 50_000 }, { amount: 0.6, slices: 8 });
+    expect(drawImages).toHaveLength(0);
+    // So does a zero amount.
+    effect.paint(ctx, { scene, timeUs: 50_000 }, { amount: 0, slices: 8 });
+    expect(drawImages).toHaveLength(0);
+  });
+
+  it('washes bloom through a blur filter, restores state, and no-ops without filter support', () => {
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    const { ctx, drawImages, filterSets, compositeSets } = makeMockContext(320, 180);
+    const effect = getEffectDefinition('bloom')!;
+    const scene = { width: 320, height: 180, reduceMotion: false };
+    effect.paint(ctx, { scene, timeUs: 0 }, { strength: 0.6, radius: 8 });
+    expect(filterSets.some((f) => f.includes('blur'))).toBe(true);
+    expect(filterSets).toContain('none');
+    expect(compositeSets).toContain('lighter');
+    expect(compositeSets[compositeSets.length - 1]).toBe('source-over');
+    // The washed snapshot is drawn once over the frame.
+    expect(drawImages).toHaveLength(1);
+    expect(ctx.filter).toBe('none');
+
+    // No ctx.filter in this environment → the effect declines to paint.
+    const bare = ctx as unknown as Record<string, unknown>;
+    const saved = bare.filter;
+    delete bare.filter;
+    drawImages.length = 0;
+    filterSets.length = 0;
+    compositeSets.length = 0;
+    effect.paint(ctx, { scene, timeUs: 0 }, { strength: 0.6, radius: 8 });
+    expect(filterSets).toHaveLength(0);
+    expect(drawImages).toHaveLength(0);
+    expect(compositeSets).toHaveLength(0);
+    bare.filter = saved;
+
+    // Zero strength is a no-op too.
+    filterSets.length = 0;
+    drawImages.length = 0;
+    effect.paint(ctx, { scene, timeUs: 0 }, { strength: 0, radius: 8 });
+    expect(filterSets).toHaveLength(0);
+    expect(drawImages).toHaveLength(0);
+  });
+
+  it('screens a static light leak over the frame and restores the composite state', () => {
+    const { ctx, compositeSets } = makeMockContext(320, 180);
+    const effect = getEffectDefinition('lightLeak')!;
+    const scene = { width: 320, height: 180, reduceMotion: false };
+    const gradientSpy = vi.mocked(ctx.createRadialGradient);
+    effect.paint(ctx, { scene, timeUs: 0 }, { strength: 0.7, angle: 30 });
+    expect(gradientSpy).toHaveBeenCalledTimes(1);
+    expect(compositeSets).toContain('screen');
+    expect(compositeSets[compositeSets.length - 1]).toBe('source-over');
+    expect(ctx.globalCompositeOperation).toBe('source-over');
+    // The gradient is static: reduced motion does not suppress it.
+    compositeSets.length = 0;
+    effect.paint(ctx, { scene: { ...scene, reduceMotion: true }, timeUs: 0 }, { strength: 0.7, angle: 30 });
+    expect(compositeSets).toContain('screen');
+    // Zero strength paints nothing.
+    compositeSets.length = 0;
+    effect.paint(ctx, { scene, timeUs: 0 }, { strength: 0, angle: 30 });
+    expect(compositeSets).toHaveLength(0);
   });
 });
 
@@ -481,16 +649,18 @@ describe('effect paint passes', () => {
  * Project format v10 migration and validation
  * ------------------------------------------------------------------ */
 
-describe('project format v10', () => {
+describe('project format v11', () => {
   it('migrates a v9 project by adding an empty effect stack', () => {
     const raw = JSON.parse(JSON.stringify(createProject())) as Record<string, unknown>;
     raw.formatVersion = 9;
     delete (raw.design as Record<string, unknown>).effects;
     const { project, report } = loadProjectJson(raw);
     expect(project.formatVersion).toBe(PROJECT_FORMAT_VERSION);
-    expect(project.formatVersion).toBe(10);
+    expect(project.formatVersion).toBe(11);
     expect(project.design.effects).toEqual([]);
     expect(report.steps).toContain('v9 -> v10: add composable visual effect stack');
+    expect(report.steps).toContain('v10 -> v11: three-tier interface mode (beginner/pro/advanced)');
+    expect(project.ui.mode).toBe('pro');
   });
 
   it('fills a missing effect stack on a current-version file', () => {
@@ -531,8 +701,28 @@ describe('project format v10', () => {
 
   it('rejects a project from a newer format version', () => {
     const raw = JSON.parse(JSON.stringify(createProject())) as Record<string, unknown>;
-    raw.formatVersion = 11;
+    raw.formatVersion = 12;
     expect(() => loadProjectJson(raw)).toThrow(/newer version/);
+  });
+
+  it('remaps the legacy simple interface mode to pro and preserves beginner/advanced', () => {
+    const withMode = (formatVersion: number, mode: unknown) => {
+      const raw = JSON.parse(JSON.stringify(createProject())) as Record<string, unknown>;
+      raw.formatVersion = formatVersion;
+      (raw.ui as Record<string, unknown>).mode = mode;
+      return raw;
+    };
+    // v10 files said 'simple' — that meant "the studio as it was", now `pro`.
+    expect(loadProjectJson(withMode(10, 'simple')).project.ui.mode).toBe('pro');
+    expect(loadProjectJson(withMode(10, 'advanced')).project.ui.mode).toBe('advanced');
+    expect(loadProjectJson(withMode(10, 'beginner')).project.ui.mode).toBe('beginner');
+    // Missing ui.mode falls back to pro through fillDefaults.
+    const noUi = JSON.parse(JSON.stringify(createProject())) as Record<string, unknown>;
+    delete noUi.ui;
+    expect(loadProjectJson(noUi).project.ui.mode).toBe('pro');
+    // New projects open in pro: today's full studio, unchanged.
+    expect(createProject().ui.mode).toBe('pro');
+    expect(validateProject(createProject()).ok).toBe(true);
   });
 });
 
@@ -540,7 +730,7 @@ describe('project format v10', () => {
  * vidlyrics.spec v4 effects
  * ------------------------------------------------------------------ */
 
-describe('spec v4 effects', () => {
+describe('spec effects (v4 stack, v5 bindings)', () => {
   it('parses, compiles and round-trips the effect stack', () => {
     const source = JSON.stringify({
       kind: 'vidlyrics.spec',
@@ -583,10 +773,70 @@ describe('spec v4 effects', () => {
     expect(projectToVideoSpec(project).effects).toBeUndefined();
   });
 
-  it('still reads v1–v3 specs', () => {
+  it('round-trips audio bindings between project and spec (seconds ↔ µs)', () => {
+    const parsed = parseVideoSpecJson(
+      JSON.stringify({
+        version: 5,
+        scenes: [{ text: 'Hi' }],
+        effects: [
+          {
+            id: 'fx1',
+            effectId: 'vignette',
+            params: { strength: 0.4 },
+            audio: [{ signal: 'bass', param: 'strength', gain: 1.5, smoothing: 0.25, threshold: 0.6 }]
+          }
+        ]
+      })
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const project = compileVideoSpec(parsed.spec!);
+    expect(project.design.effects[0]?.audio).toEqual([
+      { signal: 'bass', param: 'strength', gain: 1.5, smoothingUs: 250_000, threshold: 0.6 }
+    ]);
+    const back = projectToVideoSpec(project);
+    expect(back.effects?.[0]?.audio).toEqual([
+      { signal: 'bass', param: 'strength', gain: 1.5, smoothing: 0.25, threshold: 0.6 }
+    ]);
+    // A spec without bindings compiles to a project without them.
+    const plain = parseVideoSpecJson(
+      JSON.stringify({ version: 5, scenes: [{ text: 'Hi' }], effects: [{ id: 'fx1', effectId: 'vignette' }] })
+    );
+    expect(plain.ok).toBe(true);
+    if (plain.ok) expect(compileVideoSpec(plain.spec!).design.effects[0]?.audio).toBeUndefined();
+  });
+
+  it('rejects malformed audio bindings with paths', () => {
+    const binding = (overrides: Record<string, unknown>) => ({
+      version: 5,
+      scenes: [{ text: 'Hi' }],
+      effects: [{ id: 'fx1', effectId: 'vignette', audio: [{ signal: 'bass', param: 'strength', gain: 1, smoothing: 0.1, threshold: 0.5, ...overrides }] }]
+    });
+    const unknownSignal = parseVideoSpecJson(JSON.stringify(binding({ signal: 'sub' })));
+    expect(unknownSignal.ok).toBe(false);
+    if (!unknownSignal.ok) expect(unknownSignal.issues[0]?.message).toContain("Expected 'bass'");
+    const badThreshold = parseVideoSpecJson(JSON.stringify(binding({ threshold: 2 })));
+    expect(badThreshold.ok).toBe(false);
+    if (!badThreshold.ok) expect(badThreshold.issues[0]?.message).toContain('less than or equal to 1');
+    const badSmoothing = parseVideoSpecJson(JSON.stringify(binding({ smoothing: 40 })));
+    expect(badSmoothing.ok).toBe(false);
+    if (!badSmoothing.ok) expect(badSmoothing.issues[0]?.message).toContain('less than or equal to 10');
+    const unknownParam = parseVideoSpecJson(JSON.stringify(binding({ param: 'nope' })));
+    expect(unknownParam.ok).toBe(false);
+    if (!unknownParam.ok) expect(unknownParam.issues[0]?.message).toContain('no such numeric parameter');
+    // Unknown fields stay refused (strict object).
+    const extraField = parseVideoSpecJson(JSON.stringify(binding({ extra: 1 })));
+    expect(extraField.ok).toBe(false);
+  });
+
+  it('still reads v1–v4 specs', () => {
     const legacy = parseVideoSpecJson(JSON.stringify({ version: 3, scenes: [{ text: 'Legacy', start: 0, end: 1 }] }));
     expect(legacy.ok).toBe(true);
-    expect(VIDEO_SPEC_VERSION).toBe(4);
+    const v4 = parseVideoSpecJson(
+      JSON.stringify({ version: 4, effects: [{ id: 'x', effectId: 'vignette', params: { strength: 0.4 } }], scenes: [{ text: 'Hi' }] })
+    );
+    expect(v4.ok).toBe(true);
+    expect(VIDEO_SPEC_VERSION).toBe(5);
   });
 
   it('rejects unknown effects, out-of-range params and unordered keyframes with paths', () => {

@@ -58,6 +58,64 @@
   background: var(--ink-800);
   min-width: 0;
 }
+/* Interface mode switcher: beginner / pro / advanced */
+.ed-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--ink-900);
+  flex: none;
+}
+.ed-mode-switch button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: 500 var(--step--1) var(--font-ui);
+  padding: 5px 9px;
+  border-radius: calc(var(--r-2) - 3px);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-mode-switch button:hover { color: var(--text); background: var(--ink-600); }
+.ed-mode-switch button.is-on {
+  background: var(--accent, #ffb454);
+  color: #1a1206;
+  font-weight: 600;
+}
+.ed-mode-switch button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* Audio-reaction bindings inside the effects list (advanced mode) */
+.ed-fx-audio {
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-2);
+  display: grid;
+  gap: 6px;
+}
+.ed-fx-binding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: var(--ink-900);
+  border-radius: var(--r-2);
+}
+.ed-fx-binding .ed-select { flex: 0 1 auto; min-width: 96px; }
+.ed-fx-binding .ed-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--step--1);
+}
+.ed-fx-binding .ed-range { width: 72px; }
+
 .ed-title-field {
   display: flex;
   align-items: center;
@@ -1140,6 +1198,10 @@
   .ed .ed-mobile-action { display: inline-flex; }
   .ed-top { position: relative; padding: 0 10px; gap: 6px; }
   .ed-top .ed-artist-input, .ed-rail, .ed-top-actions { display: none; }
+  /* Keep the mode switcher reachable on narrow headers without pushing the
+     title or Actions button off-screen. */
+  .ed-mode-switch { max-width: 46%; overflow-x: auto; }
+  .ed-mode-switch button { padding: 4px 6px; font-size: 0.55rem; }
   .ed[data-actions-open='true'] .ed-top-actions {
     display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
     position: absolute; top: 100%; inset-inline: 6px; z-index: 34;
