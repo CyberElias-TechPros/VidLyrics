@@ -103,7 +103,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: EditorViewModel = viewModel())
                     value = EXPORT_PRESETS.firstOrNull { it.id == settings.defaultPreset }?.label ?: "Custom",
                     onValueChange = {}, readOnly = true,
                     label = { Text("Preset for new projects") },
-                    trailingIcon = { ExposedDropdownMenuBoxDefaults.TrailingIcon(expanded) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                     modifier = Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     EXPORT_PRESETS.forEach { preset ->

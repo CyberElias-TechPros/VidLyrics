@@ -47,8 +47,9 @@ jobs:
             exit 0
           fi
           # Re-publish the failure as annotations: raw job logs are not readable
-          # from every client, but annotations are (checks API).
-          grep -E '^e: |FAIL  |FAILURE:|What went wrong|> Task .+ FAILED' "$LOG" | head -40 \
+          # from every client, but annotations are (checks API). Compiler errors
+          # first — GitHub caps annotations per step, so keep the highest signal.
+          grep -E '^e: |FAIL  ' "$LOG" | head -10 \
             | while IFS= read -r line; do echo "::error::$line"; done
           exit 1
       - name: Open the Kotlin-written return bundle with the browser codec

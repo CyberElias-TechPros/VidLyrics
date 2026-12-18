@@ -89,7 +89,7 @@ fun ExportPanel(state: EditorState, viewModel: EditorViewModel, modifier: Modifi
             ExposedDropdownMenuBox(expanded = codecOpen, onExpandedChange = { codecOpen = it }) {
                 OutlinedTextField(value = codecLabel(settings.codec), onValueChange = {},
                     readOnly = true, label = { Text("Codec") },
-                    trailingIcon = { ExposedDropdownMenuBoxDefaults.TrailingIcon(codecOpen) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(codecOpen) },
                     modifier = Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(expanded = codecOpen, onDismissRequest = { codecOpen = false }) {
                     listOf(CodecId.H264, CodecId.HEVC).forEach { codec ->
