@@ -3,6 +3,7 @@ import { useEditor } from '../../state/store';
 import { parseVideoSpecJson, type SpecIssue } from '../../core/spec/schema';
 import { projectToVideoSpec, readProjectVoicePrefs, serialiseVideoSpec } from '../../core/spec/compiler';
 import { buildAiSpecPrompt, SCENE_SNIPPETS, VIDEO_TEMPLATES, type VideoTemplate } from '../../core/spec/templates';
+import { directSpec } from '../../core/spec/director';
 import {
   cancelVoiceoverGeneration,
   exportVideoSpecFile,
@@ -182,6 +183,27 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
     });
   };
 
+  const runDirector = () => {
+    try {
+      const { spec, analysis } = directSpec(project);
+      store.applyVideoSpec(spec, { label: 'AI director (local rules)' });
+      store.notify({
+        kind: 'success',
+        title: 'Directed with local rules',
+        detail: analysis.reasons.join(' · ')
+      });
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      onDraftChange(undefined);
+      setIssues([]);
+    } catch (error) {
+      store.notify({
+        kind: 'error',
+        title: 'Director failed',
+        detail: error instanceof Error ? error.message : String(error)
+      });
+    }
+  };
+
   const copyAiPrompt = async () => {
     const prompt = buildAiSpecPrompt();
     try {
@@ -256,6 +278,13 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => void copyAiPrompt()}>
             {copiedPrompt ? 'Copied prompt' : 'Copy AI prompt'}
+          </button>
+          <button
+            className="btn btn-sm btn-ghost"
+            title="Restyle this project through the local rules engine — no network, fully undoable"
+            onClick={runDirector}
+          >
+            ✨ Auto-direct
           </button>
         </div>
       </div>

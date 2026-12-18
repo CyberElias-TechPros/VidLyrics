@@ -68,8 +68,14 @@ function heartPoint(t: number): { x: number; y: number } {
  * (roughly [-1, 1], z is depth used for size/perspective). Pure function of
  * the spec and frame input — preview, export and both backends agree.
  */
-export function particleWorld(spec: ParticleWorldSpec, input: ParticleFrameInput, count: number): Float32Array {
-  const out = new Float32Array(count * 3);
+export function particleWorld(
+  spec: ParticleWorldSpec,
+  input: ParticleFrameInput,
+  count: number,
+  /** Optional scratch buffer (hardening: reuse instead of allocating per frame). */
+  out?: Float32Array
+): Float32Array {
+  const target = out && out.length >= count * 3 ? out : new Float32Array(count * 3);
   const spin = input.seconds * (0.15 + spec.speed * 0.35);
   const cosY = Math.cos(spin);
   const sinY = Math.sin(spin);
@@ -123,11 +129,11 @@ export function particleWorld(spec: ParticleWorldSpec, input: ParticleFrameInput
     // Shared slow Y rotation for every formation.
     const rx = x * cosY + z * sinY;
     const rz = -x * sinY + z * cosY;
-    out[i * 3] = rx;
-    out[i * 3 + 1] = y;
-    out[i * 3 + 2] = rz;
+    target[i * 3] = rx;
+    target[i * 3 + 1] = y;
+    target[i * 3 + 2] = rz;
   }
-  return out;
+  return target;
 }
 
 /** Map normalized x/y into pixel space for the Canvas2D backend. */
