@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Whitelist mode: only editable `projects` back up or transfer. Assets and
+     cache are recreated on demand and never included, so no <exclude>s are
+     needed (they would sit outside the include set — lint FullBackupContent). -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="projects" />
-        <exclude domain="file" path="assets" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="projects" />
-        <exclude domain="file" path="assets" />
     </device-transfer>
 </data-extraction-rules>
