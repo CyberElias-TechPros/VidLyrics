@@ -452,8 +452,8 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\kf30}Sing {\kf30}along, with
     // it. A top-level Regex val then kills <clinit> on device though this JVM suite
     // is green — scan every Regex literal in the shipped sources for that trap.
     run {
-        val rawLiteral = Regex("Regex\\(\"\"\"(.*?)\"\"\"\\)", RegexOption.DOT_MATCHES_ALL)
-        val stringLiteral = Regex("Regex\\(\"((?:[^\"\\\\]|\\\\.)*)\"\\)")
+        val rawLiteral = Regex("Regex\\(\"\"\"(.*?)\"\"\"", RegexOption.DOT_MATCHES_ALL)
+        val stringLiteral = Regex("Regex\\(\"((?:[^\"\\\\]|\\\\.)+)\"")
         fun unescape(s: String) = s.replace("\\\\", "\\").replace("\\\"", "\"")
         fun icuBraceErrors(pattern: String): String? {
             var i = 0
