@@ -96,16 +96,11 @@ jobs:
             exit 0
           fi
           # Surface the failure as annotations: raw job logs are not readable
-          # from every client, but annotations are (checks API).
+          # from every client, but annotations are (checks API). The full test
+          # XML is handled by the dedicated step after the emulator runner —
+          # GitHub caps annotations per step, so this step stays terse.
           grep -E '^e: |> Task .* FAILED|FAILURE:|What went wrong|^> ' "$LOG" | head -6 \
             | while IFS= read -r line; do echo "::error::$line"; done
-          # The testcase name sits above <failure>; the cause chain sits below the
-          # head frames. Raw logs are unreachable from some clients, so annotations
-          # must carry the whole story.
-          grep -rh -B1 -A15 '<failure' app/build/outputs/androidTest-results 2>/dev/null | head -60 \
-            | while IFS= read -r line; do echo "::error::test $line"; done
-          grep -rh -A10 'Caused by' app/build/outputs/androidTest-results 2>/dev/null | head -40 \
-            | while IFS= read -r line; do echo "::error::cause $line"; done
           exit 1
           EOF
           chmod +x "$RUNNER_TEMP/connected-test.sh"
@@ -120,6 +115,25 @@ jobs:
           # android-emulator-runner splits `script` into independent single-line
           # shells, so all logic must live in this one invocation.
           script: bash "$RUNNER_TEMP/connected-test.sh"
+      - if: failure()
+        name: Surface device test failures
+        # One annotation per failed testcase, flattened: the per-step annotation
+        # cap truncates frame-by-frame output before the cause chain appears,
+        # and raw logs/artifacts are unreachable from some clients.
+        run: |
+          results=apps/android/app/build/outputs/androidTest-results
+          traces=$(find "$results" -name '*.xml' 2>/dev/null | while IFS= read -r f; do
+            awk '/<testcase /{ if (match($0, /name="[^"]*"/)) name = substr($0, RSTART + 6, RLENGTH - 7) }
+              /<failure/{ flag = 1; printf "TEST %s FAILED: ", name }
+              flag { printf "%s ", $0 }
+              flag && /<\/failure>/ { print ""; flag = 0 }' "$f"
+          done | head -6)
+          printf '%s\n' "$traces" | while IFS= read -r line; do
+            [ -n "$line" ] && echo "::error::test $line"
+          done
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            { echo '### Device test failures'; echo '```'; printf '%s\n' "$traces"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - if: always()
         uses: actions/upload-artifact@v5
         with:
