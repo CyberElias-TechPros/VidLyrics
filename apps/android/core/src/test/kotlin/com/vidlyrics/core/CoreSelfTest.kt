@@ -543,4 +543,73 @@ private fun verifyPortableProject(fixture: File) {
     val wrongSize = mutate { original -> original.with("assets", jArr(original.array("assets").mapIndexed { i, item ->
         if (i == 0) item.with("bytes", jNum(item.long("bytes") + 1)) else item })) }
     rejection("asset table must agree with track bytes", wrongSize, "mismatched portable audio", true)
+
+    section("Android ICU regex portability")
+    // Android's java.util.regex delegates to ICU: an unescaped literal '}' outside
+    // a character class or quantifier is a syntax error there while OpenJDK accepts
+    // it. A top-level Regex val then kills <clinit> on device though this JVM suite
+    // is green — scan every Regex literal in the shipped sources for that trap.
+    run {
+        val rawLiteral = Regex("Regex\\(\"\"\"(.*?)\"\"\"\\)", RegexOption.DOT_MATCHES_ALL)
+        val stringLiteral = Regex("Regex\\(\"((?:[^\"\\\\]|\\\\.)*)\"\\)")
+        fun unescape(s: String) = s.replace("\\\\", "\\").replace("\\\"", "\"")
+        fun icuBraceErrors(pattern: String): String? {
+            var i = 0
+            var inClass = false
+            while (i < pattern.length) {
+                val c = pattern[i]
+                if (c == '\\' && i + 1 < pattern.length) { i += 2; continue }
+                if (inClass) { if (c == ']') inClass = false; i++; continue }
+                when (c) {
+                    '[' -> { inClass = true; i++ }
+                    '{' -> {
+                        val quant = Regex("""\{\s*\d+(?:\s*,\s*\d*)?\s*\}""").find(pattern, i)
+                        i = if (quant != null && quant.range.first == i) quant.range.last + 1 else i + 1
+                    }
+                    '}' -> return "unescaped '}' at index $i"
+                    else -> i++
+                }
+            }
+            return null
+        }
+        val seeds = listOf(File(".").absoluteFile) +
+            listOfNotNull(args.getOrNull(0)).map { File(it).absoluteFile.parentFile }
+        val roots = mutableListOf<File>()
+        for (seed in seeds) {
+            if (roots.isNotEmpty()) break
+            var dir: File? = seed
+            while (dir != null && roots.isEmpty()) {
+                val module = File(dir, "src/main/kotlin")
+                val repo = File(dir, "apps/android/core/src/main/kotlin")
+                when {
+                    module.isDirectory -> {
+                        val android = dir.parentFile ?: dir
+                        roots += listOf(module, File(android, "app/src/main/java"), File(android, "app/src/androidTest/java"))
+                    }
+                    repo.isDirectory -> roots += listOf(
+                        repo, File(dir, "apps/android/app/src/main/java"), File(dir, "apps/android/app/src/androidTest/java"))
+                }
+                dir = dir.parentFile
+            }
+        }
+        var scanned = 0
+        val offenders = mutableListOf<String>()
+        for (root in roots.filter { it.isDirectory }) {
+            root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+                val src = file.readText()
+                fun record(m: MatchResult, literal: String) {
+                    scanned++
+                    icuBraceErrors(literal)?.let { err ->
+                        val line = src.substring(0, m.range.first).count { ch -> ch == '\n' } + 1
+                        offenders += "${file.name}:$line $err in \"$literal\""
+                    }
+                }
+                rawLiteral.findAll(src).forEach { record(it, it.groupValues[1]) }
+                stringLiteral.findAll(src).forEach { record(it, unescape(it.groupValues[1])) }
+            }
+        }
+        check("Kotlin sources found for the regex scan", roots.any { it.isDirectory }, { "roots=$roots" })
+        check("Regex literals discovered", scanned >= 40, { "scanned=$scanned" })
+        check("every Regex literal is Android-ICU safe", offenders.isEmpty(), { offenders.joinToString("; ") })
+    }
 }
