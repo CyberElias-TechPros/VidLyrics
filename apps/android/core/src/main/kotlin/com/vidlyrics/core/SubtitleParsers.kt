@@ -202,12 +202,15 @@ private fun splitAssFields(payload: String): List<String> {
 }
 
 private fun stripAssOverrides(text: String): String = text
-    .replace(Regex("""\{[^}]*}"""), "")
+    .replace(Regex("""\{[^}]*\}"""), "")
     .replace(Regex("""\\N""", RegexOption.IGNORE_CASE), "\n")
     .replace(Regex("""\\n"""), "\n")
     .replace(Regex("""\\h"""), " ")
 
-private val ASS_KARAOKE = Regex("""\{\\[kK](?:f|o)?(\d+)}([^{}]*)""")
+// Escape the literal '}': Android's ICU-backed java.util.regex rejects an
+// unescaped one where OpenJDK accepts it, and a top-level val dies in
+// <clinit> on device while the JVM verification suite stays green.
+private val ASS_KARAOKE = Regex("""\{\\[kK](?:f|o)?(\d+)\}([^{}]*)""")
 
 private fun parseAssClock(text: String): Microseconds? {
     val m = Regex("""^(\d+):(\d{1,2}):(\d{1,2})[.,](\d{1,2})$""").matchEntire(text.trim()) ?: return null

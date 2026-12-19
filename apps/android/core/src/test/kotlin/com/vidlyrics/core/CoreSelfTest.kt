@@ -334,7 +334,23 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\kf30}Sing {\kf30}along, with
     val streaming = Resampler(44100, 16000)
     var total = 0
     for (chunk in short.toList().chunked(16)) total += streaming.push(chunk.toFloatArray()).size
-    check("streaming resampler produces output", total > 20)
+    near("streaming resample 44.1k→16k length", 36.0, total.toDouble(), 2.0)
+    // The export path upsamples 8 kHz fixtures to MIX_RATE. A wrong step rate here
+    // squeezes the whole bed into milliseconds and the MP4 body renders silent.
+    val bed = FloatArray(16_000) { it / 16_000f }
+    val up = Resampler(8000, 44100)
+    var upTotal = 0
+    var ordered = true
+    var previousOut = Float.NEGATIVE_INFINITY
+    for (chunk in bed.toList().chunked(4096)) {
+        for (sample in up.push(chunk.toFloatArray())) {
+            upTotal++
+            if (sample < previousOut - 1e-6f) ordered = false
+            previousOut = sample
+        }
+    }
+    near("streaming resample 8k→44.1k length", 88_200.0, upTotal.toDouble(), 12.0)
+    check("upsampled ramp stays ordered", ordered)
     // vocab: blank=0, a=1, space=2, b=3. Frames: a, a(blank collapse), space, b.
     val frames = 6; val vocabSize = 4
     val logits = FloatArray(frames * vocabSize)
@@ -429,6 +445,75 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\kf30}Sing {\kf30}along, with
 
     section("Portable project: real web bytes, ranges, media integrity, return trip")
     verifyPortableProject(File(args.single()))
+
+    section("Android ICU regex portability")
+    // Android's java.util.regex delegates to ICU: an unescaped literal '}' outside
+    // a character class or quantifier is a syntax error there while OpenJDK accepts
+    // it. A top-level Regex val then kills <clinit> on device though this JVM suite
+    // is green — scan every Regex literal in the shipped sources for that trap.
+    run {
+        val rawLiteral = Regex("Regex\\(\"\"\"(.*?)\"\"\"", RegexOption.DOT_MATCHES_ALL)
+        val stringLiteral = Regex("Regex\\(\"((?:[^\"\\\\]|\\\\.)+)\"")
+        fun unescape(s: String) = s.replace("\\\\", "\\").replace("\\\"", "\"")
+        fun icuBraceErrors(pattern: String): String? {
+            var i = 0
+            var inClass = false
+            while (i < pattern.length) {
+                val c = pattern[i]
+                if (c == '\\' && i + 1 < pattern.length) { i += 2; continue }
+                if (inClass) { if (c == ']') inClass = false; i++; continue }
+                when (c) {
+                    '[' -> { inClass = true; i++ }
+                    '{' -> {
+                        val quant = Regex("""\{\s*\d+(?:\s*,\s*\d*)?\s*\}""").find(pattern, i)
+                        i = if (quant != null && quant.range.first == i) quant.range.last + 1 else i + 1
+                    }
+                    '}' -> return "unescaped '}' at index $i"
+                    else -> i++
+                }
+            }
+            return null
+        }
+        val seeds = listOf(File(".").absoluteFile) +
+            listOfNotNull(args.getOrNull(0)).map { File(it).absoluteFile.parentFile }
+        val roots = mutableListOf<File>()
+        for (seed in seeds) {
+            if (roots.isNotEmpty()) break
+            var dir: File? = seed
+            while (dir != null && roots.isEmpty()) {
+                val module = File(dir, "src/main/kotlin")
+                val repo = File(dir, "apps/android/core/src/main/kotlin")
+                when {
+                    module.isDirectory -> {
+                        val android = dir.parentFile ?: dir
+                        roots += listOf(module, File(android, "app/src/main/java"), File(android, "app/src/androidTest/java"))
+                    }
+                    repo.isDirectory -> roots += listOf(
+                        repo, File(dir, "apps/android/app/src/main/java"), File(dir, "apps/android/app/src/androidTest/java"))
+                }
+                dir = dir.parentFile
+            }
+        }
+        var scanned = 0
+        val offenders = mutableListOf<String>()
+        for (root in roots.filter { it.isDirectory }) {
+            root.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+                val src = file.readText()
+                fun record(m: MatchResult, literal: String) {
+                    scanned++
+                    icuBraceErrors(literal)?.let { err ->
+                        val line = src.substring(0, m.range.first).count { ch -> ch == '\n' } + 1
+                        offenders += "${file.name}:$line $err in \"$literal\""
+                    }
+                }
+                rawLiteral.findAll(src).forEach { record(it, it.groupValues[1]) }
+                stringLiteral.findAll(src).forEach { record(it, unescape(it.groupValues[1])) }
+            }
+        }
+        check("Kotlin sources found for the regex scan", roots.any { it.isDirectory }, { "roots=$roots" })
+        check("Regex literals discovered", scanned >= 40, { "scanned=$scanned" })
+        check("every Regex literal is Android-ICU safe", offenders.isEmpty(), { offenders.joinToString("; ") })
+    }
 
     println("\n---------------------------------------------")
     println("RESULT: ${checks - failures}/$checks checks passed")

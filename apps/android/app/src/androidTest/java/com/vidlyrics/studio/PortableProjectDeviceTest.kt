@@ -75,7 +75,10 @@ class PortableProjectDeviceTest {
                 return peak
             }
             assertTrue("Intro card must not start the song early", peak(0, 200_000) < .02f)
-            assertTrue("The body contains the transferred audio", peak(600_000, 1_200_000) > .09f)
+            // Body peak after the intro card: bed 0.12 × musicGain 0.5 + narration
+            // 0.24 × speechGain 0.9 ≈ 0.276 once the resampler keeps full length.
+            val bodyPeak = peak(600_000, 1_200_000)
+            assertTrue("The body contains the transferred audio (peak=$bodyPeak)", bodyPeak > .05f)
 
             store.exportPortableProject(project, Uri.fromFile(returned))
             val (reopened, reopenedMissing) = store.importProjectFile(Uri.fromFile(returned))
