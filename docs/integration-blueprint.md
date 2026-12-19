@@ -2,7 +2,7 @@
 
 **Product decision: three peer creation workflows, one shared project.** Script → narrated video, song → editable lyric video, and code/template → motion composition are independent entry points. None requires another workflow’s input. The ten modules below serve these paths; build order reflects engineering dependencies, not product rank.
 
-The current [production workflow](production-workflows.md#build-one-editable-draft) runs the applicable local tools together with **Build draft**. The broader plan below was proposed against `18f27fe`; it is not a list of shipped features. The [100-candidate decision register](integration-register.md) gives every candidate a destination and decision: 6 keep, 8 pilot, 37 study only and 49 defer. Of the eight pilots, librosa and PyAV belong in evaluation tooling; none of the eight requires a new dependency in the initial web bundle.
+The current [production workflow](production-workflows.md#build-one-editable-draft) runs the applicable local tools together with **Build draft**. The broader plan below was proposed against `18f27fe`; it is not a list of shipped features. The [100-candidate decision register](integration-register.md) gives every candidate a destination and decision: 7 keep, 7 pilot, 37 study only and 49 defer. Of the seven pilots, librosa and PyAV belong in evaluation tooling; none of the seven requires a new dependency in the initial web bundle.
 
 ## The ten studios are workspaces, not ten applications
 
@@ -31,7 +31,7 @@ Three of the opening ten are **additional** to the numbered register. Their READ
 - [Phrasync](https://github.com/jaydemks/phrasync#readme): compare cue correction against the waveform, then preview 2D/3D choices **without changing cues**. Borrow the preflight idea (missing fonts/assets, export range); don't import its native application architecture.
 - [Music Video Maker](https://github.com/damdavid/music-video-maker#readme): use an editable per-section plan. Regenerating the bridge should not change a manually styled chorus. Retain an abstract visual fallback when no generated image exists.
 
-For the other seven: study Remotion’s frame-addressed composition (#58), OpenCut’s timeline (#72) and WaveSurfer’s handles (#71); pilot FFmpeg (#56), WhisperX (#12), Demucs (#28) and Three.js (#41) **at different gates**, not together.
+For the other seven: study Remotion’s frame-addressed composition (#58), OpenCut’s timeline (#72) and WaveSurfer’s handles (#71); pilot FFmpeg (#56), WhisperX (#12) and Demucs (#28) **at different gates**, not together. Three.js (#41) is no longer a pilot: its lazy-loaded world shipped behind the frame-parity gate and the register now records it as a Keep.
 
 ## Entry-to-delivery contracts
 

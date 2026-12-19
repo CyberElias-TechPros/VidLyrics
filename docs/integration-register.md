@@ -63,7 +63,7 @@ Evidence: queried GitHub repository metadata for all 100 supplied paths. Links f
 
 | # | Candidate (source snapshot) | License signal | Decision | VidLyrics use or reason not to integrate |
 |---:|---|---|---|---|
-| 41 | [mrdoob/three.js](https://github.com/mrdoob/three.js/tree/193048fd8ec7fd95ab65eae12a39bbe10be4b48f) | MIT | Pilot | World: one lazy-loaded, seeded 3D scene after frame parity passes; retain a 2D fallback. |
+| 41 | [mrdoob/three.js](https://github.com/mrdoob/three.js/tree/193048fd8ec7fd95ab65eae12a39bbe10be4b48f) | MIT | Keep | World: shipped as one lazy-loaded, seeded 3D points world (the WebGL particles background) behind the frame-parity gates; the 2D painter stays as the permanent fallback for context loss and missing WebGL2. |
 | 42 | [pmndrs/react-three-fiber](https://github.com/pmndrs/react-three-fiber/tree/d74622ea8ed717f7212d7e19d65ff3e325508389) | MIT | Defer | World: add only if React scene authoring beats direct Three.js without introducing another clock. |
 | 43 | [pmndrs/drei](https://github.com/pmndrs/drei/tree/bf6f4addf47467d3885de272d94ca5127f6ef68f) | MIT | Defer | World: convenience helpers require the React Three Fiber choice first. |
 | 44 | [pmndrs/react-postprocessing](https://github.com/pmndrs/react-postprocessing/tree/e07ef9a890c8a202a3b20eac0249032cff4e7805) | MIT | Defer | FX: only after a WebGL budget exists; bloom must not reduce lyric contrast. |
