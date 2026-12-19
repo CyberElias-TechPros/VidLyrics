@@ -99,8 +99,13 @@ jobs:
           # from every client, but annotations are (checks API).
           grep -E '^e: |> Task .* FAILED|FAILURE:|What went wrong|^> ' "$LOG" | head -6 \
             | while IFS= read -r line; do echo "::error::$line"; done
-          grep -rh -A4 '<failure' app/build/outputs/androidTest-results 2>/dev/null | head -20 \
+          # The testcase name sits above <failure>; the cause chain sits below the
+          # head frames. Raw logs are unreachable from some clients, so annotations
+          # must carry the whole story.
+          grep -rh -B1 -A15 '<failure' app/build/outputs/androidTest-results 2>/dev/null | head -60 \
             | while IFS= read -r line; do echo "::error::test $line"; done
+          grep -rh -A10 'Caused by' app/build/outputs/androidTest-results 2>/dev/null | head -40 \
+            | while IFS= read -r line; do echo "::error::cause $line"; done
           exit 1
           EOF
           chmod +x "$RUNNER_TEMP/connected-test.sh"
