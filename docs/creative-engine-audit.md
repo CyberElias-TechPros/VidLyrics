@@ -21,11 +21,11 @@
 
 ### Existing decisions this proposal must reconcile with
 
-The repo already ran a 100-candidate integration review (`docs/integration-register.md`: 6 keep, 8 pilot, 37 study, 49 defer) and a ten-studio blueprint (`docs/integration-blueprint.md`). Three entries bear directly on this proposal:
+The repo already ran a 100-candidate integration review (`docs/integration-register.md`: 7 keep, 7 pilot, 37 study, 49 defer) and a ten-studio blueprint (`docs/integration-blueprint.md`). Three entries bear directly on this proposal:
 
 | Register entry | Existing decision | Fit with the proposal |
 |---|---|---|
-| #41 three.js (MIT) | **Pilot** — "one lazy-loaded, seeded 3D scene **after frame parity passes**; retain a 2D fallback." | Exactly the proposal's Phase 4–5, with an already-agreed gate. |
+| #41 three.js (MIT) | **Keep** — shipped as one lazy-loaded, seeded 3D points world **after frame parity passed**; 2D fallback retained. | Phase 4–5 delivered under the already-agreed gate. |
 | #42 react-three-fiber | **Defer** — only if React authoring beats direct Three.js "without introducing another clock." | The single-clock rule (`renderFrame` at `timeUs`) is non-negotiable; r3f must not introduce its own animation loop. |
 | #51 p5.js (LGPL-2.1) | **Study** — prototype seeded particle rules offline; retain one render loop. License is LGPL, not MIT. | Prefer hand-rolled seeded particles over p5; license mismatch with the MIT package. |
 
@@ -156,7 +156,7 @@ that fit VidLyrics' local-first, no-backend model:
 | 4 | **Project/spec format churn** | One migration per phase, never mid-phase; spec version bumps gate new fields exactly as sprite `action` did. |
 | 5 | **Android parity debt** | Decide per field: implement in Kotlin `FramePainter`, or reject on import with a named error. Do not let the web spec silently outrun Android for a release. |
 | 6 | **Scope explosion** (15 creative modes at once) | Modes are templates over one engine; refuse any request for a second renderer or a mode-specific fork of `renderFrame`. |
-| 7 | **Register/baseline drift** | This plan supersedes nothing in `integration-register.md`; #41/#42/#51 decisions still apply. Update the register when Phase 4 actually starts. |
+| 7 | **Register/baseline drift** | This plan supersedes nothing in `integration-register.md`; #41/#42/#51 decisions still apply. Update the register when Phase 4 actually starts. **Done:** #41 moved Pilot → Keep when Phase 4 shipped (counts in this doc and the blueprint refreshed). |
 | 8 | **Reduced motion / accessibility** | Effect presets must ship with a reduced-motion profile that disables strobing/glitch amplitude — `lib/hooks.ts` already exposes the media query. |
 
 ---

@@ -25,11 +25,13 @@ test('default Norman and LJSpeech dialogue survives reopen and is audible inside
   await button('Projects').click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(ready).toBeVisible();
+  // The WAV control lives in the script panel; Export video switches to the export
+  // panel (which unmounts it), so save the restored WAV before leaving this tab.
+  const [wav] = await Promise.all([page.waitForEvent('download'), button('Download WAV').click()]);
   await button('Export video').click();
   const [file] = await Promise.all([page.waitForEvent('download'), button('Render video').click()]);
   expect(file.suggestedFilename()).toMatch(/\.mp4$/);
 
-  const [wav] = await Promise.all([page.waitForEvent('download'), button('Download WAV').click()]);
   await page.getByRole('tab',{name:'export',exact:true}).click();
   const [project] = await Promise.all([page.waitForEvent('download'), button('Export project (JSON only)').click()]);
   await wav.saveAs(info.outputPath('narration.wav'));
