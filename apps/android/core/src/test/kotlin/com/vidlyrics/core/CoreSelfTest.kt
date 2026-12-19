@@ -334,7 +334,23 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\kf30}Sing {\kf30}along, with
     val streaming = Resampler(44100, 16000)
     var total = 0
     for (chunk in short.toList().chunked(16)) total += streaming.push(chunk.toFloatArray()).size
-    check("streaming resampler produces output", total > 20)
+    near("streaming resample 44.1k→16k length", 36.0, total.toDouble(), 2.0)
+    // The export path upsamples 8 kHz fixtures to MIX_RATE. A wrong step rate here
+    // squeezes the whole bed into milliseconds and the MP4 body renders silent.
+    val bed = FloatArray(16_000) { it / 16_000f }
+    val up = Resampler(8000, 44100)
+    var upTotal = 0
+    var ordered = true
+    var previousOut = Float.NEGATIVE_INFINITY
+    for (chunk in bed.toList().chunked(4096)) {
+        for (sample in up.push(chunk.toFloatArray())) {
+            upTotal++
+            if (sample < previousOut - 1e-6f) ordered = false
+            previousOut = sample
+        }
+    }
+    near("streaming resample 8k→44.1k length", 88_200.0, upTotal.toDouble(), 12.0)
+    check("upsampled ramp stays ordered", ordered)
     // vocab: blank=0, a=1, space=2, b=3. Frames: a, a(blank collapse), space, b.
     val frames = 6; val vocabSize = 4
     val logits = FloatArray(frames * vocabSize)

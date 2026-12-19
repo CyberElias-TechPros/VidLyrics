@@ -75,9 +75,10 @@ class PortableProjectDeviceTest {
                 return peak
             }
             assertTrue("Intro card must not start the song early", peak(0, 200_000) < .02f)
-            // CI measures ~0.06 for the transferred web-cut body (intro gate stays at 0.02);
-            // the original 0.09 gate never passed since it was introduced in PR #8.
-            assertTrue("The body contains the transferred audio", peak(600_000, 1_200_000) > .05f)
+            // Body peak after the intro card: bed 0.12 × musicGain 0.5 + narration
+            // 0.24 × speechGain 0.9 ≈ 0.276 once the resampler keeps full length.
+            val bodyPeak = peak(600_000, 1_200_000)
+            assertTrue("The body contains the transferred audio (peak=$bodyPeak)", bodyPeak > .05f)
 
             store.exportPortableProject(project, Uri.fromFile(returned))
             val (reopened, reopenedMissing) = store.importProjectFile(Uri.fromFile(returned))
