@@ -8,7 +8,7 @@ import { getSceneStarter, type SceneStarterId } from '../core/lyrics/sceneStarte
 import { lyricsFromImport, lyricsFromTranscript } from '../core/lyrics/projectLyrics';
 import { create } from 'zustand';
 import type {
-  AppError, AudioBusConfig, AudioCue, AudioCueRole, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, SyncState, VoiceoverMeta
+  AppError, AudioBusConfig, AudioCue, AudioCueRole, Design, ExportSettings, Line, Microseconds, Project, RenderState, SceneVisual, StoryboardMark, SyncState, VoiceoverMeta
 } from '../core/types';
 import type { TranscriptCue } from '../core/lyrics/transcript';
 import { splitScriptToTimedScenes, timeScenesSequentially, type ScriptSplitOptions } from '../core/lyrics/script';
@@ -21,6 +21,7 @@ import {
 } from '../core/project/history';
 import { usFromMs, usFromSeconds } from '../core/time';
 import { isTimingAnchor, estimateAroundAnchors } from '../core/timing/anchors';
+import { detectSilences } from '../core/timing/silence';
 import { interpolateWords, estimateLineTimings } from '../core/timing/distribute';
 import { postProcess, sortLines, rebuildWordsForLine } from '../core/timing/postprocess';
 import { tapReducer, createTapSession, applyTaps, type TapSession } from '../core/timing/tap';
@@ -189,6 +190,7 @@ export interface EditorState {
   setUiMode: (mode: 'beginner' | 'pro' | 'advanced') => void;
   setReduceMotion: (reduce: boolean) => void;
   setZoom: (zoomPxPerSecond: number) => void;
+  setStoryboardMark: (lineId: string, mark: StoryboardMark) => void;
   markDirty: () => void;
   notify: (notice: Omit<EditorState['notices'][number], 'id'>) => void;
   dismissNotice: (id: string) => void;
@@ -812,7 +814,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     const durationUs = project.audio?.durationUs ?? null;
     if (before.some(isTimingAnchor)) {
       const end = durationUs ?? Math.max(timeScenesSequentially(before).totalDurationUs, ...before.map(l => l.end));
-      const lines = estimateAroundAnchors(before, end);
+      const lines = estimateAroundAnchors(before, end, { pauses: detectSilences(get().spectrum) });
       if (!lines.some((l,i) => l !== before[i])) return;
       const intro = project.design.intro.enabled ? project.design.intro.durationUs : 0;
       const outro = project.design.outro.enabled ? project.design.outro.durationUs : 0;
@@ -995,6 +997,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   setZoom: (zoomPxPerSecond) =>
     set((s) => ({
       project: { ...s.project, ui: { ...s.project.ui, zoomPxPerSecond: Math.max(2, Math.min(4000, zoomPxPerSecond)) } },
+      dirty: true
+    })),
+  setStoryboardMark: (lineId, mark) =>
+    set((s) => ({
+      project: { ...s.project, ui: { ...s.project.ui, storyboard: { ...s.project.ui.storyboard, [lineId]: mark } } },
       dirty: true
     })),
   markDirty: () => set({ dirty: true }),

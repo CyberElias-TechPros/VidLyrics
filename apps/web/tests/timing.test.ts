@@ -10,6 +10,9 @@ import {
   createTapSession, tapReducer, applyTaps, tapProgress, suggestCompensation
 } from '../src/core/timing/tap';
 import { alignSequences, alignmentScore } from '../src/core/timing/needleman';
+import { estimateAroundAnchors, isTimingAnchor } from '../src/core/timing/anchors';
+import { detectSilences } from '../src/core/timing/silence';
+import { BAND_COUNT, type SpectrumEnvelope } from '../src/core/audio/spectrum';
 
 const linesFrom = (texts: string[]) => texts.map((t) => createLine(t));
 
@@ -248,5 +251,65 @@ describe('sequence alignment', () => {
   it('is symmetric enough to be usable in either direction', () => {
     const a = alignSequences(['one', 'two', 'three'], ['one', 'three'], (x) => x, (y) => y);
     expect(a.filter((p) => p.a && p.b).length).toBe(2);
+  });
+});
+
+describe('silence-assisted line timing', () => {
+  function envelope(frameCount: number, quiet: [number, number], frameUs = usFromMs(100), level = 120): SpectrumEnvelope {
+    const bands = new Uint8Array(frameCount * BAND_COUNT).fill(level);
+    for (let f = quiet[0]; f < quiet[1]; f++) {
+      for (let b = 0; b < BAND_COUNT; b++) bands[f * BAND_COUNT + b] = 0;
+    }
+    return { bands, frameCount, frameUs, sampleRate: 44_100, fftSize: 1024, bandMeans: new Float32Array(BAND_COUNT).fill(60) };
+  }
+
+  it('detects quiet runs at or above the minimum pause length', () => {
+    const ranges = detectSilences(envelope(30, [10, 20]));
+    expect(ranges).toEqual([{ startUs: usFromSeconds(1), endUs: usFromSeconds(2) }]);
+  });
+
+  it('ignores short gaps, sub-threshold levels and silence past the analysed range', () => {
+    expect(detectSilences(envelope(30, [5, 6]))).toEqual([]);            // 100 ms < 300 ms
+    expect(detectSilences(envelope(30, [0, 0], usFromMs(100), 12))).toEqual([]); // 12 > default threshold 10 → loud
+    expect(detectSilences(envelope(30, [25, 40]))).toEqual([{ startUs: usFromSeconds(2.5), endUs: usFromSeconds(3) }]); // run clipped to analysed range
+    expect(detectSilences(null)).toEqual([]);
+  });
+
+  it('respects an explicit threshold and minimum length', () => {
+    const env = envelope(30, [10, 16], usFromMs(100), 12);
+    expect(detectSilences(env, { threshold: 11, minUs: usFromMs(500) })).toEqual([
+      { startUs: usFromSeconds(1), endUs: usFromSeconds(1.6) }
+    ]);
+    expect(detectSilences(env, { threshold: 11, minUs: usFromMs(700) })).toEqual([]);
+  });
+
+  it('splits estimated runs at pause midpoints and never crosses a pause', () => {
+    const anchor = createLine('kept', { start: 0, end: usFromSeconds(2), source: 'human' });
+    const a = createLine('aaa', { source: 'estimate' });
+    const b = createLine('eee', { source: 'estimate' });
+    const lines = [anchor, a, b];
+    const pause = { startUs: usFromSeconds(5), endUs: usFromSeconds(6) };
+    const out = estimateAroundAnchors(lines, usFromSeconds(10), { pauses: [pause] });
+    expect(out[0]).toBe(anchor); // confirmed lines are never moved
+    const mid = usFromSeconds(5.5);
+    expect(out[1]!.start).toBe(usFromSeconds(2));
+    expect(out[1]!.end).toBe(mid);
+    expect(out[2]!.start).toBe(mid);
+    expect(out[2]!.end).toBe(usFromSeconds(10));
+    expect(out[1]!.end).toBeLessThanOrEqual(out[2]!.start);
+  });
+
+  it('keeps the weight-spread behaviour when no pause is supplied', () => {
+    const anchor = createLine('kept', { start: 0, end: usFromSeconds(2), source: 'human' });
+    const a = createLine('aaa', { source: 'estimate' });
+    const b = createLine('eee', { source: 'estimate' });
+    const lines = [anchor, a, b];
+    const out = estimateAroundAnchors(lines, usFromSeconds(10));
+    expect(out[1]!.start).toBe(usFromSeconds(2));
+    expect(out[1]!.end).toBe(usFromSeconds(6)); // equal weights split [2s,10s] in half
+    expect(out[2]!.start).toBe(usFromSeconds(6));
+    expect(out[2]!.end).toBe(usFromSeconds(10));
+    expect(isTimingAnchor(out[0]!)).toBe(true);
+    expect(out[1]!.source).toBe('estimate');
   });
 });
