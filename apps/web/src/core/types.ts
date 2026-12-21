@@ -525,6 +525,16 @@ export interface LyricsState {
   lines: Line[];
 }
 
+/** Scene-director rough-draft review: candidate status from the review loop. */
+export type CandidateStatus = 'draft' | 'usable' | 'rejected';
+/** Persisted review marks for one line's storyboard candidates. */
+export interface StoryboardMark {
+  /** Index of the candidate chosen for the cut. */
+  pick: number;
+  /** Status per candidate, aligned with `Shot.candidates`. */
+  status: CandidateStatus[];
+}
+
 export interface Project {
   formatVersion: number;
   id: Id;
@@ -560,6 +570,8 @@ export interface Project {
     zoomPxPerSecond: number;
     selection: Id | null;
     lastPlayheadUs: Microseconds;
+    /** Scene-director rough-draft review marks, persisted across reloads. */
+    storyboard?: Record<Id, StoryboardMark>;
   };
 }
 

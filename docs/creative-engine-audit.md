@@ -141,8 +141,14 @@ that fit VidLyrics' local-first, no-backend model:
   colours (`core/design/artworkPalette.ts`) and seeds `background.colors` + accent, so captions match the photo.
 - **Adopted — effect layer target:** ContentSkills applies effects to the visual only so captions stay sharp; our
   `EffectInstance.target: 'frame' | 'background'` paints background-targeted effects under sprites and captions.
-- **Candidates (not yet scheduled):** silence/pause detection to assist line timing (their pause-trim flow), and
-  per-shot candidate/pick status for storyboard alternatives (their rough-draft review loop).
+- **Adopted — silence/pause detection assists line timing (their pause-trim flow):** `detectSilences` finds quiet
+  stretches in the spectrum envelope and `estimateAroundAnchors` splits estimated runs at pause midpoints, so lines
+  spread inside real pauses instead of across them — never moving a confirmed line (`core/timing/silence.ts`;
+  wired into `generateTimings`).
+- **Adopted — storyboard candidate/pick review (their rough-draft loop):** the Scene director plans three
+  candidates per shot (base, soft hold, bold lift) with `draft`/`usable`/`rejected` status and a per-shot `pick`,
+  persisted in `project.ui.storyboard`; `applyShots` renders the chosen one — a usable pick, else the first usable,
+  else the first not rejected (`core/director/plan.ts`; reviewed in `ProductionTools.tsx`).
 - **Deliberately not adopted:** notes/review backend, cloud rendering, account/settings service — all conflict with
   the no-backend, audio-never-leaves-device constraints.
 

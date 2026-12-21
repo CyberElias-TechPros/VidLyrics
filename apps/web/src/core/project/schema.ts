@@ -387,7 +387,17 @@ export const projectSchema = z.object({
     mode: z.enum(['beginner', 'pro', 'advanced']),
     zoomPxPerSecond: z.number().min(2).max(4000),
     selection: z.string().max(128).nullable(),
-    lastPlayheadUs: z.number().finite()
+    lastPlayheadUs: z.number().finite(),
+    // Scene-director rough-draft review: candidate statuses + chosen pick per
+    // line. Editor-only; older files simply have no marks yet.
+    storyboard: z
+      .record(
+        z.object({
+          pick: z.number().int().min(0).max(64),
+          status: z.array(z.enum(['draft', 'usable', 'rejected'])).min(1).max(16)
+        })
+      )
+      .optional()
   })
 });
 
