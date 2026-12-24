@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { MessageKey } from '../../core/i18n/i18n';
+import { useT } from '../useT';
 
 /**
  * One-time guided tour for beginner mode (product gap: "no guided first
@@ -6,42 +8,46 @@ import { useState } from 'react';
  * lyrics, timing, export — as a floating, non-modal card: it never traps
  * focus or blocks the UI, and completion is stored in `project.ui.tourCompleted`
  * so it stays dismissed for that project across reloads.
+ *
+ * Copy is keyed (i18n foundation); `en` values are the literals the e2e
+ * suite asserts.
  */
 
 const STEPS = [
   {
-    title: '1 · Add your content',
-    body: 'Start from the Add menu: a song from this device, a lyric file, or a fresh scene. Everything stays on this device.'
+    titleKey: 'tour.1.title' satisfies MessageKey,
+    bodyKey: 'tour.1.body' satisfies MessageKey
   },
   {
-    title: '2 · Write or paste lyrics',
-    body: 'Drop a script or lyrics into the Script panel and build scenes you can freely edit — nothing is locked in.'
+    titleKey: 'tour.2.title' satisfies MessageKey,
+    bodyKey: 'tour.2.body' satisfies MessageKey
   },
   {
-    title: '3 · Review timing',
-    body: 'Open the Timing step to check word timing. The confidence counter points at whatever still needs a look.'
+    titleKey: 'tour.3.title' satisfies MessageKey,
+    bodyKey: 'tour.3.body' satisfies MessageKey
   },
   {
-    title: '4 · Export',
-    body: 'Render an MP4, download subtitles, or save a portable backup with media from the Export step.'
+    titleKey: 'tour.4.title' satisfies MessageKey,
+    bodyKey: 'tour.4.body' satisfies MessageKey
   }
 ] as const;
 
 export function GuidedTour({ onDone }: { onDone: () => void }) {
+  const t = useT();
   const [step, setStep] = useState(0);
   const last = step === STEPS.length - 1;
   const current = STEPS[step]!;
   return (
-    <aside className="ed-tour" role="dialog" aria-label="Guided tour">
-      <p className="ed-tour-step" aria-hidden="true">Step {step + 1} of {STEPS.length}</p>
-      <h3>{current.title}</h3>
-      <p>{current.body}</p>
+    <aside className="ed-tour" role="dialog" aria-label={t('tour.aria')}>
+      <p className="ed-tour-step" aria-hidden="true">{t('tour.step', { n: step + 1, m: STEPS.length })}</p>
+      <h3>{t(current.titleKey)}</h3>
+      <p>{t(current.bodyKey)}</p>
       <div className="ed-tour-actions">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={onDone}>Skip tour</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onDone}>{t('tour.skip')}</button>
         {last ? (
-          <button type="button" className="btn btn-sm btn-primary" onClick={onDone}>Finish</button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={onDone}>{t('tour.finish')}</button>
         ) : (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => setStep((n) => n + 1)}>Next</button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => setStep((n) => n + 1)}>{t('tour.next')}</button>
         )}
       </div>
     </aside>

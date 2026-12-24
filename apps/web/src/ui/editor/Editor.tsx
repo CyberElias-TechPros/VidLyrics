@@ -27,6 +27,7 @@ import { exportSettingsForTimeline, isRenderInProgress, isStoryboardSource, prod
 import { formatTimecode, usFromMs } from '../../core/time';
 import { tapProgress } from '../../core/timing/tap';
 import { estimateLineTimings } from '../../core/timing/distribute';
+import { getLocale, LOCALES, LOCALE_LABELS, setLocale, translate } from '../../core/i18n/i18n';
 import { validateExportSettings } from '../../core/design/tokens';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { VIDEO_TEMPLATES } from '../../core/spec/templates';
@@ -681,6 +682,11 @@ export function Editor() {
     { id: 'view.safe-areas', group: 'View', title: 'Toggle safe-area guides', keywords: ['crop', 'margins'], run: () => useEditor.getState().setShowGuides(!useEditor.getState().showGuides) },
     { id: 'view.staging', group: 'View', title: 'Toggle staging guides', keywords: ['thirds', 'composition'], run: () => useEditor.getState().setShowStageGuides(!useEditor.getState().showStageGuides) },
     { id: 'view.confidence', group: 'View', title: 'Toggle timing confidence heat', keywords: ['heatmap', 'confidence'], run: () => useEditor.getState().setShowHeat(!useEditor.getState().showHeat) },
+    { id: 'view.language', group: 'View', title: 'Switch language', hint: 'English / Français', keywords: ['language', 'langue', 'locale', 'i18n'], run: () => {
+      const next = LOCALES[(LOCALES.indexOf(getLocale()) + 1) % LOCALES.length]!;
+      setLocale(next);
+      useEditor.getState().notify({ kind: 'info', title: translate('lang.switched', { name: LOCALE_LABELS[next] }) });
+    } },
     { id: 'view.assets', group: 'View', title: 'Toggle assets panel', hint: 'Audio, scenes, media, narration', keywords: ['layers', 'navigator', 'files', 'media'], run: () => setAssetsOpen((open) => !open) },
     // --- Help ---
     { id: 'help.shortcuts', group: 'Help', title: 'Keyboard shortcuts', keywords: ['keys', 'hotkeys'], run: () => setShowShortcuts(true) },

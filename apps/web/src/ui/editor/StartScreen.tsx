@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { LOCALES, LOCALE_LABELS, setLocale, type Locale } from '../../core/i18n/i18n';
+import { useLocale, useT } from '../useT';
 
 /**
  * The Create landing screen — the first thing an empty project shows.
@@ -8,17 +10,20 @@ import type { ReactNode } from 'react';
  * screen offers also exists inside the studio; this is a routing surface, not
  * a separate application. Handlers are injected so the component stays free of
  * session/media logic and easy to test.
+ *
+ * Copy is fully keyed (i18n foundation); the language picker persists the
+ * choice for the whole app, not just this screen.
  */
 
 export type StarterId = 'music' | 'script' | 'storyboard' | 'code';
 
 interface StarterCard {
   id: StarterId;
-  title: string;
-  description: string;
-  cta: string;
+  titleKey: `start.card.${StarterId}.title`;
+  descriptionKey: `start.card.${StarterId}.description`;
+  ctaKey: `start.card.${StarterId}.cta`;
   /** Example input shown on the card — answers "I don't know what to type". */
-  hint: string;
+  hintKey: `start.card.${StarterId}.hint`;
   primary?: boolean;
   icon: ReactNode;
 }
@@ -26,10 +31,10 @@ interface StarterCard {
 const CARDS: StarterCard[] = [
   {
     id: 'music',
-    title: 'Music video',
-    description: 'Turn a song and its lyrics into a synchronised lyric video.',
-    cta: 'Import a song',
-    hint: 'e.g. lyrics with [Verse] / [Chorus] tags',
+    titleKey: 'start.card.music.title',
+    descriptionKey: 'start.card.music.description',
+    ctaKey: 'start.card.music.cta',
+    hintKey: 'start.card.music.hint',
     primary: true,
     icon: (
       <>
@@ -41,10 +46,10 @@ const CARDS: StarterCard[] = [
   },
   {
     id: 'script',
-    title: 'Script video',
-    description: 'Turn a written script into timed scenes with optional narration.',
-    cta: 'Paste a script',
-    hint: "e.g. \"The door creaked open. Nobody was there.\"",
+    titleKey: 'start.card.script.title',
+    descriptionKey: 'start.card.script.description',
+    ctaKey: 'start.card.script.cta',
+    hintKey: 'start.card.script.hint',
     icon: (
       <>
         <path d="M5 6h14M5 12h14M5 18h9" />
@@ -53,10 +58,10 @@ const CARDS: StarterCard[] = [
   },
   {
     id: 'storyboard',
-    title: 'Storyboard',
-    description: 'Build your video scene by scene, with artwork and motion.',
-    cta: 'Start a storyboard',
-    hint: 'e.g. Scene 1 — city skyline at dusk',
+    titleKey: 'start.card.storyboard.title',
+    descriptionKey: 'start.card.storyboard.description',
+    ctaKey: 'start.card.storyboard.cta',
+    hintKey: 'start.card.storyboard.hint',
     icon: (
       <>
         <rect x="3.5" y="5" width="7" height="6" rx="1" />
@@ -68,10 +73,10 @@ const CARDS: StarterCard[] = [
   },
   {
     id: 'code',
-    title: 'Video as Code',
-    description: 'Create programmable videos from a JSON specification or template.',
-    cta: 'Open a template',
-    hint: 'e.g. {"scenes": [{"text": "My scene", "duration": 3}]}',
+    titleKey: 'start.card.code.title',
+    descriptionKey: 'start.card.code.description',
+    ctaKey: 'start.card.code.cta',
+    hintKey: 'start.card.code.hint',
     icon: (
       <>
         <path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
@@ -87,11 +92,13 @@ export function StartScreen({ onStarter, onContinue, onExample, onOpenFile, busy
   onOpenFile: () => void;
   busy?: boolean;
 }) {
+  const t = useT();
+  const locale = useLocale();
   return (
     <div className="ed-empty" style={{ gridRow: '1 / 3', placeSelf: 'center' }}>
-      <h2 id="ed-start" tabIndex={-1}>What would you like to create?</h2>
-      <p>Choose a starting point — you can change everything later. Timing, preview and rendering happen on this device.</p>
-      <div className="ed-start-paths ed-start-cards" aria-label="Creation starters">
+      <h2 id="ed-start" tabIndex={-1}>{t('start.heading')}</h2>
+      <p>{t('start.sub')}</p>
+      <div className="ed-start-paths ed-start-cards" aria-label={t('start.starterCards')}>
         {CARDS.map((card) => (
           <button
             key={card.id}
@@ -106,17 +113,30 @@ export function StartScreen({ onStarter, onContinue, onExample, onOpenFile, busy
               fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               {card.icon}
             </svg>
-            <span className="ed-start-card-title">{card.title}</span>
-            <span className="ed-start-card-desc">{card.description}</span>
-            <span className="ed-start-card-cta">{card.cta}</span>
-            <span className="ed-start-card-hint">{card.hint}</span>
+            <span className="ed-start-card-title">{t(card.titleKey)}</span>
+            <span className="ed-start-card-desc">{t(card.descriptionKey)}</span>
+            <span className="ed-start-card-cta">{t(card.ctaKey)}</span>
+            <span className="ed-start-card-hint">{t(card.hintKey)}</span>
           </button>
         ))}
       </div>
-      <div className="ed-start-secondary" role="group" aria-label="Other ways to start">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={onContinue} disabled={busy}>Continue a project</button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={onExample} disabled={busy}>Try a song demo</button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={onOpenFile} disabled={busy}>Open project file</button>
+      <div className="ed-start-secondary" role="group" aria-label={t('start.otherWays')}>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onContinue} disabled={busy}>{t('start.continue')}</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onExample} disabled={busy}>{t('start.demo')}</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onOpenFile} disabled={busy}>{t('start.openFile')}</button>
+      </div>
+      <div className="ed-start-locale" style={{ marginTop: 14, display: 'flex', justifyContent: 'center' }}>
+        <select
+          className="ed-select"
+          aria-label={t('start.language')}
+          value={locale}
+          onChange={(e) => setLocale(e.target.value as Locale)}
+          style={{ width: 'auto', fontSize: 12 }}
+        >
+          {LOCALES.map((code) => (
+            <option key={code} value={code}>{LOCALE_LABELS[code]}</option>
+          ))}
+        </select>
       </div>
     </div>
   );

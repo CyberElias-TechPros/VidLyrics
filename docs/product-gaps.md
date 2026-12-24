@@ -92,7 +92,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| UI translation (the audience is global; Lagos/Nigeria context included) | 🟡 | No i18n layer exists. Recommend `i18next`-style extraction starting with the workflow bar, start screen and export panel; RTL layout check with tokens. |
+| UI translation (the audience is global; Lagos/Nigeria context included) | 🟡 | **Foundation shipped**: dependency-free locale runtime (`core/i18n` — keyed catalogues, localStorage persistence, `useT` hook, language picker on the Create screen + palette "Switch language"), English/French for the converted surface (Create screen, guided tour, re-match dialog — 44 keys, parity-pinned). Remaining batches: studio panels, dialogs, notices, export surfaces; more locales follow the same catalogue pattern. |
 | Right-to-left layout | 🟡 | Depends on i18n; tokens are physical (left/right) and would need logical properties. |
 | Caption/subtitle translation | ⚪ → 🟡 | Core stores `translation` per line already; a translation entry flow could build on it. |
 

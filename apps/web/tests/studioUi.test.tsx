@@ -6,6 +6,7 @@ import { GuidedTour } from '../src/ui/editor/GuidedTour';
 import { RematchPrompt } from '../src/ui/editor/RematchPrompt';
 import { CommandPalette } from '../src/ui/editor/CommandPalette';
 import { searchCommands, type CommandDef } from '../src/ui/editor/commandRegistry';
+import { setLocale } from '../src/core/i18n/i18n';
 
 /**
  * Server-render smoke tests for the redesigned studio surfaces. They run in
@@ -65,6 +66,20 @@ describe('StartScreen', () => {
       busy: true
     }));
     expect(html).toContain('disabled=""');
+  });
+
+  it('renders French copy once the locale switches, and restores English after', () => {
+    try {
+      setLocale('fr');
+      const html = render();
+      expect(html).toContain('Que souhaitez-vous créer ?');
+      expect(html).toContain('Importer une chanson');
+      expect(html).toContain('aria-label="Langue"');
+      expect(html).not.toContain('What would you like to create?');
+    } finally {
+      setLocale('en');
+    }
+    expect(render()).toContain('What would you like to create?');
   });
 });
 
