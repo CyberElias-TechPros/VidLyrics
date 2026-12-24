@@ -99,7 +99,8 @@ export const ProductionWorkflow = memo(function ProductionWorkflow({ step, block
   const project = useEditor(state => state.project);
   const transcriptReady = useEditor(state => state.transcription.result !== null);
   const { lines, source } = project.lyrics;
-  const pending = useMemo(() => step === 'timing' && !isStoryboardSource(source) ? pendingWords(lines).length : 0, [lines, source, step]);
+  // Counted on every step so the counter can persist outside Timing.
+  const pending = useMemo(() => (!isStoryboardSource(source) ? pendingWords(lines).length : 0), [lines, source]);
   const { message, action, alternative, extra } = guide(step, project, blocker, trackLoading, transcriptReady, pending, hasPendingDraft);
 
   return (
@@ -121,6 +122,16 @@ export const ProductionWorkflow = memo(function ProductionWorkflow({ step, block
       </nav>
       <div className="ed-workflow-guide">
         <p role="status">{message}</p>
+        {pending > 0 && step !== 'timing' ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost ed-workflow-pending"
+            title="Open the word timing review"
+            onClick={() => onNavigate('timing')}
+          >
+            {pending} {pending === 1 ? 'word' : 'words'} to review
+          </button>
+        ) : null}
         {action || step === 'create' ? <div className="ed-workflow-actions">
           {alternative ? <button className="btn btn-sm btn-ghost" type="button" onClick={() => onNavigate(alternative[1])}>{alternative[0]}</button> : null}
         {extra ? <button className="btn btn-sm btn-ghost" type="button" onClick={() => onNavigate(extra[1])}>{extra[0]}</button> : null}

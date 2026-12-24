@@ -59,6 +59,22 @@ test('Example gallery template fills an empty project and opens the code panel',
   await expect(page.locator('.ed-timeline .ed-block').first()).toBeVisible();
 });
 
+test('Low-confidence counter persists outside the Timing step', async ({ page }) => {
+  await enterStudio(page);
+  await page.locator('#lyric-paste').fill('One sentence. Two sentences. Three sentences.');
+  await page.getByRole('button', { name: 'Build scenes' }).click();
+  await expect(page.locator('.ed-timeline .ed-block')).toHaveCount(3);
+
+  // Fresh builds estimate every word → the counter shows on the Create step…
+  const chip = page.getByRole('button', { name: /\d+ words? to review/ });
+  await expect(chip).toBeVisible();
+
+  // …and navigating from it lands in the word timing review.
+  await chip.click();
+  await expect(page.getByRole('region', { name: 'Word timing review' })).toBeVisible();
+  await expect(chip).toBeHidden(); // Timing step shows the full guide message instead
+});
+
 test('Add menu stays available from the workflow bar and adds scenes', async ({ page }) => {
   await enterStudio(page);
   await page.locator('#lyric-paste').fill('One sentence. Two sentences.');
