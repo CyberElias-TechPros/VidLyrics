@@ -194,6 +194,7 @@
   border-left: 1px solid var(--line-strong);
 }
 .ed-workflow-guide p { color: var(--text-dim); font-size: var(--step--1); line-height: 1.4; }
+.ed-workflow-pending { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); white-space: nowrap; }
 .ed-workflow-actions { display: flex; gap: var(--sp-2); flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; }
 @media (max-width: 1080px) {
   .ed-workflow { gap: var(--sp-2); padding-inline: var(--sp-2); }

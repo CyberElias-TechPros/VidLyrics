@@ -59,6 +59,25 @@ test('Example gallery template fills an empty project and opens the code panel',
   await expect(page.locator('.ed-timeline .ed-block').first()).toBeVisible();
 });
 
+test('Low-confidence counter persists outside the Timing step', async ({ page }) => {
+  await enterStudio(page);
+  // Word-level counters apply to lyric sources; script builds use scene timing
+  // (isStoryboardSource) and are intentionally excluded.
+  await page.getByRole('button', { name: 'Song Lyrics' }).click();
+  await page.locator('#lyric-paste').fill('Line one of the song\nLine two of the song');
+  await page.getByRole('button', { name: 'Use these lyrics' }).click();
+  await expect(page.locator('.ed-timeline .ed-block')).toHaveCount(2);
+
+  // Freshly estimated lines → the counter shows on the Create step…
+  const chip = page.getByRole('button', { name: /\d+ words? to review/ });
+  await expect(chip).toBeVisible();
+
+  // …and navigating from it lands in the word timing review.
+  await chip.click();
+  await expect(page.getByRole('region', { name: 'Word timing review' })).toBeVisible();
+  await expect(chip).toBeHidden(); // Timing step shows the full guide message instead
+});
+
 test('Add menu stays available from the workflow bar and adds scenes', async ({ page }) => {
   await enterStudio(page);
   await page.locator('#lyric-paste').fill('One sentence. Two sentences.');
