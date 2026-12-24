@@ -22,6 +22,8 @@ Commands:
   template <id>                          Print one template spec as JSON (vidlyrics_get_template)
   validate <spec.json | ->               Validate a video spec (vidlyrics_parse_spec)
   compile <spec.json | -> [-o out.json]  Compile a spec into a project (vidlyrics_compile_spec)
+  compile-video <spec.json | -> [--base project.json] [-o out.json] [--title t]
+                                         Compile onto an existing project (vidlyrics_compile_video_spec)
   script <script.txt | -> [-o out.json]  Build a project from a script (vidlyrics_build_script_project)
   lyrics <file | ->                      Parse lyrics/subtitles (vidlyrics_parse_lyrics)
   summarize <project.json>               Summarise a project file (vidlyrics_summarize_project)
@@ -132,6 +134,18 @@ export async function main(argv: string[]): Promise<void> {
         if (typeof flags.out === 'string') args.outPath = flags.out;
         if (typeof flags.title === 'string') args.title = flags.title;
         await toolByCliName('vidlyrics_compile_spec', args);
+        return;
+      }
+      case 'compile-video': {
+        const path = positional[1];
+        if (!path) fail('compile-video requires a spec file path (or "-" for stdin).');
+        const spec = path === '-' ? await readStdin() : readTextFile(path);
+        const args: Record<string, unknown> = { spec };
+        if (typeof flags.base === 'string') args.baseProject = flags.base;
+        if (typeof flags.o === 'string') args.outPath = flags.o;
+        if (typeof flags.out === 'string') args.outPath = flags.out;
+        if (typeof flags.title === 'string') args.title = flags.title;
+        await toolByCliName('vidlyrics_compile_video_spec', args);
         return;
       }
       case 'script': {

@@ -73,7 +73,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| No way for AI agents (Claude, Codex, Cursor…) to drive VidLyrics | ✅ | `plugins/agent`: MCP server (14 tools) + `vidlyrics-agent` CLI, reusing the studio core; `.mcp.json` for project-scoped Claude Code; `AGENTS.md`/`CLAUDE.md` for repo agents. |
+| No way for AI agents (Claude, Codex, Cursor…) to drive VidLyrics | ✅ | `plugins/agent`: MCP server (15 tools) + `vidlyrics-agent` CLI, reusing the studio core; `.mcp.json` for project-scoped Claude Code; `AGENTS.md`/`CLAUDE.md` for repo agents. |
 | Agents can't render video (browser-only encoder) | ✅ | `vidlyrics_render` wraps the native FFmpeg runner (`tools/native-render`) — same composition, audio tracks and export presets as in-app export; CLI `render` subcommand included. Mutation tools (`vidlyrics_apply_spec`, `vidlyrics_set_scene_timing`) complete the loop from description to finished MP4. |
 | Spec authoring guidance for models | ✅ | `vidlyrics_spec_prompt` returns the canonical prompt; templates are fetchable. |
 

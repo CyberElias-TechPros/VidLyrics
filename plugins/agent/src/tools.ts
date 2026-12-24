@@ -274,6 +274,48 @@ export const AGENT_TOOLS: AgentTool[] = [
     }
   },
   {
+    name: 'vidlyrics_compile_video_spec',
+    description:
+      'Compile a video specification into a project like vidlyrics_compile_spec, but optionally ONTO an existing project file (baseProject): project id, creation date, audio track and voiceover are preserved while lyrics, design and export come from the spec. Non-destructive — writes a new file (outPath) and never modifies the base; use vidlyrics_apply_spec to update a project file in place.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spec: { type: 'string', description: 'Raw spec JSON text' },
+        baseProject: { type: 'string', description: 'Path to an existing project file to compile onto (identity/audio/voiceover preserved)' },
+        title: { type: 'string', description: 'Optional project title override' },
+        outPath: { type: 'string', description: 'Optional file path to write the compiled project JSON' }
+      },
+      required: ['spec'],
+      additionalProperties: false
+    },
+    handler: (args) => {
+      const spec = parseSpecArgument(args);
+      const basePath = optionalString(args, 'baseProject');
+      const base = basePath ? loadProjectFromFile(basePath).project : undefined;
+      const compiled = compileVideoSpec(spec, base ? { baseProject: base } : {});
+      const title = optionalString(args, 'title');
+      const project = title ? { ...compiled, meta: { ...compiled.meta, title } } : compiled;
+      assertValidProject(project, 'Compiled project');
+      const outPath = optionalString(args, 'outPath');
+      const written = outPath ? writeTextFile(outPath, projectFileJson(project)) : null;
+      return {
+        payload: {
+          ok: true,
+          project: summariseProject(project),
+          writtenTo: written,
+          preserved: base
+            ? {
+                id: base.id === project.id,
+                createdAt: base.createdAt === project.createdAt,
+                audio: base.audio != null && project.audio != null && project.audio.assetId === base.audio.assetId,
+                voiceover: Boolean(base.voiceover) && Boolean(project.voiceover)
+              }
+            : null
+        }
+      };
+    }
+  },
+  {
     name: 'vidlyrics_build_script_project',
     description:
       'Turn a written script into a timed VidLyrics project using the studio\'s script-to-scenes splitter (sentences become scenes). Optionally write the project JSON to disk. Narration and audio are added later in the app.',

@@ -94,6 +94,90 @@ describe('spec tools', () => {
   });
 });
 
+describe('compile video spec onto a base project', () => {
+  const template = VIDEO_TEMPLATES[0]!;
+
+  it('compiles fresh with parity to compile_spec when no base is given', async () => {
+    const outPath = join(workDir, 'cvs-fresh.json');
+    const result = await run('vidlyrics_compile_video_spec', { spec: JSON.stringify(template.spec), outPath });
+    expect(result.ok).toBe(true);
+    expect(result.writtenTo).toBe(outPath);
+    expect(result.preserved).toBeNull();
+    expect(result.project.scenes).toBe(template.spec.scenes.length);
+    const summary = await run('vidlyrics_summarize_project', { path: outPath });
+    expect(summary.summary.scenes).toBe(template.spec.scenes.length);
+  });
+
+  it('preserves identity, audio and voiceover when compiling onto a base project', async () => {
+    const basePath = join(workDir, 'cvs-base.json');
+    await run('vidlyrics_build_script_project', {
+      script: 'Base scene one. Base scene two.',
+      title: 'Base cut',
+      outPath: basePath
+    });
+    const raw = JSON.parse(readFileSync(basePath, 'utf8'));
+    raw.project.audio = {
+      assetId: 'asset-song-1',
+      fileName: 'song.wav',
+      mimeType: 'audio/wav',
+      bytes: 12_345,
+      durationUs: 12_000_000,
+      sampleRate: 44_100,
+      channels: 2,
+      peaksAssetId: 'peaks-1',
+      contentHash: 'abc123'
+    };
+    raw.project.voiceover = {
+      assetId: 'asset-vo-1',
+      fileName: 'narration.wav',
+      mimeType: 'audio/wav',
+      bytes: 4_321,
+      contentHash: 'def456',
+      sampleRate: 24_000,
+      durationUs: 5_000_000,
+      voiceId: 'voice-a',
+      sourceSignature: 'sig-test',
+      enabled: true,
+      musicGain: 0.5,
+      speechGain: 1,
+      createdAt: 1_700_000_000_000
+    };
+    writeFileSync(basePath, JSON.stringify(raw, null, 2), 'utf8');
+    const baseText = readFileSync(basePath, 'utf8');
+
+    const outPath = join(workDir, 'cvs-onto.json');
+    const result = await run('vidlyrics_compile_video_spec', {
+      spec: JSON.stringify(template.spec),
+      baseProject: basePath,
+      outPath
+    });
+    expect(result.ok).toBe(true);
+    expect(result.preserved).toMatchObject({ id: true, createdAt: true, audio: true, voiceover: true });
+
+    const baseAfter = JSON.parse(readFileSync(basePath, 'utf8')).project;
+    expect(readFileSync(basePath, 'utf8')).toBe(baseText); // non-destructive
+    const out = JSON.parse(readFileSync(outPath, 'utf8')).project;
+    expect(out.id).toBe(baseAfter.id);
+    expect(out.createdAt).toBe(baseAfter.createdAt);
+    expect(out.audio.assetId).toBe('asset-song-1');
+    expect(out.voiceover.voiceId).toBe('voice-a');
+    expect(out.lyrics.lines.length).toBe(template.spec.scenes.length);
+    expect(out.meta.title).toBe(template.spec.title); // spec title wins; --title can override
+
+    const valid = await run('vidlyrics_validate_project', { path: outPath });
+    expect(valid.ok).toBe(true);
+  });
+
+  it('rejects invalid specs and missing base files', async () => {
+    await expect(
+      runTool('vidlyrics_compile_video_spec', { spec: '{"kind":"vidlyrics.spec","scenes":"nope"}' })
+    ).rejects.toThrow(/Spec validation failed/);
+    await expect(
+      runTool('vidlyrics_compile_video_spec', { spec: JSON.stringify(template.spec), baseProject: join(workDir, 'nope-base.json') })
+    ).rejects.toThrow(/Could not read/);
+  });
+});
+
 describe('script pipeline', () => {
   it('turns a script into timed scenes and writes a project file', async () => {
     const outPath = join(workDir, 'script-project.json');
