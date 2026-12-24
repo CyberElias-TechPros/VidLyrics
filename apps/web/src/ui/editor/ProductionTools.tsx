@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useEditor } from '../../state/store';
 import { applyShots, chosenCandidate, markCandidate, planShots, setPick, withMark, treatments, type Treatment } from '../../core/director/plan';
 import { confirmWord, pendingWords } from '../../core/timing/review';
+import { shiftLineRange, snapLineRange, stretchLineRange } from '../../core/timing/bulk';
 import { seekTo } from '../../media/session';
 import type { CandidateStatus, Line, Word } from '../../core/types';
 
@@ -59,6 +60,77 @@ function WordForm({ line, word }: { line: Line; word: Word }) {
     {error && <span role="alert">{error}</span>}<button className="btn btn-sm btn-primary" onClick={save}>Confirm word timing</button></>;
 }
 
+/** Region operations over a From/To line range (product gap: bulk timing tools). */
+function BulkTiming({ lines }: { lines: Line[] }) {
+  const commit = useEditor(s => s.commit), notify = useEditor(s => s.notify);
+  const [from, setFrom] = useState(0);
+  const [to, setTo] = useState(0);
+  const [shiftMs, setShiftMs] = useState('100');
+  const [scalePct, setScalePct] = useState('110');
+  const [snapOn, setSnapOn] = useState(false);
+  const [bpm, setBpm] = useState('120');
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const last = Math.max(0, lines.length - 1);
+  const fromIdx = Math.min(from, last), toIdx = Math.min(to, last);
+  const parse = (raw: string, label: string, min: number, max: number): number => {
+    const value = Number(raw);
+    if (!raw.trim() || !Number.isFinite(value) || value < min || value > max) {
+      throw new Error(`${label} must be between ${min} and ${max}.`);
+    }
+    return value;
+  };
+  const run = (label: string, edit: () => ReturnType<typeof shiftLineRange>) => {
+    try {
+      const result = edit();
+      if (result.changed) {
+        commit(label, p => ({ ...p, lyrics: { ...p.lyrics, lines: result.lines } }));
+        notify({ kind: 'success', title: label, detail: result.message });
+      }
+      setStatus(result.message);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setStatus('');
+    }
+  };
+  const optionLabel = (l: Line, i: number) => `${i + 1}. ${l.text.slice(0, 40) || '(empty line)'}`;
+  return <div className="ed-bulk-timing" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(148,163,184,0.2)' }}>
+    <strong>Bulk timing</strong>
+    <span className="ed-hint"> Shift, stretch or snap a range of lines in one undoable step. Locked lines are never changed — keep them outside the range.</span>
+    <div className="ed-generation-controls">
+      <label className="ed-field">From line<select className="ed-select" value={String(fromIdx)} onChange={e => setFrom(Number(e.target.value))}>
+        {lines.map((l, i) => <option key={l.id} value={String(i)}>{optionLabel(l, i)}</option>)}
+      </select></label>
+      <label className="ed-field">To line<select className="ed-select" value={String(toIdx)} onChange={e => setTo(Number(e.target.value))}>
+        {lines.map((l, i) => <option key={l.id} value={String(i)}>{optionLabel(l, i)}</option>)}
+      </select></label>
+    </div>
+    <div className="ed-generation-controls">
+      <label className="ed-field">Shift (ms)<input className="ed-input" type="number" step="50" min="-5000" max="5000" value={shiftMs} onChange={e => setShiftMs(e.target.value)} /></label>
+      <button className="btn btn-sm btn-ghost" onClick={() => run('Shift word timings', () => {
+        const delta = parse(shiftMs, 'Shift', -5000, 5000);
+        return shiftLineRange(lines, fromIdx, toIdx, delta);
+      })}>Shift selection</button>
+      <label className="ed-field">Stretch (%)<input className="ed-input" type="number" step="5" min="50" max="200" value={scalePct} onChange={e => setScalePct(e.target.value)} /></label>
+      <button className="btn btn-sm btn-ghost" onClick={() => run('Stretch timing region', () => {
+        const scale = parse(scalePct, 'Stretch', 50, 200) / 100;
+        return stretchLineRange(lines, fromIdx, toIdx, scale);
+      })}>Stretch selection</button>
+    </div>
+    <div className="ed-generation-controls">
+      <label><input type="checkbox" checked={snapOn} onChange={e => setSnapOn(e.target.checked)} /> Snap to beat grid</label>
+      <label className="ed-field">BPM<input className="ed-input" type="number" min="60" max="200" step="1" value={bpm} disabled={!snapOn} onChange={e => setBpm(e.target.value)} /></label>
+      <button className="btn btn-sm btn-ghost" disabled={!snapOn} onClick={() => run('Snap timings to beat grid', () => {
+        const value = parse(bpm, 'BPM', 60, 200);
+        return snapLineRange(lines, fromIdx, toIdx, value);
+      })}>Snap selection</button>
+    </div>
+    {error && <span role="alert">{error}</span>}
+    <span role="status" className="ed-hint">{status}</span>
+  </div>;
+}
+
 export function TimingReview() {
   const p = useEditor(s => s.project), select = useEditor(s => s.setSelection);
   const pending = useMemo(() => pendingWords(p.lyrics.lines), [p.lyrics.lines]);
@@ -75,5 +147,6 @@ export function TimingReview() {
     <span className="ed-hint">{pending.length} estimated or low-confidence words. Review against the track before export.</span>
     <button className="btn btn-sm btn-ghost" disabled={!pending.length} onClick={review}>{target ? 'Next uncertain word' : 'Review uncertain timings'}</button>
     {target && <WordForm key={`${target.word.id}:${target.word.start}:${target.word.end}`} {...target} />}
+    <BulkTiming lines={p.lyrics.lines} />
   </section>;
 }

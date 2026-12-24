@@ -39,7 +39,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | --- | --- | --- |
 | Tap-sync, auto-timing, Whisper, transcript matching, confidence heat | ✅ | Existing core. |
 | Word-level review + clamping repairs | ✅ | Existing, audited. |
-| Bulk timing tools (shift selection, stretch region, beat-grid snap toggle) | 🟡 | Zoom + nudge exist; region operations would speed up long tracks. |
+| Bulk timing tools (shift selection, stretch region, beat-grid snap toggle) | ✅ | Zoom + nudge exist; the timing step now has a Bulk timing block: From/To line range, signed shift (ms), stretch (%), and a beat-grid snap toggle with BPM — one undoable commit each, locked lines refused, neighbour collisions reported instead of silently overlapping (ripple-along is a possible iteration). |
 | Show a persistent "pending low-confidence words" counter outside Timing | ✅ | The workflow guide now counts on every step and shows an amber **"N words to review"** chip whenever the count is nonzero and you are not already on Timing (storyboards excluded); clicking it opens the word timing review — e2e-covered in `studio-discovery.spec.ts`. |
 
 ## 4. Design
