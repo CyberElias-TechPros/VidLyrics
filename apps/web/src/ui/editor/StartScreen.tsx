@@ -17,6 +17,8 @@ interface StarterCard {
   title: string;
   description: string;
   cta: string;
+  /** Example input shown on the card — answers "I don't know what to type". */
+  hint: string;
   primary?: boolean;
   icon: ReactNode;
 }
@@ -27,6 +29,7 @@ const CARDS: StarterCard[] = [
     title: 'Music video',
     description: 'Turn a song and its lyrics into a synchronised lyric video.',
     cta: 'Import a song',
+    hint: 'e.g. lyrics with [Verse] / [Chorus] tags',
     primary: true,
     icon: (
       <>
@@ -41,6 +44,7 @@ const CARDS: StarterCard[] = [
     title: 'Script video',
     description: 'Turn a written script into timed scenes with optional narration.',
     cta: 'Paste a script',
+    hint: "e.g. \"The door creaked open. Nobody was there.\"",
     icon: (
       <>
         <path d="M5 6h14M5 12h14M5 18h9" />
@@ -52,6 +56,7 @@ const CARDS: StarterCard[] = [
     title: 'Storyboard',
     description: 'Build your video scene by scene, with artwork and motion.',
     cta: 'Start a storyboard',
+    hint: 'e.g. Scene 1 — city skyline at dusk',
     icon: (
       <>
         <rect x="3.5" y="5" width="7" height="6" rx="1" />
@@ -66,6 +71,7 @@ const CARDS: StarterCard[] = [
     title: 'Video as Code',
     description: 'Create programmable videos from a JSON specification or template.',
     cta: 'Open a template',
+    hint: 'e.g. {"scenes": [{"text": "My scene", "duration": 3}]}',
     icon: (
       <>
         <path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
@@ -103,6 +109,7 @@ export function StartScreen({ onStarter, onContinue, onExample, onOpenFile, busy
             <span className="ed-start-card-title">{card.title}</span>
             <span className="ed-start-card-desc">{card.description}</span>
             <span className="ed-start-card-cta">{card.cta}</span>
+            <span className="ed-start-card-hint">{card.hint}</span>
           </button>
         ))}
       </div>

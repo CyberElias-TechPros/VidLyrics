@@ -1406,7 +1406,7 @@
   appearance: none;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas: 'icon title' 'desc desc' 'cta cta';
+  grid-template-areas: 'icon title' 'desc desc' 'cta cta' 'hint hint';
   align-items: center;
   gap: 4px 10px;
   padding: 14px;
@@ -1443,6 +1443,16 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+.ed-start-card-hint {
+  grid-area: hint;
+  margin-top: 4px;
+  color: var(--text-dim);
+  opacity: 0.8;
+  font-family: var(--font-mono);
+  font-size: var(--step--3);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .ed-start-secondary { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 
