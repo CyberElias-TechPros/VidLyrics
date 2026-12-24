@@ -19,7 +19,7 @@ Ship one canonical policy on all responses (`vercel.json`, mirrored in
 | Directive | Value | Evidence |
 | --- | --- | --- |
 | `default-src` | `'self'` | No third-party resources of any kind. |
-| `script-src` | `'self' 'wasm-unsafe-eval'` + 2 sha256 | Built `index.html` has **zero inline executable scripts** (one external module + one JSON-LD data block). Audio decoders, Whisper, Piper and ONNX run as WASM → `'wasm-unsafe-eval'` is mandatory. The hashes are the dev-only react-refresh preamble and the JSON-LD block (byte-identical in dev and prod builds — verified). |
+| `script-src` | `'self' 'wasm-unsafe-eval' blob:` + 2 sha256 | Built `index.html` has **zero inline executable scripts** (one external module + one JSON-LD data block). Audio decoders, Whisper, Piper and ONNX run as WASM → `'wasm-unsafe-eval'` is mandatory. `blob:` is required because ONNX Runtime's pthread bootstrap calls `importScripts('blob:…')` inside a worker — `importScripts` is governed by `script-src`, not `worker-src`, and without `blob:` local speech generation fails with `NetworkError: … script at 'blob:…' failed to load` (observed in the speech release check after the initial CSP rollout; `worker-src 'self' blob:` alone does not cover it). The hashes are the dev-only react-refresh preamble and the JSON-LD block (byte-identical in dev and prod builds — verified). |
 | `style-src` | `'self' 'unsafe-inline'` | React inline `style=` attributes are used throughout the editor. |
 | `img-src` | `'self' data: blob:` | File previews are blob object URLs; `data:` covers generated SVG/data URIs. |
 | `media-src` | `'self' blob: data:` | Audio playback/export uses blob URLs. |

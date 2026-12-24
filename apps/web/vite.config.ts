@@ -20,7 +20,7 @@ const COOP_COEP = {
 // The canonical copy lives in apps/web/vercel.json and public/_headers —
 // apps/web/tests/securityHeaders.test.ts fails CI if the copies drift.
 const CSP =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk=' 'sha256-INNyz0gyy1CUN2rbJQcJKgXQ+wEgS09dAIE6ptYFNHU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk=' 'sha256-INNyz0gyy1CUN2rbJQcJKgXQ+wEgS09dAIE6ptYFNHU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 // Dev only: the HMR websocket is ws:// (a different origin from http://), so
 // 'self' does not cover it. Production never sees this variant.

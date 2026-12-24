@@ -812,7 +812,7 @@ export function Editor() {
           className="btn btn-sm btn-ghost ed-hide-mobile"
           type="button"
           onClick={() => setShowPalette(true)}
-          aria-label="Command palette (⌘K)"
+          aria-label="Command palette ⌘K"
           title="Command palette (Ctrl/⌘ + K)"
         >⌘K</button>
 

@@ -34,7 +34,7 @@ the agent plugin (`plugins/agent`) and the native render runner
 | Threat | Attack path | Control |
 | --- | --- | --- |
 | Malicious project/spec/lyric file | User opens a crafted `.json`/`.vidlyricsbundle`/`.lrc` | Zod schema validation + format-version migration before use (`validateProject`, `loadProjectJson`); render runner refuses oversized (>20 MiB) projects; CLI tools validate before writing. |
-| Stored/reflected XSS via user text | Lyrics, titles, file names rendered in the DOM | React text escaping (no `dangerouslySetInnerHTML` for user content) + CSP `script-src 'self'` without `unsafe-inline` as the backstop; injected markup cannot execute or beacon (`connect-src 'self'`). |
+| Stored/reflected XSS via user text | Lyrics, titles, file names rendered in the DOM | React text escaping (no `dangerouslySetInnerHTML` for user content) + CSP `script-src 'self' … blob:` without `unsafe-inline`/`unsafe-eval` as the backstop (`blob:` exists only for ONNX Runtime's worker `importScripts` bootstrap and gives an injected string no way to reach it without a prior script primitive); injected markup cannot execute or beacon (`connect-src 'self'`). |
 | Clickjacking / framing | Studio embedded in a hostile page | `frame-ancestors 'none'` + COOP. |
 | Cross-origin isolation abuse | COOP/COEP removal weakening SAB paths | COOP/COEP/CORP headers verified in `vercel.json`, `_headers` and vite dev/preview; asserted by `securityHeaders.test.ts`. |
 | Supply chain (npm) | Malicious/broken dependency | Lockfile, `npm audit` gate in CI, grouped majors recorded in ADR-0002, no runtime CDN scripts (CSP makes a CDN script impossible). |

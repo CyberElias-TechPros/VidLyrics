@@ -63,6 +63,10 @@ describe('security headers', () => {
     expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
     expect(scriptSrc).not.toContain('data:');
+    // ONNX Runtime's pthread bootstrap runs importScripts(blob:…) inside a
+    // worker; importScripts is governed by script-src (worker-src does not
+    // cover it) — removing blob: silently breaks local speech generation.
+    expect(scriptSrc).toContain('blob:');
   });
 
   it('still ships COOP/COEP isolation next to the CSP in production', () => {
