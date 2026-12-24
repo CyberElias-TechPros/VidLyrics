@@ -28,7 +28,12 @@ async function scan(page: Page, context: string): Promise<void> {
   }
 
   const summary = blocking
-    .map((violation) => `${violation.id} (${violation.impact}) ×${violation.nodes.length}: ${violation.help}`)
+    .map((violation) => {
+      const nodes = violation.nodes
+        .map((node) => `      - ${node.target.join(' ')} :: ${node.failureSummary?.replace(/\n/g, ' ') ?? ''}`)
+        .join('\n');
+      return `  ${violation.id} (${violation.impact}) ×${violation.nodes.length}: ${violation.help}\n${nodes}`;
+    })
     .join('\n');
   expect(summary, `${context}: critical/serious axe violations`).toBe('');
 }
