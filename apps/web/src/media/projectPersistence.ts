@@ -1,6 +1,7 @@
 import { useEditor } from '../state/store';
 import { StorageQuotaError } from '../storage/idb';
 import { createSerialExecutor, ProjectConflictError, saveProject } from '../storage/projectRepo';
+import { appendRevisionEntry, readRevisionLog, REVISION_LOG_KEY, writeRevisionLog } from '../storage/revisionLog';
 
 /** Keep saves ordered within one tab; the repository guards order across tabs. */
 export const queueProjectWrite = createSerialExecutor();
@@ -20,6 +21,16 @@ export function persist(): Promise<boolean> {
         lastSavedAt: savedAt,
         saveIssue: null
       } : current);
+      // Best-effort save history for the Projects dialog; never fails the save.
+      try {
+        writeRevisionLog(appendRevisionEntry(
+          readRevisionLog(localStorage.getItem(REVISION_LOG_KEY)),
+          id,
+          { at: savedAt, scenes: project.lyrics.lines.length }
+        ));
+      } catch {
+        // localStorage unavailable (storage blocked) — history is advisory.
+      }
       return true;
     } catch (error) {
       const detail = error instanceof StorageQuotaError
