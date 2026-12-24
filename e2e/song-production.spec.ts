@@ -142,7 +142,7 @@ test('style presets export to a share file and import back without overwriting',
   (await chooser).setFiles(exported!);
   await expect(page.getByText('Imported 1 style')).toBeVisible();
   const options = page.getByLabel('Saved style').locator('option');
-  await expect(options).toHaveCount(2);
+  await expect(options).toHaveCount(3); // placeholder + original + imported copy
   await expect(options.filter({ hasText: 'Shareable style (imported)' })).toHaveCount(1);
   await expect(options.filter({ hasText: /^Shareable style$/ })).toHaveCount(1);
 });
