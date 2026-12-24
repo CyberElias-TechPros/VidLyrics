@@ -65,7 +65,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | --- | --- | --- |
 | Autosave, revision recovery, tab-lock, portable bundles, portable-project Android import | ✅ | Existing, tested. |
 | Cloud sync / accounts | ⚪ | Deliberate: local-first is the product promise (privacy page, offline tests). Portable backup is the sync mechanism. |
-| Version history UI beyond "previous revision as a copy" | 🟡 | Timeline of revisions in the Projects dialog would reduce anxiety. |
+| Version history UI beyond "previous revision as a copy" | ✅ | Shipped: Projects dialog shows a per-project autosave history (`vidlyrics.revision-log.v1`, best-effort localStorage timeline with scene counts) plus the existing single-slot “Open previous revision as a copy” restore — the log records when edits happened; deep restore stays explicit. |
 | Cross-project asset library (shared images/audio across projects) | 🟡 | Asset records are per-project with reference-aware cleanup; a library needs ref-counting design. |
 | Undo beyond session (persist history across reload) | ⚪ → 🟡 | History is session-scoped by design; revision copies cover recovery. |
 

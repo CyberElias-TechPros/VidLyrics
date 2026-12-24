@@ -34,6 +34,7 @@ import {
   setLoopRegion, clearLoopRegion, projectTimelineDurationUs, pausePlayback
 } from '../../media/session';
 import { listProjects } from '../../storage/projectRepo';
+import { readRevisionLog, revisionEntries, REVISION_LOG_KEY, type RevisionLog } from '../../storage/revisionLog';
 import { flushBeforeLeaving } from '../../media/projectPersistence';
 import { requestPersistentStorage } from '../../storage/idb';
 import { useEvent, useHotkeys, useModifierHotkeys, usePrefersReducedMotion } from '../../lib/hooks';
@@ -140,6 +141,7 @@ export function Editor() {
     if (frameReview && !showFrameReview) setFrameReview(null);
   }, [frameReview, showFrameReview]);
   const [showProjects, setShowProjects] = useState(false);
+  const [revisionLog, setRevisionLog] = useState<RevisionLog>({});
   const [confirmReopen, setConfirmReopen] = useState<Project | null>(null);
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
   const [composerDraftState, setComposerDraftState] = useState({ projectId: project.id, value: '' });
@@ -530,6 +532,7 @@ export function Editor() {
   const openProjects = async () => {
     setPendingProjectDeleteId(null);
     setShowProjects(true);
+    setRevisionLog(readRevisionLog(localStorage.getItem(REVISION_LOG_KEY)));
     try { setProjects(await listProjects()); }
     catch { store.notify({ kind: 'error', title: 'Projects could not be read', detail: 'Check that this browser permits local storage.' }); }
   };
@@ -1210,6 +1213,29 @@ export function Editor() {
                   {p.previousSavedAt ? <button className="btn btn-sm btn-ghost" type="button" style={{ gridColumn: '1 / -1', justifySelf: 'start' }}
                     title={`Saved ${new Date(p.previousSavedAt).toLocaleString()}`} disabled={!!store.projectTransfer}
                     onClick={async () => { if (await openRecoveryCopy(p.id)) setShowProjects(false); }}>Open previous revision as a copy</button> : null}
+                  {(() => {
+                    const entries = revisionEntries(revisionLog, p.id);
+                    if (!entries.length) return null;
+                    return (
+                      <details className="ed-revision-history" style={{ gridColumn: '1 / -1' }}>
+                        <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#94a3b8' }}>
+                          History · {entries.length} save{entries.length === 1 ? '' : 's'}
+                        </summary>
+                        <ul style={{ margin: '6px 0 0', paddingLeft: 18, listStyle: 'disc' }}>
+                          {entries.map((entry, index) => (
+                            <li key={`${entry.at}-${index}`} style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.7 }}>
+                              {new Date(entry.at).toLocaleString()} · {entry.scenes} scene{entry.scenes === 1 ? '' : 's'}
+                            </li>
+                          ))}
+                        </ul>
+                        {p.previousSavedAt ? (
+                          <p style={{ margin: '6px 0 0', fontSize: 11, color: '#94a3b8' }}>
+                            The previous revision ({new Date(p.previousSavedAt).toLocaleString()}) can be restored with “Open previous revision as a copy”.
+                          </p>
+                        ) : null}
+                      </details>
+                    );
+                  })()}
                   {pendingProjectDeleteId === p.id ? (
                     <div className="ed-banner" data-kind="warning" role="alert" style={{ gridColumn: '1 / -1', textAlign: 'left' }}>
                       <strong>Delete “{p.title}” from this browser?</strong>
