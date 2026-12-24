@@ -58,7 +58,7 @@ function runWorker<M extends { id: string; type: string; message?: string }, R>(
     const abort = () => fail(signal.reason);
     if (signal.aborted) { abort(); return; }
     signal.addEventListener('abort', abort, { once: true });
-    worker.onerror = event => fail(new Error(event.message || failed));
+    worker.onerror = event => fail(new Error(event.message || `${event.filename || 'worker'}:${event.lineno || 0} — ${failed}`));
     worker.onmessageerror = () => fail(new Error(failed));
     worker.onmessage = (event: MessageEvent<M>) => {
       const message = event.data;

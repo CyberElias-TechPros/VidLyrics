@@ -686,10 +686,10 @@ export function Editor() {
       onDragLeave={() => setDragOver(false)}
       onDrop={onDrop}
     >
-      <input ref={audioInputRef} type="file" accept="audio/*,video/*,application/octet-stream,.mp3,.mp2,.wav,.flac,.m4a,.m4b,.aac,.ogg,.opus,.aiff,.aif,.aifc,.caf,.amr,.gsm,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it,.mpa,.m1a,.m2a,.mkv,.mka,.avi,.mov,.m4v,.3gp,.3g2" className="sr-only" onChange={(e) => { void onAudioFiles(e.target.files); e.currentTarget.value = ''; }} />
-      <input ref={audioCueInputRef} type="file" accept="audio/*,application/octet-stream,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff,.caf,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it" className="sr-only" onChange={(e) => { void onAudioCueFiles(e.target.files); e.currentTarget.value = ''; }} />
+      <input ref={audioInputRef} type="file" accept="audio/*,video/*,application/octet-stream,.mp3,.mp2,.wav,.flac,.m4a,.m4b,.aac,.ogg,.opus,.aiff,.aif,.aifc,.caf,.amr,.gsm,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it,.mpa,.m1a,.m2a,.mkv,.mka,.avi,.mov,.m4v,.3gp,.3g2" className="sr-only" aria-label="Open audio file" onChange={(e) => { void onAudioFiles(e.target.files); e.currentTarget.value = ''; }} />
+      <input ref={audioCueInputRef} type="file" accept="audio/*,application/octet-stream,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff,.caf,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it" className="sr-only" aria-label="Open audio cue file" onChange={(e) => { void onAudioCueFiles(e.target.files); e.currentTarget.value = ''; }} />
       <input ref={projectInputRef} type="file" accept=".vidlyricsbundle,.vidlyricsproject,.vlsp,.json" aria-label="Open project file" className="sr-only" onChange={(e) => { void onProjectFiles(e.target.files); e.currentTarget.value = ''; }} />
-      <input ref={lyricInputRef} type="file" accept=".lrc,.srt,.vtt,.ass,.ssa,.txt,.json" className="sr-only" onChange={(e) => { void onLyricFiles(e.target.files); e.currentTarget.value = ''; }} />
+      <input ref={lyricInputRef} type="file" accept=".lrc,.srt,.vtt,.ass,.ssa,.txt,.json" className="sr-only" aria-label="Open lyric or subtitle file" onChange={(e) => { void onLyricFiles(e.target.files); e.currentTarget.value = ''; }} />
       <input ref={imageInputRef} type="file" accept="image/*" className="sr-only" aria-label="Background image file" onChange={(e) => { void onImageFiles(e.target.files); e.currentTarget.value = ''; }} />
 
       {/* ---------------- top bar ---------------- */}
@@ -812,7 +812,7 @@ export function Editor() {
           className="btn btn-sm btn-ghost ed-hide-mobile"
           type="button"
           onClick={() => setShowPalette(true)}
-          aria-label="Command palette"
+          aria-label="Command palette ⌘K"
           title="Command palette (Ctrl/⌘ + K)"
         >⌘K</button>
 

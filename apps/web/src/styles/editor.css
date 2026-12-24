@@ -176,7 +176,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.ed-workflow-nav button > span { font: 500 0.63rem var(--font-mono); margin-right: 2px; opacity: 0.8; }
+.ed-workflow-nav button > span::before { content: attr(data-num); font: 500 0.63rem var(--font-mono); margin-right: 2px; opacity: 0.8; }
 .ed-workflow-nav button:hover { color: var(--text); background: var(--ink-500); }
 .ed-workflow-nav button[aria-current='step'] {
   color: var(--text);

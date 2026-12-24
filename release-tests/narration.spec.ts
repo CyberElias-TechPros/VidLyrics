@@ -139,10 +139,21 @@ test('real speech from Build draft can be transcribed into an editable lyric cut
   expect(json.project.lyrics.lines[0].scene.background.kind).toBe('horizon');
 });
 
+// Console/pageerror trail: CSP blocks and worker crashes print here first,
+// and runner log archives expire — mirror the tail into CI annotations.
+const consoleTrail: string[] = [];
+test.beforeEach(async ({ page }) => {
+  consoleTrail.length = 0;
+  page.on('console', (message) => {
+    if (consoleTrail.length < 300) consoleTrail.push(`${message.type()}: ${message.text()}`);
+  });
+  page.on('pageerror', (error) => consoleTrail.push(`pageerror: ${error.message}`));
+});
+
 // Keep the visible failure stage in CI annotations even when runner log archives expire.
 test.afterEach(async ({context}, info) => {
   if (info.status === info.expectedStatus) return;
   const states = await Promise.all(context.pages().map(p => p.locator('.ed-generation-error, [role="status"], .ed-banner h3').allTextContents().catch(()=>[])));
-  const diagnostic = `${info.title}: ${info.error?.message ?? info.status} Visible states: ${states.flat().join('; ')}`;
+  const diagnostic = `${info.title}: ${info.error?.message ?? info.status} Visible states: ${states.flat().join('; ')} Console: ${consoleTrail.slice(-40).join(' | ')}`;
   console.error(`::error title=Speech release check::${diagnostic.replace(/%/g,'%25').replace(/\r/g,'%0D').replace(/\n/g,'%0A')}`);
 });

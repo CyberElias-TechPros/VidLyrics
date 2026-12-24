@@ -63,6 +63,41 @@ describe('security headers', () => {
     expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
     expect(scriptSrc).not.toContain('data:');
+    // ONNX Runtime's pthread bootstrap runs importScripts(blob:…) inside a
+    // worker; importScripts is governed by script-src (worker-src does not
+    // cover it) — removing blob: silently breaks local speech generation.
+    expect(scriptSrc).toContain('blob:');
+  });
+
+  it('scopes the unsafe-eval exemption to transcription assets only', () => {
+    const expectedWorkerCsp = vercel.replace(
+      "script-src 'self' 'wasm-unsafe-eval' blob:",
+      "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob:"
+    );
+    expect(expectedWorkerCsp, 'global CSP must contain the strict script-src').not.toBe(vercel);
+    expect(vercel).not.toContain("'unsafe-eval'"); // page policy stays strict
+
+    // vercel.json: dedicated block for the transcription worker + whisper chunks
+    const config = JSON.parse(readFileSync(join(repoRoot, 'apps/web/vercel.json'), 'utf8')) as {
+      headers: { source: string; headers: { key: string; value: string }[] }[];
+    };
+    const workerBlock = config.headers.find((block) => block.source.includes('transcribe'));
+    expect(workerBlock, 'vercel.json must exempt transcription assets').toBeDefined();
+    const workerCsp = workerBlock!.headers.find((entry) => entry.key === 'Content-Security-Policy');
+    expect(workerCsp?.value).toBe(expectedWorkerCsp);
+
+    // public/_headers: every CSP line after the global one is the eval variant
+    const headersText = readFileSync(join(repoRoot, 'apps/web/public/_headers'), 'utf8');
+    const allCopies = [...headersText.matchAll(/^\s*Content-Security-Policy: (.+)$/gm)].map((m) => m[1]!);
+    expect(allCopies.length).toBeGreaterThanOrEqual(3); // global + 2 worker rules
+    expect(allCopies[0]).toBe(vercel);
+    for (const copy of allCopies.slice(1)) expect(copy).toBe(expectedWorkerCsp);
+
+    // vite dev/preview derive their eval variants from the canonical constants
+    const viteText = readFileSync(join(repoRoot, 'apps/web/vite.config.ts'), 'utf8');
+    expect(/const CSP_EVAL = CSP\.replace\(/.test(viteText)).toBe(true);
+    expect(/const CSP_DEV_EVAL = CSP_DEV\.replace\(/.test(viteText)).toBe(true);
+    expect(/const EVAL_EXEMPT_ASSET = \/transcribe\\\.worker\[.-\]\|whisper-node\//.test(viteText)).toBe(true);
   });
 
   it('still ships COOP/COEP isolation next to the CSP in production', () => {

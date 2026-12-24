@@ -20,7 +20,7 @@ const COOP_COEP = {
 // The canonical copy lives in apps/web/vercel.json and public/_headers —
 // apps/web/tests/securityHeaders.test.ts fails CI if the copies drift.
 const CSP =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk=' 'sha256-INNyz0gyy1CUN2rbJQcJKgXQ+wEgS09dAIE6ptYFNHU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk=' 'sha256-INNyz0gyy1CUN2rbJQcJKgXQ+wEgS09dAIE6ptYFNHU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 // Dev only: the HMR websocket is ws:// (a different origin from http://), so
 // 'self' does not cover it. Production never sees this variant.
@@ -29,20 +29,57 @@ const CSP_DEV = CSP.replace(
   "connect-src 'self' ws://127.0.0.1:5173 ws://localhost:5173;"
 );
 
-const SECURITY_HEADERS = { ...COOP_COEP, 'Content-Security-Policy': CSP };
-const SECURITY_HEADERS_DEV = { ...COOP_COEP, 'Content-Security-Policy': CSP_DEV };
+// Whisper's Emscripten/Embind glue (@fugood/node-whisper-wasm) builds its
+// async invoker with `new Function(...)` on every call — transcription cannot
+// run under a no-eval policy. The exemption is scoped to the transcription
+// worker and its whisper chunks (matched below): that context has no DOM, and
+// connect-src 'self' still blocks exfiltration. The page keeps the strict
+// policy; apps/web/tests/securityHeaders.test.ts pins both sides and the
+// byte-identical production copies (vercel.json / public/_headers).
+const EVAL_EXEMPT_SCRIPT_SRC = "script-src 'self' 'wasm-unsafe-eval' blob:";
+const CSP_EVAL = CSP.replace(
+  EVAL_EXEMPT_SCRIPT_SRC,
+  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob:"
+);
+const CSP_DEV_EVAL = CSP_DEV.replace(
+  EVAL_EXEMPT_SCRIPT_SRC,
+  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob:"
+);
+// transcribe.worker (dev .ts / prod -hash.js) plus whisper-node and its
+// .threads sibling — all execute inside the transcription worker's context.
+const EVAL_EXEMPT_ASSET = /transcribe\.worker[.-]|whisper-node/;
+
+function securityHeaderMiddleware(csp: string, evalCsp: string) {
+  return (req: { url?: string }, res: { setHeader(key: string, value: string): void }, next: () => void): void => {
+    const policy = EVAL_EXEMPT_ASSET.test(req.url ?? '') ? evalCsp : csp;
+    for (const [key, value] of Object.entries({ ...COOP_COEP, 'Content-Security-Policy': policy })) {
+      res.setHeader(key, value);
+    }
+    next();
+  };
+}
+
+// configureServer / configurePreviewServer are plugin hooks (not config keys).
+const securityHeadersPlugin = () => ({
+  name: 'vidlyrics-security-headers',
+  configureServer(server: { middlewares: { use(fn: ReturnType<typeof securityHeaderMiddleware>): void } }) {
+    server.middlewares.use(securityHeaderMiddleware(CSP_DEV, CSP_DEV_EVAL));
+  },
+  configurePreviewServer(server: { middlewares: { use(fn: ReturnType<typeof securityHeaderMiddleware>): void } }) {
+    server.middlewares.use(securityHeaderMiddleware(CSP, CSP_EVAL));
+  }
+});
 
 export default defineConfig({
-  plugins: [react(), offlineShell()],
+  plugins: [react(), offlineShell(), securityHeadersPlugin()],
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
   server: {
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
-    headers: SECURITY_HEADERS_DEV,
     proxy: { '/api': { target: 'http://127.0.0.1:8787', changeOrigin: true } }
   },
-  preview: { host: '0.0.0.0', port: 4173, allowedHosts: true, headers: SECURITY_HEADERS },
+  preview: { host: '0.0.0.0', port: 4173, allowedHosts: true },
   worker: { format: 'es' },
   build: {
     target: 'es2022',
