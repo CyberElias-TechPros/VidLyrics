@@ -130,7 +130,7 @@ test('style presets export to a share file and import back without overwriting',
   // Export the selected preset as a share file.
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Share file' }).click()
+    page.getByRole('button', { name: 'Share file', exact: true }).click()
   ]);
   expect(download.suggestedFilename()).toMatch(/^vidlyrics-style-.*\.json$/);
   const exported = await download.path();
