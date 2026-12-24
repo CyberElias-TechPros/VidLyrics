@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StartScreen } from '../src/ui/editor/StartScreen';
+import { CommandPalette } from '../src/ui/editor/CommandPalette';
+import { searchCommands, type CommandDef } from '../src/ui/editor/commandRegistry';
+
+/**
+ * Server-render smoke tests for the redesigned studio surfaces. They run in
+ * the node environment (no DOM) and exist to catch broken markup, missing
+ * props and regressions in the accessible structure the e2e suite relies on.
+ */
+
+describe('StartScreen', () => {
+  const render = () => renderToStaticMarkup(createElement(StartScreen, {
+    onStarter: () => undefined,
+    onContinue: () => undefined,
+    onExample: () => undefined,
+    onOpenFile: () => undefined
+  }));
+
+  it('renders the decision-light heading and guidance', () => {
+    const html = render();
+    expect(html).toContain('What would you like to create?');
+    expect(html).toContain('id="ed-start"');
+    expect(html).toContain('rendering happen on this device');
+  });
+
+  it('renders exactly the four starters as cards with stable hooks', () => {
+    const html = render();
+    for (const id of ['music', 'script', 'storyboard', 'code']) {
+      expect(html).toContain(`data-starter="${id}"`);
+    }
+    expect(html.match(/ed-start-card"/g)).toHaveLength(4);
+    expect(html).toContain('Music video');
+    expect(html).toContain('Script video');
+    expect(html).toContain('Storyboard');
+    expect(html).toContain('Video as Code');
+  });
+
+  it('renders the project-level secondary actions', () => {
+    const html = render();
+    expect(html).toContain('Continue a project');
+    expect(html).toContain('Try a song demo');
+    expect(html).toContain('Open project file');
+  });
+
+  it('disables starters while a transfer is running', () => {
+    const html = renderToStaticMarkup(createElement(StartScreen, {
+      onStarter: () => undefined,
+      onContinue: () => undefined,
+      onExample: () => undefined,
+      onOpenFile: () => undefined,
+      busy: true
+    }));
+    expect(html).toContain('disabled=""');
+  });
+});
+
+describe('CommandPalette', () => {
+  const commands: CommandDef[] = [
+    { id: 'export.open', group: 'Export', title: 'Export video', hint: 'Render MP4', run: () => undefined },
+    { id: 'timing.tap', group: 'Timing', title: 'Tap-sync lines', run: () => undefined }
+  ];
+
+  it('renders ranked commands grouped by their category', () => {
+    const html = renderToStaticMarkup(createElement(CommandPalette, { commands, onClose: () => undefined }));
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-label="Command palette"');
+    expect(html).toContain('Export video');
+    expect(html).toContain('Tap-sync lines');
+    expect(html).toContain('>Export<');
+    expect(html).toContain('>Timing<');
+    expect(html).toContain('role="listbox"');
+    expect(html).toContain('role="option"');
+  });
+
+  it('keeps the input labelled for screen readers', () => {
+    const html = renderToStaticMarkup(createElement(CommandPalette, { commands, onClose: () => undefined }));
+    expect(html).toContain('for="ed-palette-input"');
+    expect(html).toContain('id="ed-palette-input"');
+  });
+});
+
+describe('palette command list (integration)', () => {
+  it('excludes disabled commands from search results', () => {
+    const list: CommandDef[] = [
+      { id: 'a', group: 'View', title: 'Switch to Pro', enabled: () => false, run: () => undefined },
+      { id: 'b', group: 'View', title: 'Switch to Beginner', run: () => undefined }
+    ];
+    expect(searchCommands(list, 'switch').map((c) => c.id)).toEqual(['b']);
+  });
+});

@@ -1,4 +1,4 @@
-import { showOtherStarters } from './helpers/starters';
+import { showOtherStarters, studioButton } from './helpers/starters';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -12,7 +12,7 @@ function track() {
 }
 test('song → corrected repeated lyric → directed scenes → reopen → narrated-free MP4 with original track', async ({ page, browser }, info) => {
   test.setTimeout(60_000);
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const button = (name: string) => studioButton(page, name);
   const workflow = page.getByRole('region', { name: 'Production workflow' });
   await page.goto('/app');
   const buffer = track();
@@ -120,7 +120,7 @@ test('song → corrected repeated lyric → directed scenes → reopen → narra
 test('a saved style survives reload and applies to another project without changing its scenes', async({page})=>{
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.locator('.ed-start-paths').getByRole('button',{name:'Video as code',exact:true}).click();
+  await studioButton(page, 'Video as code').click();
   await page.getByRole('tab',{name:'design',exact:true}).click();
   await page.getByText('My style presets',{exact:true}).click();
   await page.getByLabel('Style name').fill('Tour titles');

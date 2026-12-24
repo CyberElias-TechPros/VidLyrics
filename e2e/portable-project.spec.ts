@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
+import { openProjectMenu, studioButton } from './helpers/starters';
 import { expect, test, type Page } from '@playwright/test';
 import { readProjectBundle } from '../apps/web/src/media/projectBundle';
 import { encodeWav } from '../apps/web/src/media/export/encoder';
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const button = (page: Page, name: string) => studioButton(page, name);
 const picker = (page: Page) => page.getByLabel('Open project file', { exact: true });
 const cover = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGM4r2yKFTEMLQkA9+xJwfnAXpcAAAAASUVORK5CYII=', 'base64');
 
@@ -54,6 +55,7 @@ test('portable download reopens with audio and artwork in a clean browser and su
     await expect(restored.getByRole('heading', { name: 'Re-link your audio' })).toHaveCount(0);
     await context.setOffline(false);
     await restored.reload();
+    await openProjectMenu(restored);
     await button(restored, 'Projects').click();
     const library = restored.getByRole('dialog', { name: 'Projects' });
     await expect(library).toContainText('A separate old cut');
@@ -92,6 +94,7 @@ test('a damaged bundle leaves the current cut and project library untouched', as
   await expect(page.getByText('Could not open that project', { exact: true })).toBeVisible();
   await expect(page.getByText(/Media bytes do not match/)).toBeVisible();
   await expect(page.getByLabel('Project title')).toHaveValue('Keep this local edit');
+  await openProjectMenu(page);
   await button(page, 'Projects').click();
   await expect(page.getByRole('dialog', { name: 'Projects' })).not.toContainText('Offline handoff');
 });

@@ -1,0 +1,132 @@
+# VidLyrics — product gap analysis
+
+**Question:** what is missing, in any area, for VidLyrics to completely work and give every class of user what they need?
+
+This document inventories the gaps found by auditing the codebase, the existing audits (`ui-ux-audit.md`, `creative-engine-audit.md`) and the approved redesign spec. Each gap is marked:
+
+- ✅ **Implemented this branch** — code + tests landed here.
+- 🟡 **Recommended next** — required for the product to feel complete; sequenced below.
+- ⚪ **Deliberately out of scope** — would change the product's identity or promises; listed so the trade-off is explicit.
+
+---
+
+## 1. Discovery & onboarding (first 5 minutes)
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| The app exposed ~15 toolbar decisions before the first edit | ✅ | Header reorganised into Project menu / Add menu / Export; see `redesign-spec.md`. |
+| Empty state was a flat button stack, not a decision | ✅ | `StartScreen.tsx`: four starters → one engine. |
+| No way to find hidden features (tap-sync, transcription, frame review…) | ✅ | Command palette (`Ctrl/⌘ K`), ~38 ranked commands. |
+| No guided first project (checklist: import → lyrics → timing → export) | 🟡 | Beginner mode + workflow bar are close; a one-time 4-step tour (dismissible, stored in `project.ui`) would close it. |
+| Sample content discoverability (demo, CC0 Moonbot, templates) | 🟡 | Demo exists (`?demo=song`); surface "Try an example" with 2–3 examples in a Templates gallery inside the Project menu. |
+| Onboarding for local-first storage risk ("Saved locally ≠ backed up") | ✅ | Status pill detail, Project menu note, existing backup reminder (e2e-covered). |
+
+## 2. Creation flows (user stories)
+
+| User story | Status | Notes |
+| --- | --- | --- |
+| "I have a song and lyrics → lyric video" | ✅ complete flow | Import → composer/import/transcription → timing → design → export. |
+| "I have a script → narrated video" | ✅ complete flow | Script → scenes → Piper narration → design → export. |
+| "I have artwork → storyboard/cartoon" | ✅ current scope | Scene starters, sprites, presets, simple motion. Rigging/lip-sync explicitly out of scope (documented). |
+| "I can write JSON → programmatic video" | ✅ complete flow | Spec editor, templates, validation, compile; now also via agent plugin. |
+| "I don't know what to type" — starter prompts per path | 🟡 | Per-card example snippets ("Paste your lyrics here" → loads sample text) would help. |
+| Script pacing preview before building scenes (WPM estimate vs audio length) | ✅ | Split-by/WPM controls plus a live estimate (`estimateScriptPace`): scene count, duration at the chosen WPM, and over/under-run vs the linked track, rendered in the composer. |
+| Multi-song / re-edits with a different track (re-link keeps timing today) | 🟡 | Re-link by content hash exists; "replace track and re-match cues" wizard does not. |
+
+## 3. Timing
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Tap-sync, auto-timing, Whisper, transcript matching, confidence heat | ✅ | Existing core. |
+| Word-level review + clamping repairs | ✅ | Existing, audited. |
+| Bulk timing tools (shift selection, stretch region, beat-grid snap toggle) | 🟡 | Zoom + nudge exist; region operations would speed up long tracks. |
+| Show a persistent "pending low-confidence words" counter outside Timing | 🟡 | Workflow bar shows it on the Timing step only. |
+
+## 4. Design
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Themes, typography, karaoke, backgrounds, effects, audio layers, energy map, director presets, style library | ✅ | Existing. |
+| Preset sharing (export/import style presets as files) | 🟡 | Presets are browser-local; a `.json` share file is small work with big community value. |
+| Per-scene effect keyframe editing beyond current tracks | ⚪ → 🟡 | Keyframe tracks exist; a visual curve editor is nice-to-have, not blocking. |
+
+## 5. Preview & export
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Frame review, proof render, aspect crop check, codec preflight | ✅ | Existing + audited. |
+| Export as a **delivery centre** (video / audio / subtitles / specs / backup grouped, preflight summary, progress with ETA) | ✅ | Phase 4 shipped: Render / Video settings / Subtitles & lyrics / Project files groupings plus a pure `exportPreflight` checklist; progress + ETA were already present. Render queue below remains separate. |
+| Render queue for multiple aspect ratios in one pass | 🟡 | Common short-video need; architecture (shared timeline) supports it. |
+| Publish destinations (YouTube/TikTok upload) | ⚪ | Requires accounts, OAuth and API keys — contradicts local-first/no-account promise. Download + captions is the intended hand-off. |
+
+## 6. Projects, durability & collaboration
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Autosave, revision recovery, tab-lock, portable bundles, portable-project Android import | ✅ | Existing, tested. |
+| Cloud sync / accounts | ⚪ | Deliberate: local-first is the product promise (privacy page, offline tests). Portable backup is the sync mechanism. |
+| Version history UI beyond "previous revision as a copy" | 🟡 | Timeline of revisions in the Projects dialog would reduce anxiety. |
+| Cross-project asset library (shared images/audio across projects) | 🟡 | Asset records are per-project with reference-aware cleanup; a library needs ref-counting design. |
+| Undo beyond session (persist history across reload) | ⚪ → 🟡 | History is session-scoped by design; revision copies cover recovery. |
+
+## 7. AI agents & automation (new this branch)
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| No way for AI agents (Claude, Codex, Cursor…) to drive VidLyrics | ✅ | `plugins/agent`: MCP server (11 tools) + `vidlyrics-agent` CLI, reusing the studio core; `.mcp.json` for project-scoped Claude Code; `AGENTS.md`/`CLAUDE.md` for repo agents. |
+| Agents can't render video (browser-only encoder) | ⚪ → 🟡 | Rendering needs WebCodecs; the native FFmpeg runner (`tools/native-render`) is the natural headless target for a future `vidlyrics_agent render` tool. |
+| Spec authoring guidance for models | ✅ | `vidlyrics_spec_prompt` returns the canonical prompt; templates are fetchable. |
+
+## 8. Interface modes, accessibility, responsiveness
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Beginner/Pro/Advanced switching without losing work | ✅ | Moved to Project menu + palette; data untouched by design. |
+| Keyboard parity for core flows | ✅ existing + palette | Shortcuts dialog updated with `Ctrl/⌘ K`. |
+| Accessible names on all header controls; tested context bar | ✅ | New controls carry explicit roles/labels; unit tests cover status copy. |
+| Screen-reader/keyboard pass over the new menus, palette and cards | 🟡 | Authored, not yet run with a real AT (needs browser — see audits' verification limits). |
+| Responsive: 320–1440px visual regression, touch-target audit of new controls | 🟡 partial | Mobile drawer reworked and relocated menus/palette get 44px targets at ≤1080px; the device matrix / screenshot pass is still owed (audit finding #22). |
+| Timeline density by mode (simplified strips for Beginner) | ✅ | Phase 2 shipped: Beginner renders 26px strips, hides the BPM readout; all blocks, keyboard help and controls remain. |
+
+## 9. Internationalisation & content
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| UI translation (the audience is global; Lagos/Nigeria context included) | 🟡 | No i18n layer exists. Recommend `i18next`-style extraction starting with the workflow bar, start screen and export panel; RTL layout check with tokens. |
+| Right-to-left layout | 🟡 | Depends on i18n; tokens are physical (left/right) and would need logical properties. |
+| Caption/subtitle translation | ⚪ → 🟡 | Core stores `translation` per line already; a translation entry flow could build on it. |
+
+## 10. Support, trust & operations
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| In-app diagnostics export (browser capability report, storage usage, failed ops) for bug reports | ✅ | Project menu → *Copy diagnostics*: JSON with app/format versions, viewport, capabilities, storage estimate and save/render/transcription status; unit-tested to never contain project content; clipboard with download fallback. |
+| Crash/error telemetry | ⚪ | Deliberately absent (errors are never sent remote — `App.tsx` boundary). Voluntary diagnostics would need explicit consent UI. |
+| Release process: tagged builds, changelog, signed bundles | 🟡 | CI runs verify/e2e/android workflows; a release.yml with changelog + artifacts is missing. |
+| E2E for the redesigned header/palette (runtime) | ✅ authored | Specs updated plus `studio-discovery.spec.ts` (project menu, Add menu, palette, assets panel, context bar, diagnostics); `verify.yml` already installs Chromium and runs the suite on every push/PR. |
+| PWA install + offline shell parity | 🟡 | Offline tests exist for the editor; install/manifest polish unverified. |
+
+## 11. Engineering health
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Regression coverage for pure UI logic | ✅ growing | 472 unit tests incl. palette ranking, inspector context, script pace, export preflight, diagnostics, agent tools/MCP protocol. |
+| Visual regression (screenshot tests) | 🟡 | Playwright screenshots at fixed viewports would lock the redesign. |
+| Bundle size guardrails | 🟡 | Build warns about large chunks; a size budget in CI would prevent regressions. |
+| Dependency/security scanning in CI | 🟡 | `npm audit` not wired into workflows. |
+
+---
+
+## Sequencing (recommended)
+
+1. ~~**Phase 2 editing experience**~~ — ✅ shipped (assets & layers panel, mode-aware timeline density).
+2. ~~**Phase 3 creation tools**~~ — ✅ shipped (starter guidance notices, live script pace preview; code editor validation shipped in Phase 1).
+3. ~~**Phase 4 export delivery centre**~~ — ✅ shipped (grouped panel + preflight checklist); render queue remains open.
+4. ~~**Diagnostics export**~~ — ✅ shipped (Project menu → Copy diagnostics).
+5. **First-run guided tour + templates gallery** — closes the onboarding gap (starter notices are the first slice).
+6. **Visual regression + device matrix** (320–1440px screenshots in `verify.yml`).
+7. **i18n extraction** — unlocks the global audience; start with the five highest-visibility surfaces.
+8. **Release engineering** (release.yml with changelog + artifacts, size budget, audit gate).
+9. **Render queue** (multi-aspect single pass).
+
+Items marked ⚪ stay out of scope unless the product positioning changes; each would require an explicit decision about the local-first, no-account promise.

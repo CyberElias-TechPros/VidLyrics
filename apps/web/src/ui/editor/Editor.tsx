@@ -10,6 +10,15 @@ import { DesignPanel, ExportPanel, LyricsPanel } from './Panels';
 import { CodePanel, type CodeDraft } from './CodePanel';
 import { BuildDraftDialog } from './BuildDraftDialog';
 import { FrameReviewDialog } from './FrameReviewDialog';
+import { StartScreen, type StarterId } from './StartScreen';
+import { CommandPalette } from './CommandPalette';
+import type { CommandDef } from './commandRegistry';
+import { describeSelection, studioStatusForProject } from './inspectorContext';
+import { AssetsPanel } from './AssetsPanel';
+import { buildDiagnostics, serialiseDiagnostics } from './diagnostics';
+import { detectCapabilities } from '../../media/capability';
+import { APP_NAME, APP_VERSION, PROJECT_FORMAT_VERSION } from '../../core/project/factory';
+import { VIDEO_SPEC_VERSION } from '../../core/spec/schema';
 import type { Project } from '../../core/types';
 import { ProductionWorkflow, type WorkflowDestination, type WorkflowStep } from './ProductionWorkflow';
 import { exportSettingsForTimeline, isRenderInProgress, isStoryboardSource, productionRenderBlocker } from '../../core/project/production';
@@ -43,6 +52,7 @@ import { createTabCoordinator } from '../../storage/tabLock';
  */
 
 const SHORTCUTS: [string, string][] = [
+  ['Ctrl/⌘ + K', 'Command palette'],
   ['Space', 'Play / pause'],
   ['T', 'Tap-sync the current line'],
   ['Z', 'Undo last tap'],
@@ -61,6 +71,14 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl/⌘ + Shift + Z', 'Redo']
 ];
 
+/** First-step coaching shown when a Create starter is chosen. */
+const STARTER_GUIDANCE: Record<StarterId, { title: string; detail: string }> = {
+  music: { title: 'Music video started', detail: 'Next: add lyrics or transcribe the song, review timing, then design and export.' },
+  script: { title: 'Script video started', detail: 'Next: paste your script and Build scenes, then review timing and export.' },
+  storyboard: { title: 'Storyboard started', detail: 'Next: edit your scenes and artwork, then preview and export.' },
+  code: { title: 'Video as Code started', detail: 'Next: edit the JSON spec and apply it, then preview and export.' }
+};
+
 type Panel = EditorState['panel'];
 const PANEL_STEP: Record<Panel, WorkflowStep> = { lyrics: 'create', code: 'create', design: 'design', export: 'export' };
 
@@ -73,12 +91,13 @@ interface WorkflowVisit {
   focus?: FocusTarget;
 }
 
-type RailIconName = 'script' | 'code' | 'design' | 'export' | 'safe' | 'staging' | 'confidence' | 'sync' | 'help';
+type RailIconName = 'script' | 'assets' | 'code' | 'design' | 'export' | 'safe' | 'staging' | 'confidence' | 'sync' | 'help';
 
 function RailIcon({ name }: { name: RailIconName }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       {name === 'script' ? <><path d="M5 6h14M5 12h14M5 18h9" /></> : null}
+      {name === 'assets' ? <><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12.5 9 4.5 9-4.5" /><path d="m3 17 9 4.5 9-4.5" /></> : null}
       {name === 'code' ? <><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></> : null}
       {name === 'design' ? <><circle cx="12" cy="12" r="8.5" /><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5Z" /></> : null}
       {name === 'export' ? <><path d="M12 3v12m-4-4 4 4 4-4M5 17v3h14v-3" /></> : null}
@@ -110,6 +129,8 @@ export function Editor() {
   const navigate = useNavigate();
   const startsWithDemo = useRef(searchParams.get('demo') === 'song');
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [assetsOpen, setAssetsOpen] = useState(false);
   const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
   const showDraftBuilder = draftProjectId === project.id;
   const [frameReview, setFrameReview] = useState<{ project: Project; timeUs: number } | null>(null);
@@ -137,6 +158,7 @@ export function Editor() {
   const audioCueInputRef = useRef<HTMLInputElement | null>(null);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const lyricInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const autosaveSince = useRef<number | null>(null);
 
   const openInspector = useCallback((next: Panel, focus?: FocusTarget, step = PANEL_STEP[next]) => {
@@ -306,6 +328,12 @@ export function Editor() {
     () => project.lyrics.lines.find((l) => l.id === store.selectedIds[0]) ?? null,
     [project.lyrics.lines, store.selectedIds]
   );
+  // Contextual inspector: explain a timeline selection wherever the user is,
+  // and offer the one control group that owns it.
+  const selectionContext = useMemo(
+    () => describeSelection(project.lyrics.lines, store.selectedIds, panel),
+    [project.lyrics.lines, store.selectedIds, panel]
+  );
 
   const jumpToLine = (delta: number) => {
     const lines = [...project.lyrics.lines].sort((a, b) => a.start - b.start);
@@ -349,7 +377,8 @@ export function Editor() {
   useModifierHotkeys(showDraftBuilder || showFrameReview ? {} : {
     z: () => store.undo(),
     'shift+z': () => store.redo(),
-    s: () => void persist()
+    s: () => void persist(),
+    k: () => setShowPalette(true)
   });
 
   /* --------------------------- file input --------------------------- */
@@ -383,8 +412,7 @@ export function Editor() {
     if (classifyFile(file.name, file.type) === 'audio') {
       await importAudioFile(file);
       return;
-    }
-    const text = await file.text();
+    }    const text = await file.text();
     if (isVideoSpecJson(text)) {
       if (importVideoSpecText(text, `Import ${file.name}`)) {
         openInspector('code');
@@ -406,6 +434,22 @@ export function Editor() {
 
   /* --------------------------- drag & drop --------------------------- */
 
+  const onImageFiles = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const asset = await importImageAsset(file);
+    if (!asset) return;
+    store.setDesign({
+      background: {
+        ...store.project.design.background,
+        kind: 'image',
+        assetId: asset.id,
+        scrim: Math.max(0.3, store.project.design.background.scrim)
+      }
+    });
+    store.notify({ kind: 'success', title: 'Background image imported', detail: asset.fileName });
+  };
+
   const [dragOver, setDragOver] = useState(false);
   const onDrop = (event: React.DragEvent) => {
     event.preventDefault();
@@ -417,22 +461,8 @@ export function Editor() {
     if (kind === 'audio' || kind === 'unknown') void onAudioFiles(event.dataTransfer.files);
     else if (kind === 'lyrics') void onLyricFiles(event.dataTransfer.files);
     else if (kind === 'project') void onProjectFiles(event.dataTransfer.files);
-    else if (kind === 'image') {
-      void (async () => {
-        const asset = await importImageAsset(file);
-        if (asset) {
-          store.setDesign({
-            background: {
-              ...store.project.design.background,
-              kind: 'image',
-              assetId: asset.id,
-              scrim: Math.max(0.3, store.project.design.background.scrim)
-            }
-          });
-          store.notify({ kind: 'success', title: 'Background image imported', detail: asset.fileName });
-        }
-      })();
-    } else store.notify({ kind: 'warning', title: 'Unsupported drop', detail: 'Choose an audio file, script/lyrics file, spec JSON, image, or VidLyrics project.' });
+    else if (kind === 'image') void onImageFiles(event.dataTransfer.files);
+    else store.notify({ kind: 'warning', title: 'Unsupported drop', detail: 'Choose an audio file, script/lyrics file, spec JSON, image, or VidLyrics project.' });
   };
 
   const busy = isRenderInProgress(render.state);
@@ -485,6 +515,143 @@ export function Editor() {
   const goHome = async () => { if (await flushBeforeLeaving() && !useEditor.getState().dirty) navigate('/'); };
   const saveStatus = store.saveIssue ? (store.saveIssue.conflict ? 'Save conflict' : 'Not saved')
     : dirty ? 'Saving…' : store.lastSavedAt ? 'Saved locally' : 'New project';
+  // One glanceable line for the status pill, project menu and palette.
+  const studioStatus = studioStatusForProject(project, {
+    save: saveStatus,
+    audioReady: media.state === 'READY',
+    audioMissing: store.audioMissing,
+    transcriptionState: store.transcription.state,
+    voiceoverState: store.voiceoverJob.state
+  });
+  /** Close a header popover after any of its buttons runs. */
+  const closeMenuOnClick = (event: React.MouseEvent<HTMLElement>) => {
+    if (!(event.target instanceof Element) || !event.target.closest('button')) return;
+    const details = event.currentTarget.closest('details');
+    if (details) details.open = false;
+  };
+
+  /** Route a Create-screen starter into the existing production engine. */
+  const startStarter = (id: StarterId) => {
+    switch (id) {
+      case 'music':
+        showStage('create');
+        audioInputRef.current?.click();
+        break;
+      case 'script':
+        openInspector('lyrics', 'ed-composer');
+        break;
+      case 'storyboard':
+        store.addScene('title');
+        openInspector('lyrics', 'editor-tabpanel');
+        break;
+      case 'code':
+        startWithCodeTemplate();
+        break;
+    }
+    store.notify({ kind: 'info', ...STARTER_GUIDANCE[id] });
+  };
+
+  /** Copy environment + status diagnostics (never project content). */
+  const copyDiagnostics = async () => {
+    const state = useEditor.getState();
+    let storage: { usageBytes: number | null; quotaBytes: number | null } | null = null;
+    try {
+      if (navigator.storage?.estimate) {
+        const estimate = await navigator.storage.estimate();
+        storage = { usageBytes: estimate.usage ?? null, quotaBytes: estimate.quota ?? null };
+      }
+    } catch {
+      storage = null;
+    }
+    const text = serialiseDiagnostics(buildDiagnostics({
+      appVersion: APP_VERSION,
+      projectFormatVersion: PROJECT_FORMAT_VERSION,
+      videoSpecVersion: VIDEO_SPEC_VERSION,
+      userAgent: navigator.userAgent,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      interfaceMode: state.project.ui.mode,
+      saveStatus,
+      sceneCount: state.project.lyrics.lines.length,
+      audioLinked: Boolean(state.project.audio),
+      audioMissing: state.audioMissing,
+      transcriptionState: state.transcription.state,
+      voiceoverState: state.voiceoverJob.state,
+      renderState: state.render.state,
+      capabilities: detectCapabilities() as unknown as Record<string, boolean | number | string | null>,
+      storage,
+      locale: navigator.language,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+    }));
+    try {
+      await navigator.clipboard.writeText(text);
+      state.notify({ kind: 'success', title: 'Diagnostics copied', detail: `${APP_NAME} environment and status only — no project content.` });
+    } catch {
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'vidlyrics-diagnostics.json';
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      state.notify({ kind: 'info', title: 'Diagnostics downloaded', detail: 'Clipboard was unavailable, so the report saved as a JSON file.' });
+    }
+  };
+
+  /**
+   * Command palette registry (Ctrl/⌘ + K). Every entry calls the same store
+   * commands as the visible controls — the palette adds discoverability, never
+   * a second implementation of a feature.
+   */
+  const paletteCommands: CommandDef[] = [
+    // --- Create ---
+    { id: 'create.import-song', group: 'Create', title: 'Import a song', hint: 'Add an audio track from this device', keywords: ['audio', 'music', 'track', 'mp3', 'wav'], run: () => { showStage('create'); audioInputRef.current?.click(); } },
+    { id: 'create.demo', group: 'Create', title: 'Try a song demo', hint: 'Open the built-in demo project', keywords: ['example', 'sample', 'starter'], run: () => void tryDemo() },
+    { id: 'create.paste', group: 'Create', title: 'Paste lyrics or script', hint: 'Open the composer', keywords: ['composer', 'text', 'lines'], run: () => openInspector('lyrics', 'ed-composer') },
+    { id: 'create.import-lyrics', group: 'Create', title: 'Import lyric file', hint: 'LRC, SRT, VTT, ASS or TXT', keywords: ['subtitle', 'file', 'lyrics'], run: () => lyricInputRef.current?.click() },
+    { id: 'create.image', group: 'Create', title: 'Import background image', keywords: ['artwork', 'picture', 'photo'], run: () => imageInputRef.current?.click() },
+    { id: 'create.audio-layer', group: 'Create', title: 'Add audio layer', hint: 'Music or effects under the original track', keywords: ['cue', 'layer', 'sound'], run: () => { openInspector('design'); audioCueInputRef.current?.click(); } },
+    { id: 'create.storyboard', group: 'Create', title: 'Start a storyboard', keywords: ['scene', 'cartoon', 'board'], run: () => { store.addScene('title'); openInspector('lyrics', 'editor-tabpanel'); } },
+    { id: 'create.voiceover', group: 'Create', title: 'Add narration (voiceover)', hint: 'Local Piper text-to-speech', keywords: ['tts', 'speech', 'piper', 'narrate'], run: () => openInspector('lyrics', 'ed-narration') },
+    { id: 'create.code', group: 'Create', title: 'Open Video as Code', hint: 'JSON specification editor and templates', keywords: ['spec', 'json', 'template', 'programmatic'], enabled: () => useEditor.getState().project.ui.mode !== 'beginner', run: startWithCodeTemplate },
+    { id: 'create.build-draft', group: 'Create', title: 'Build draft', hint: 'Combine song, script or code into a first cut', keywords: ['draft', 'generate', 'auto'], run: openBuilder },
+    // --- Timing ---
+    { id: 'timing.review', group: 'Timing', title: 'Review timing', hint: 'Line, word and scene timing', keywords: ['sync', 'cues'], run: () => goToWorkflow('timing') },
+    { id: 'timing.tap-sync', group: 'Timing', title: 'Tap-sync lines', hint: 'Mark each line as it plays', keywords: ['tap', 'rhythm', 'beat'], run: () => goToWorkflow('tap-sync') },
+    { id: 'timing.transcribe', group: 'Timing', title: 'Generate subtitles from audio', hint: 'Local Whisper transcription', keywords: ['whisper', 'transcription', 'speech to text', 'asr'], run: () => goToWorkflow('transcription') },
+    { id: 'timing.auto', group: 'Timing', title: 'Auto-estimate timings', keywords: ['distribute', 'guess', 'automatic'], enabled: () => useEditor.getState().project.lyrics.lines.length > 0, run: () => useEditor.getState().generateTimings() },
+    { id: 'timing.word', group: 'Timing', title: 'Word timing review', hint: 'Confidence and low-confidence words', keywords: ['words', 'confidence', 'karaoke'], run: () => openInspector('lyrics', 'ed-word-timing', 'timing') },
+    // --- Design ---
+    { id: 'design.open', group: 'Design', title: 'Design & appearance', hint: 'Type, backgrounds, effects, audio layers', keywords: ['style', 'typography', 'theme', 'animation'], run: () => openInspector('design') },
+    { id: 'design.direction', group: 'Design', title: 'Scene direction', hint: 'Visual treatment presets', keywords: ['director', 'treatment', 'shots'], run: () => openInspector('design') },
+    { id: 'design.aspect', group: 'Design', title: 'Change aspect ratio', hint: '16:9, 9:16, 1:1, 4:5', keywords: ['crop', 'portrait', 'square', 'format'], run: () => openInspector('design') },
+    // --- Preview ---
+    { id: 'preview.open', group: 'Preview', title: 'Preview & timeline', run: () => goToWorkflow('preview') },
+    { id: 'preview.play', group: 'Preview', title: 'Play / pause', keywords: ['transport', 'watch'], run: () => void togglePlayback() },
+    { id: 'preview.frame-review', group: 'Preview', title: 'Frame review', hint: 'Inspect a single rendered frame', keywords: ['still', 'snapshot', 'proof'], run: openFrameReview },
+    // --- Export ---
+    { id: 'export.open', group: 'Export', title: 'Export video', hint: 'Render MP4 or download deliverables', keywords: ['render', 'mp4', 'download'], run: requestExport },
+    { id: 'export.backup', group: 'Export', title: 'Save portable backup', hint: 'Project bundle with media', keywords: ['bundle', 'vidlyricsbundle', 'archive'], run: () => void exportPortableProject() },
+    { id: 'export.subtitles', group: 'Export', title: 'Download subtitles', hint: 'SRT, VTT, LRC or ASS', keywords: ['captions', 'lyrics file', 'subtitles'], run: requestExport },
+    // --- Project ---
+    { id: 'project.new', group: 'Project', title: 'New project', run: () => void startBlankProject() },
+    { id: 'project.open', group: 'Project', title: 'Open project file', keywords: ['import', 'bundle'], run: () => projectInputRef.current?.click() },
+    { id: 'project.projects', group: 'Project', title: 'Projects', hint: 'Saved in this browser', keywords: ['recent', 'list', 'manage'], run: () => void openProjects() },
+    { id: 'project.save', group: 'Project', title: 'Save now', hint: 'Autosave usually keeps up on its own', keywords: ['autosave', 'persist'], run: () => void persist() },
+    { id: 'project.home', group: 'Project', title: 'Back to home', keywords: ['landing', 'exit'], run: () => void goHome() },
+    // --- View ---
+    { id: 'view.mode-beginner', group: 'View', title: 'Switch to Beginner mode', hint: 'Guided workflow with only the essentials', keywords: ['guided', 'simple'], enabled: () => useEditor.getState().project.ui.mode !== 'beginner', run: () => useEditor.getState().setUiMode('beginner') },
+    { id: 'view.mode-pro', group: 'View', title: 'Switch to Pro mode', hint: 'The full studio', keywords: ['full', 'studio'], enabled: () => useEditor.getState().project.ui.mode !== 'pro', run: () => useEditor.getState().setUiMode('pro') },
+    { id: 'view.mode-advanced', group: 'View', title: 'Switch to Advanced mode', hint: 'Full studio plus audio-reactive power tools', keywords: ['power user', 'reactive'], enabled: () => useEditor.getState().project.ui.mode !== 'advanced', run: () => useEditor.getState().setUiMode('advanced') },
+    { id: 'view.undo', group: 'View', title: 'Undo', keywords: ['revert', 'back'], enabled: () => useEditor.getState().canUndo(), run: () => useEditor.getState().undo() },
+    { id: 'view.redo', group: 'View', title: 'Redo', keywords: ['forward'], enabled: () => useEditor.getState().canRedo(), run: () => useEditor.getState().redo() },
+    { id: 'view.safe-areas', group: 'View', title: 'Toggle safe-area guides', keywords: ['crop', 'margins'], run: () => useEditor.getState().setShowGuides(!useEditor.getState().showGuides) },
+    { id: 'view.staging', group: 'View', title: 'Toggle staging guides', keywords: ['thirds', 'composition'], run: () => useEditor.getState().setShowStageGuides(!useEditor.getState().showStageGuides) },
+    { id: 'view.confidence', group: 'View', title: 'Toggle timing confidence heat', keywords: ['heatmap', 'confidence'], run: () => useEditor.getState().setShowHeat(!useEditor.getState().showHeat) },
+    { id: 'view.assets', group: 'View', title: 'Toggle assets panel', hint: 'Audio, scenes, media, narration', keywords: ['layers', 'navigator', 'files', 'media'], run: () => setAssetsOpen((open) => !open) },
+    // --- Help ---
+    { id: 'help.shortcuts', group: 'Help', title: 'Keyboard shortcuts', keywords: ['keys', 'hotkeys'], run: () => setShowShortcuts(true) },
+    { id: 'help.palette', group: 'Help', title: 'Command palette', hint: 'Ctrl/⌘ + K', keywords: ['search', 'actions'], run: () => setShowPalette(true) }
+  ];
   const saveActions = store.saveIssue ? <div className="ed-banner" data-kind="warning" role="status">
     <h3>{store.saveIssue.conflict ? 'This edit was not saved' : 'Could not save your edit'}</h3>
     <p>{store.saveIssue.detail}</p>
@@ -523,6 +690,7 @@ export function Editor() {
       <input ref={audioCueInputRef} type="file" accept="audio/*,application/octet-stream,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff,.caf,.wma,.ape,.wv,.tta,.mpc,.dsf,.dff,.eac3,.ac3,.dts,.qoa,.mod,.xm,.s3m,.it" className="sr-only" onChange={(e) => { void onAudioCueFiles(e.target.files); e.currentTarget.value = ''; }} />
       <input ref={projectInputRef} type="file" accept=".vidlyricsbundle,.vidlyricsproject,.vlsp,.json" aria-label="Open project file" className="sr-only" onChange={(e) => { void onProjectFiles(e.target.files); e.currentTarget.value = ''; }} />
       <input ref={lyricInputRef} type="file" accept=".lrc,.srt,.vtt,.ass,.ssa,.txt,.json" className="sr-only" onChange={(e) => { void onLyricFiles(e.target.files); e.currentTarget.value = ''; }} />
+      <input ref={imageInputRef} type="file" accept="image/*" className="sr-only" aria-label="Background image file" onChange={(e) => { void onImageFiles(e.target.files); e.currentTarget.value = ''; }} />
 
       {/* ---------------- top bar ---------------- */}
       <header className="ed-top" onKeyDown={event => {
@@ -559,35 +727,100 @@ export function Editor() {
             aria-label="Artist"
           />
         </div>
-        <span className="ed-save" data-dirty={dirty ? 'true' : 'false'} role="status" aria-label={saveStatus === 'Saved locally' ? 'Project saved in this browser only; not backed up' : saveStatus}>
+        <span
+          className="ed-save"
+          data-dirty={dirty ? 'true' : 'false'}
+          role="status"
+          title={studioStatus}
+          aria-label={studioStatus}
+        >
           {saveStatus}
         </span>
-        <details className="ed-backup-reminder">
-          <summary aria-label="Project backup information">Backup</summary>
-          <div className="ed-backup-popover">
-            <p>Projects are saved in this browser, not in a cloud backup. Browser storage can be cleared. Save a portable project to keep a separate copy with its media.</p>
-            <OfflineStatus />
-            <button className="btn btn-sm btn-primary" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>Save backup with media</button>
+
+        {/* Project menu: every project-level operation lives here so the
+            header keeps one job — navigate, add, export. */}
+        <details className="ed-menu ed-project-menu">
+          <summary aria-label="Project menu">Project</summary>
+          <div className="ed-menu-popover" onClick={closeMenuOnClick}>
+            <p className="ed-menu-status" role="status">{studioStatus} · local only</p>
+            <button className="ed-menu-item" type="button" onClick={() => void startBlankProject()}>New project</button>
+            <button className="ed-menu-item" type="button" onClick={() => projectInputRef.current?.click()}>Open project</button>
+            <button className="ed-menu-item" type="button" onClick={() => void openProjects()}>Projects</button>
+            <button className="ed-menu-item" type="button" disabled={!!store.projectTransfer} onClick={() => void exportPortableProject()}>Save backup with media</button>
+            <button className="ed-menu-item" type="button" onClick={async () => {
+              const granted = await requestPersistentStorage();
+              store.notify({ kind: 'info', title: granted ? 'Persistent storage granted' : 'Persistent storage not granted', detail: 'Keep a separate backup either way.' });
+            }}>Protect browser storage</button>
+            <button className="ed-menu-item" type="button" onClick={() => void copyDiagnostics()}>Copy diagnostics</button>
+            <hr className="ed-menu-sep" />
+            <div className="ed-menu-group" role="radiogroup" aria-label="Interface mode">
+              <p className="ed-menu-label" aria-hidden="true">Interface mode</p>
+              {([
+                ['beginner', 'Beginner', 'Guided workflow with only the essentials'],
+                ['pro', 'Pro', 'The full studio'],
+                ['advanced', 'Advanced', 'Full studio plus audio-reactive power tools']
+              ] as const).map(([id, label, title]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={project.ui.mode === id}
+                  className={`ed-menu-item${project.ui.mode === id ? ' is-on' : ''}`}
+                  title={title}
+                  onClick={() => store.setUiMode(id)}
+                >{label}</button>
+              ))}
+            </div>
+            <hr className="ed-menu-sep" />
+            <button className="ed-menu-item" type="button" onClick={() => setShowShortcuts(true)}>Keyboard shortcuts</button>
+            <button className="ed-menu-item" type="button" onClick={() => setShowPalette(true)}>Command palette</button>
+            <button className="ed-menu-item" type="button" onClick={() => void goHome()}>Back to home</button>
+            <hr className="ed-menu-sep" />
+            <div className="ed-menu-note">
+              <p>Projects are saved in this browser, not in a cloud backup. Save a portable project to keep a separate copy with its media.</p>
+              <OfflineStatus />
+            </div>
           </div>
         </details>
-        <button className="ed-mobile-action btn btn-sm btn-ghost" aria-expanded={actionsOpen} aria-controls="studio-actions" onClick={() => setActionsOpen(!actionsOpen)}>Actions</button>
-        <div className="ed-mode-switch" role="radiogroup" aria-label="Interface mode">
-          {([
-            ['beginner', 'Beginner', 'Guided workflow with only the essentials'],
-            ['pro', 'Pro', 'The full studio'],
-            ['advanced', 'Advanced', 'Full studio plus audio-reactive power tools']
-          ] as const).map(([id, label, title]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={project.ui.mode === id}
-              className={project.ui.mode === id ? 'is-on' : undefined}
-              title={title}
-              onClick={() => store.setUiMode(id)}
-            >{label}</button>
-          ))}
+
+        <div className="ed-edit-actions ed-hide-mobile">
+          <button className="btn btn-sm btn-ghost" onClick={() => store.undo()} disabled={!store.canUndo()} title={store.undoLabel() ?? 'Nothing to undo'}>
+            Undo
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => store.redo()} disabled={!store.canRedo()} title={store.redoLabel() ?? 'Nothing to redo'}>
+            Redo
+          </button>
         </div>
+
+        {/* Universal add: one contextual menu instead of permanent tool buttons. */}
+        <details className="ed-menu ed-add-menu">
+          <summary aria-label="Add menu">Add</summary>
+          <div className="ed-menu-popover" onClick={closeMenuOnClick}>
+            <button className="ed-menu-item" type="button" onClick={() => { showStage('create'); audioInputRef.current?.click(); }}>Song / audio…</button>
+            <button className="ed-menu-item" type="button" onClick={() => lyricInputRef.current?.click()}>Lyric file…</button>
+            <button className="ed-menu-item" type="button" onClick={() => { openInspector('design'); audioCueInputRef.current?.click(); }}>Audio layer…</button>
+            <button className="ed-menu-item" type="button" onClick={() => imageInputRef.current?.click()}>Background image…</button>
+            <button className="ed-menu-item" type="button" onClick={() => { store.addScene('title'); openInspector('lyrics', 'editor-tabpanel'); }}>Scene</button>
+            <button className="ed-menu-item" type="button" onClick={() => openInspector('lyrics', 'ed-narration')}>Voiceover…</button>
+            {project.ui.mode !== 'beginner' ? (
+              <button className="ed-menu-item" type="button" onClick={startWithCodeTemplate}>Video as Code…</button>
+            ) : null}
+          </div>
+        </details>
+
+        <button
+          className="btn btn-sm btn-ghost ed-hide-mobile"
+          type="button"
+          onClick={() => setShowPalette(true)}
+          aria-label="Command palette"
+          title="Command palette (Ctrl/⌘ + K)"
+        >⌘K</button>
+
+        <button className="btn btn-primary ed-export-btn" onClick={requestExport}>
+          {busy ? 'Rendering…' : 'Export video'}
+        </button>
+
+        <button className="ed-mobile-action btn btn-sm btn-ghost" aria-expanded={actionsOpen} aria-controls="studio-actions" onClick={() => setActionsOpen(!actionsOpen)}>Actions</button>
         <div className="ed-top-actions" id="studio-actions" onClick={event => {
           if (event.target instanceof Element && event.target.closest('button')) setActionsOpen(false);
         }}>
@@ -598,33 +831,10 @@ export function Editor() {
           <button className="ed-mobile-action btn btn-sm btn-ghost" aria-pressed={store.showStageGuides} onClick={() => store.setShowStageGuides(!store.showStageGuides)}>Staging guides</button>
           <button className="ed-mobile-action btn btn-sm btn-ghost" aria-pressed={store.showHeat} onClick={() => store.setShowHeat(!store.showHeat)}>Timing confidence</button>
           <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => tapActive ? store.stopTapSync() : store.startTapSync()}>Tap-sync</button>
-          <button className="btn btn-sm btn-ghost" onClick={() => store.undo()} disabled={!store.canUndo()} title={store.undoLabel() ?? 'Nothing to undo'}>
-            Undo
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => store.redo()} disabled={!store.canRedo()} title={store.redoLabel() ?? 'Nothing to redo'}>
-            Redo
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => audioInputRef.current?.click()}>
-            Audio
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => { openInspector('design'); audioCueInputRef.current?.click(); }}>
-            Audio layer
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => lyricInputRef.current?.click()}>
-            Lyrics
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => openInspector('code')} title="Video-as-Code spec editor (C)">
-            Code
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => projectInputRef.current?.click()}>
-            Open
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => void openProjects()}>
-            Projects
-          </button>
-          <button className="btn btn-sm btn-primary" onClick={requestExport}>
-            {busy ? 'Rendering…' : 'Export video'}
-          </button>
+          <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => store.undo()} disabled={!store.canUndo()} title={store.undoLabel() ?? 'Nothing to undo'}>Undo</button>
+          <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => store.redo()} disabled={!store.canRedo()} title={store.redoLabel() ?? 'Nothing to redo'}>Redo</button>
+          <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => setShowShortcuts(true)}>Keyboard shortcuts</button>
+          <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => setShowPalette(true)}>Command palette</button>
         </div>
       </header>
 
@@ -635,6 +845,7 @@ export function Editor() {
       {/* ---------------- rail ---------------- */}
       <nav className="ed-rail" aria-label="Tools">
         <button className="ed-rail-btn" aria-label="Script and lyrics" aria-pressed={panel === 'lyrics'} title="Script & lyrics" onClick={() => openInspector('lyrics')}><RailIcon name="script" /></button>
+        <button className="ed-rail-btn" aria-label="Project assets" aria-pressed={assetsOpen} title="Assets & layers" onClick={() => setAssetsOpen((open) => !open)}><RailIcon name="assets" /></button>
         {project.ui.mode !== 'beginner' ? (
           <button className="ed-rail-btn" aria-label="Video as code" aria-pressed={panel === 'code'} title="Video as code (C)" onClick={() => openInspector('code')}><RailIcon name="code" /></button>
         ) : null}
@@ -653,6 +864,17 @@ export function Editor() {
         <span className="ed-rail-sep" />
         <button className="ed-rail-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={() => setShowShortcuts(true)}><RailIcon name="help" /></button>
       </nav>
+
+      {/* ---------------- assets & layers ---------------- */}
+      <AssetsPanel
+        open={assetsOpen}
+        onClose={() => setAssetsOpen(false)}
+        onImportSong={() => { showStage('create'); audioInputRef.current?.click(); }}
+        onImportImage={() => imageInputRef.current?.click()}
+        onAddAudioLayer={() => { openInspector('design'); audioCueInputRef.current?.click(); }}
+        onOpenNarration={() => openInspector('lyrics', 'ed-narration')}
+        onOpenLyrics={() => openInspector('lyrics', 'editor-tabpanel')}
+      />
 
       {/* ---------------- stage ---------------- */}
       <main className="ed-stage" id="ed-stage" tabIndex={-1} aria-label="Preview and timeline">
@@ -678,22 +900,14 @@ export function Editor() {
             </div>
           </div>
         ) : media.error || !hasTimelineContent ? (
-          <div className="ed-empty" style={{ gridRow: '1 / 3', placeSelf: 'center' }}>
-            <h2 id="ed-start" tabIndex={-1}>Choose your starting point</h2>
-            <p>Start with a song, then paste or import lyrics. Timing, preview and rendering happen on this device.</p>
-            <div className="ed-start-paths">
-              <button className="btn btn-primary" onClick={() => { showStage('create'); audioInputRef.current?.click(); }}>Import a song</button>
-              <button className="btn btn-ghost" onClick={() => void tryDemo()} disabled={!!store.projectTransfer}>Try a song demo</button>
-              <details className="ed-start-other">
-                <summary>Other ways to start</summary>
-                <div className="ed-start-more">
-                  <button className="btn btn-sm btn-ghost" onClick={() => openInspector('lyrics', 'ed-composer')}>Script to video</button>
-                  <button className="btn btn-sm btn-ghost" onClick={() => { store.addScene('title'); openInspector('lyrics', 'editor-tabpanel'); }}>Start a storyboard</button>
-                  <button className="btn btn-sm btn-ghost" onClick={startWithCodeTemplate}>Video as code</button>
-                </div>
-              </details>
-            </div>
-            <button className="btn btn-sm btn-ghost" onClick={() => projectInputRef.current?.click()}>Open project</button>
+          <div className="ed-start-wrap" style={{ gridRow: '1 / 3', placeSelf: 'center' }}>
+            <StartScreen
+              busy={!!store.projectTransfer}
+              onStarter={startStarter}
+              onContinue={() => void openProjects()}
+              onExample={() => void tryDemo()}
+              onOpenFile={() => projectInputRef.current?.click()}
+            />
             {media.error ? (
               <div className="ed-banner" data-kind="error" style={{ textAlign: 'left', maxWidth: 460 }}>
                 <h3>{media.error.title}</h3>
@@ -761,6 +975,22 @@ export function Editor() {
           </div>
           <button className="ed-panel-close" type="button" onClick={() => showStage(hasTimelineContent ? 'preview' : 'create', 'ed-stage')} aria-label="Close panel">✕</button>
         </div>
+        {selectionContext && !selectionContext.resolved ? (
+          <div className="ed-context-bar" role="status">
+            <span className="ed-context-text">
+              <strong>{selectionContext.description}</strong>
+              {selectionContext.label ? <span className="ed-context-label">“{selectionContext.label}”</span> : null}
+            </span>
+            <span className="ed-context-actions">
+              <button className="btn btn-sm btn-primary" type="button" onClick={() => openInspector('lyrics', 'editor-tabpanel')}>
+                Edit text &amp; timing
+              </button>
+              <button className="btn btn-sm btn-ghost" type="button" onClick={() => store.setSelection([])}>
+                Deselect
+              </button>
+            </span>
+          </div>
+        ) : null}
         <div id="editor-tabpanel" className="ed-panel-body" role="tabpanel" aria-labelledby={`editor-tab-${panel}`} tabIndex={0}>
           {panel === 'lyrics' ? <LyricsPanel draft={composerDraft} jump={visit} onDraftChange={value => setComposerDraftState({ projectId: project.id, value })} /> : null}
           {panel === 'code' ? <CodePanel key={project.id} draft={codeSession?.draft} liveSync={codeSession?.live ?? true}
@@ -913,6 +1143,9 @@ export function Editor() {
           </div>
         </div>
       ) : null}
+
+      {/* ---------------- command palette ---------------- */}
+      {showPalette ? <CommandPalette commands={paletteCommands} onClose={() => setShowPalette(false)} /> : null}
 
       {/* ---------------- projects ---------------- */}
       {showProjects ? (

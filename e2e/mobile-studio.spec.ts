@@ -1,4 +1,4 @@
-import { showOtherStarters } from './helpers/starters';
+import { showOtherStarters, openProjectMenu, studioButton } from './helpers/starters';
 import { expect, test } from '@playwright/test';
 
 for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
@@ -6,11 +6,11 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     test.use({ viewport, isMobile: true, hasTouch: true });
     test('moves between complete workspaces without losing a draft', async ({ page }) => {
       await page.goto('/app');
-      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      const button = (name: string) => studioButton(page, name);
       const panel = page.getByLabel('Inspector');
       await expect(panel).toBeHidden();
       for (const path of ['Import a song', 'Try a song demo']) await expect(button(path)).toBeVisible();
-      await expect(button('Script to video')).toBeHidden();
+      await expect(panel).toBeHidden();
       await showOtherStarters(page);
       await button('Script to video').tap();
       await expect(panel).toBeVisible();
@@ -37,6 +37,9 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       await button('Preview & timeline').tap();
       await expect(page.getByRole('group', { name: 'Timeline' })).toBeVisible();
       await button('Actions').tap();
+      await button('Safe areas').tap();
+      await expect(button('Actions')).toHaveAttribute('aria-expanded', 'false');
+      await openProjectMenu(page);
       await button('Projects').tap();
       await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
       await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).tap();
@@ -61,8 +64,9 @@ test.describe('project deletion safety', () => {
   test('requires explicit confirmation and replaces the active session after deletion', async ({ page }) => {
     await page.goto('/app');
     await showOtherStarters(page);
-    await page.getByRole('button', { name: 'Start a storyboard', exact: true }).click();
+    await studioButton(page, 'Start a storyboard').click();
     await expect(page.locator('.ed-save')).toHaveText('Saved locally', { timeout: 8000 });
+    await openProjectMenu(page);
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Projects' });
     await expect(dialog.getByText(/scene.*script|local TTS/i)).toBeVisible();
@@ -73,7 +77,7 @@ test.describe('project deletion safety', () => {
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await dialog.getByRole('button', { name: 'Delete permanently', exact: true }).click();
     await expect(dialog.getByText('No saved projects yet.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Choose your starting point', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'What would you like to create?', exact: true })).toBeVisible();
   });
 });
 
@@ -144,7 +148,7 @@ test.describe('phone creation paths', () => {
   test('artwork-first storyboard starts with an editable scene and no audio requirement', async ({ page }) => {
     await page.goto('/app');
     await showOtherStarters(page);
-    await page.getByRole('button', { name: 'Start a storyboard', exact: true }).tap();
+    await studioButton(page, 'Start a storyboard').tap();
     await page.getByRole('button', { name: 'Preview & timeline', exact: true }).tap();
     await expect(page.getByRole('group', { name: 'Timeline' })).toBeVisible();
     await expect(page.getByRole('img', { name: /Composition preview/ })).toBeVisible();
@@ -157,7 +161,7 @@ test.describe('phone creation paths', () => {
   test('staging guides toggle independently from export-safe guides', async ({ page }) => {
     await page.goto('/app');
     await showOtherStarters(page);
-    await page.getByRole('button', { name: 'Start a storyboard', exact: true }).tap();
+    await studioButton(page, 'Start a storyboard').tap();
     await page.getByRole('button', { name: 'Actions', exact: true }).tap();
     const staging = page.getByRole('button', { name: 'Staging guides', exact: true });
     const safe = page.getByRole('button', { name: 'Safe areas', exact: true });
@@ -174,7 +178,7 @@ test.describe('phone creation paths', () => {
 
   test('song starts from a touch file picker without entering script mode', async ({ page }) => {
     await page.goto('/app');
-    const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import a song' }).tap()]);
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), studioButton(page, 'Import a song').tap()]);
     await picker.setFiles('apps/web/tests/fixtures/audio/alac24-mono.m4a');
     await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Timeline' })).toBeVisible();
@@ -182,18 +186,18 @@ test.describe('phone creation paths', () => {
   test('local-save reminder opens project backup options', async ({ page }) => {
     await page.goto('/app');
     await showOtherStarters(page);
-    await page.getByRole('button', { name: 'Script to video', exact: true }).tap();
-    const backupReminder = page.locator('.ed-backup-reminder');
-    await backupReminder.locator('summary').tap();
-    await expect(backupReminder).toHaveAttribute('open', '');
-    await expect(backupReminder.getByRole('button', { name: 'Save backup with media', exact: true })).toBeEnabled();
-    await expect(backupReminder).toContainText('Offline reload unavailable in this build or context');
+    await studioButton(page, 'Script to video').tap();
+    const projectMenu = page.locator('.ed-project-menu');
+    await projectMenu.locator('summary').tap();
+    await expect(projectMenu).toHaveAttribute('open', '');
+    await expect(projectMenu.getByRole('button', { name: 'Save backup with media', exact: true })).toBeEnabled();
+    await expect(projectMenu).toContainText('Offline reload unavailable in this build or context');
   });
 
   test('storyboard scene actions meet the 44px touch-target size', async ({ page }) => {
     await page.goto('/app');
     await showOtherStarters(page);
-    await page.getByRole('button', { name: 'Script to video', exact: true }).tap();
+    await studioButton(page, 'Script to video').tap();
     await page.getByRole('button', { name: 'Add scene', exact: true }).tap();
     await page.getByRole('button', { name: 'Storyboard', exact: true }).tap();
     const controls = page.locator('.ed-storyboard-footer .ed-icon-btn');
@@ -216,7 +220,7 @@ test.describe('phone creation paths', () => {
   test('export affordance reflects live browser codec support', async ({ page }) => {
     await page.goto('/app');
     await showOtherStarters(page);
-    await page.getByRole('button', { name: 'Script to video', exact: true }).tap();
+    await studioButton(page, 'Script to video').tap();
     await page.getByRole('button', { name: 'Add scene', exact: true }).tap();
     await page.getByRole('tab', { name: 'export', exact: true }).tap();
     const supported = page.getByText(/Planned delivery: MP4/);
@@ -235,7 +239,7 @@ test.describe('phone creation paths', () => {
   test('code starts with editable template scenes and needs no audio', async ({ page }) => {
     await page.goto('/app');
     await showOtherStarters(page);
-    await page.getByRole('button', { name: 'Video as code', exact: true }).tap();
+    await studioButton(page, 'Video as code').tap();
     await expect(page.getByLabel('Declarative video JSON specification')).toBeVisible();
     await page.getByRole('button', { name: 'Preview & timeline' }).tap();
     await expect(page.getByRole('img', { name: /Composition preview/ })).toBeVisible();

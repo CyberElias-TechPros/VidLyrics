@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { studioButton } from './helpers/starters';
 import { expect, test, type Download, type Page } from '@playwright/test';
 import { createFile, MP4BoxBuffer, type Movie } from 'mp4box';
 import { createLine, createProject } from '../apps/web/src/core/project/factory';
@@ -8,7 +9,7 @@ import { writeProjectBundle, type PortableAsset } from '../apps/web/src/media/pr
 import type { AssetRecord } from '../apps/web/src/core/types';
 
 const art = new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGM4r2yKFTEMLQkA9+xJwfnAXpcAAAAASUVORK5CYII=', 'base64')], { type: 'image/png' });
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const button = (page: Page, name: string) => studioButton(page, name);
 const reviewName = 'Export frame review';
 
 async function localCut(page: Page) {

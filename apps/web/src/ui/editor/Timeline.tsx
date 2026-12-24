@@ -30,7 +30,11 @@ type DragMode =
   | { kind: 'audio-trim'; cueId: string; edge: 'start' | 'end' };
 
 const TRACK_HEIGHT = 34;
+/** Beginner mode uses shorter strips so the scene overview fits at a glance. */
+const TRACK_HEIGHT_COMPACT = 26;
 const TRACK_GAP = 4;
+const WAVE_HEIGHT = 72;
+const WAVE_HEIGHT_COMPACT = 48;
 const MAX_AUDIO_CUE_START_US = 3_600_000_000;
 const MAX_AUDIO_CUE_DURATION_US = 1_200_000_000;
 
@@ -68,6 +72,10 @@ export function Timeline() {
   const loop = useEditor((s) => s.loop);
   const setLoop = useEditor((s) => s.setLoop);
   const beatGrid = useEditor((s) => s.beatGrid);
+  const mode = useEditor((s) => s.project.ui.mode);
+  const compact = mode === 'beginner';
+  const trackHeight = compact ? TRACK_HEIGHT_COMPACT : TRACK_HEIGHT;
+  const waveHeight = compact ? WAVE_HEIGHT_COMPACT : WAVE_HEIGHT;
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -300,7 +308,7 @@ export function Timeline() {
   void setLoop;
 
   return (
-    <div className="ed-timeline" role="group" aria-label="Timeline">
+    <div className="ed-timeline" role="group" aria-label="Timeline" data-mode={mode}>
       <div className="ed-timeline-bar">
         <span className="mono">ZOOM</span>
         <input
@@ -322,7 +330,7 @@ export function Timeline() {
         {beatGrid ? (
           <>
             <span aria-hidden="true">·</span>
-            <span className="mono">
+            <span className="mono ed-timeline-bpm">
               {Math.round(beatGrid.bpm)} BPM ({Math.round(beatGrid.confidence * 100)}%)
             </span>
           </>
@@ -364,11 +372,11 @@ export function Timeline() {
             ))}
           </div>
 
-          <canvas ref={canvasRef} style={{ display: 'block', width: widthPx, height: 72 }} aria-hidden="true" />
+          <canvas ref={canvasRef} style={{ display: 'block', width: widthPx, height: waveHeight }} aria-hidden="true" />
 
           {/* Independent audio cue clips */}
           {project.audioCues.length > 0 ? (
-            <div className="ed-audio-cue-lanes" role="group" aria-label="Audio cue clips" style={{ position: 'relative', height: project.audioCues.length * (TRACK_HEIGHT + TRACK_GAP) + 4 }}>
+            <div className="ed-audio-cue-lanes" role="group" aria-label="Audio cue clips" style={{ position: 'relative', height: project.audioCues.length * (trackHeight + TRACK_GAP) + 4 }}>
               {project.audioCues.map((cue, index) => {
                 const bus = audioBuses[cue.role];
                 const audible = cue.enabled && !bus.muted && (!audioSoloActive || bus.solo);
@@ -386,8 +394,8 @@ export function Timeline() {
                   style={{
                     left: cue.startUs * pxPerUs,
                     width: Math.max(12, cue.durationUs * pxPerUs),
-                    top: index * (TRACK_HEIGHT + TRACK_GAP),
-                    height: TRACK_HEIGHT
+                    top: index * (trackHeight + TRACK_GAP),
+                    height: trackHeight
                   }}
                   onPointerDown={event => startAudioCueDrag(event, cue.id)}
                   onKeyDown={event => {
@@ -417,7 +425,7 @@ export function Timeline() {
               className="ed-effect-lanes"
               role="group"
               aria-label="Effect layers"
-              style={{ position: 'relative', height: (project.design.effects ?? []).length * (TRACK_HEIGHT + TRACK_GAP) + 4 }}
+              style={{ position: 'relative', height: (project.design.effects ?? []).length * (trackHeight + TRACK_GAP) + 4 }}
             >
               {(project.design.effects ?? []).map((fx, index) => {
                 const definition = getEffectDefinition(fx.effectId);
@@ -429,7 +437,7 @@ export function Timeline() {
                     tabIndex={0}
                     data-enabled={fx.enabled ? 'true' : 'false'}
                     aria-label={`${definition?.label ?? fx.effectId} layer, ${fx.target === 'background' ? 'background' : 'frame'} target${fx.enabled ? '' : ', disabled'}${fx.locked ? ', locked' : ''}. Focus its controls in the Effects panel.`}
-                    style={{ top: index * (TRACK_HEIGHT + TRACK_GAP), height: TRACK_HEIGHT }}
+                    style={{ top: index * (trackHeight + TRACK_GAP), height: trackHeight }}
                     onClick={() => document.getElementById(`ed-effect-${fx.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
@@ -490,9 +498,9 @@ export function Timeline() {
                   style={{
                     left,
                     width,
-                    top: (index % 3) * (TRACK_HEIGHT + TRACK_GAP),
-                    height: TRACK_HEIGHT,
-                    lineHeight: `${TRACK_HEIGHT - 4}px`
+                    top: (index % 3) * (trackHeight + TRACK_GAP),
+                    height: trackHeight,
+                    lineHeight: `${trackHeight - 4}px`
                   }}
                   onPointerDown={(e) => startLineDrag(e, line)}
                   onFocus={() => toggleLineSelection(line.id, false)}
@@ -525,7 +533,7 @@ export function Timeline() {
                 </div>
               );
             })}
-            <div style={{ height: 3 * (TRACK_HEIGHT + TRACK_GAP) }} />
+            <div style={{ height: 3 * (trackHeight + TRACK_GAP) }} />
           </div>
 
           {/* Playhead */}

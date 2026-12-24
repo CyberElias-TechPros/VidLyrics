@@ -1,4 +1,4 @@
-import { showOtherStarters } from './helpers/starters';
+import { showOtherStarters, openProjectMenu, studioButton } from './helpers/starters';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 const example = JSON.parse(readFileSync(new URL('../examples/the-sin-cycle.spec.json', import.meta.url), 'utf8'));
@@ -6,7 +6,7 @@ const example = JSON.parse(readFileSync(new URL('../examples/the-sin-cycle.spec.
 test('compares safe-area renders in the four planned output aspect ratios', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.getByRole('button', { name: 'Add scene' }).click();
   const trigger = page.getByRole('button', { name: 'Compare aspect ratios' });
   await trigger.click();
@@ -53,7 +53,7 @@ test('keyboard shortcuts dialog traps and restores keyboard focus', async ({ pag
 
 test('paste a chat spec, preview it, undo, reopen and recover from a bad paste', async ({ page }) => {
   await page.goto('/app');
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const button = (name: string) => studioButton(page, name);
   const count = page.getByRole('complementary', { name: 'Inspector' }).getByText('13 scenes', { exact: true });
   const draft = page.locator('#lyric-paste');
   await showOtherStarters(page);
@@ -95,7 +95,7 @@ test('paste a chat spec, preview it, undo, reopen and recover from a bad paste',
 test('reviews scene pauses and overlaps without rewriting timing, with undoable explicit fade marking', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Scene boundary review',
     scenes: [
@@ -118,7 +118,7 @@ test('reviews scene pauses and overlaps without rewriting timing, with undoable 
 test('clamps an invalid word cue only on request and restores it with undo', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Cue bounds repair',
     scenes: [{ id: 'cue-scene', text: 'A cue outside its scene', start: 0, end: 3 }]
@@ -154,7 +154,7 @@ test('clamps an invalid word cue only on request and restores it with undo', asy
 test('sets a per-scene background through the visual scene controls', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Scene background check',
     scenes: [{ id: 'location', text: 'A new location', start: 0, end: 3 }]
@@ -186,7 +186,7 @@ test('stores a cartoon sprite locally and restores its placement after reopening
   test.setTimeout(60_000);
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Sprite persistence check',
     scenes: [{ id: 'sprite_scene', text: 'A character enters the story.', duration: 3 }]
@@ -244,6 +244,7 @@ test('stores a cartoon sprite locally and restores its placement after reopening
 
   await test.step('reopen project and verify restored sprite placement', async () => {
     await page.reload();
+    await openProjectMenu(page);
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
     await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
     await page.getByRole('tab', { name: 'script', exact: true }).click();
@@ -271,7 +272,7 @@ test('stores a cartoon sprite locally and restores its placement after reopening
 test('opens the licensed Moonbot sample after importing its content-addressed artwork', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Temporary art import scene',
     scenes: [{ id: 'asset-holder', text: 'Temporary holder', start: 0, end: 3 }]
@@ -294,7 +295,7 @@ test('opens the licensed Moonbot sample after importing its content-addressed ar
 test('trims the focused timeline scene from the keyboard by frame and supports undo', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Keyboard timeline trim',
     scenes: [{ id: 'keyboard_trim', text: 'Keyboard trim beat', start: 1, end: 4 }]
@@ -336,7 +337,7 @@ test('trims the focused timeline scene from the keyboard by frame and supports u
 test('reorders timed storyboard scenes and preserves durations with undo support', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Storyboard reorder check',
     scenes: [
@@ -422,7 +423,7 @@ test('reorders timed storyboard scenes and preserves durations with undo support
 test('exports and reopens a reordered storyboard project without changing scene IDs or timing order', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Project scene-order round trip',
     scenes: [
@@ -473,7 +474,7 @@ test('exports a pasted portrait scene and outro as an MP4 without an audio track
   test.setTimeout(60_000);
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video' }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     aspect: 'custom', customSize: { width: 320, height: 568 }, fps: 12, codec: 'vp9',
     scenes: [{ layout: 'quote', text: 'A visible quotation.', kicker: 'VERSE', duration: 1 }],
@@ -580,6 +581,7 @@ test('an imported track and its waveform are saved separately and reopen without
   expect(records.some(id => id.startsWith('aud_'))).toBe(true);
   expect(records.some(id => id.startsWith('pk_'))).toBe(true);
   await page.reload();
+  await openProjectMenu(page);
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();

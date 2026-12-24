@@ -364,6 +364,37 @@ export function splitScriptToTimedScenes(
   return timeScenesSequentially(scenes, options);
 }
 
+export interface ScriptPaceEstimate {
+  scenes: number;
+  durationUs: Microseconds;
+  /** Script length minus linked-track length; positive means the script overruns the song. */
+  audioDeltaUs: Microseconds | null;
+}
+
+/**
+ * Live pacing preview for the script composer.
+ *
+ * Runs the exact splitter Build scenes would run — same modes, WPM and pause
+ * options — without touching the project, so the estimate can never disagree
+ * with what building actually produces. Returns null for empty/unreadable text.
+ */
+export function estimateScriptPace(
+  rawScript: string,
+  options: ScriptSplitOptions & { audioDurationUs?: number | null } = {}
+): ScriptPaceEstimate | null {
+  const { audioDurationUs, ...split } = options;
+  const { lines, totalDurationUs } = splitScriptToTimedScenes(rawScript, split);
+  if (lines.length === 0) return null;
+  return {
+    scenes: lines.length,
+    durationUs: totalDurationUs,
+    audioDeltaUs:
+      typeof audioDurationUs === 'number' && audioDurationUs > 0
+        ? totalDurationUs - audioDurationUs
+        : null
+  };
+}
+
 /**
  * Apply exact sample-measured Piper TTS durations back onto the project's scenes.
  * Every spoken line receives `source: 'tts'`, `confidence: 1`, and interpolated
