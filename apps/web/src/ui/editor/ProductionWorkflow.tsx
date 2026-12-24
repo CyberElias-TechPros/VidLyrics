@@ -109,8 +109,11 @@ export const ProductionWorkflow = memo(function ProductionWorkflow({ step, block
         <ol>
           {STEPS.map(([id, label], index) => (
             <li key={id}>
-              <button type="button" aria-current={step === id ? 'step' : undefined} onClick={() => onNavigate(id)}>
-                <span>0{index + 1}</span> {label}
+              {/* The step number is CSS content (attr(data-num)) so the button's
+                  visible text stays exactly the label: axe requires visible text
+                  inside the accessible name, which tests pin as "Step N: Label". */}
+              <button type="button" aria-label={`Step ${index + 1}: ${label}`} aria-current={step === id ? 'step' : undefined} onClick={() => onNavigate(id)}>
+                <span aria-hidden="true" data-num={`0${index + 1}`} /> {label}
               </button>
             </li>
           ))}
