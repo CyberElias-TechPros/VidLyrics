@@ -44,7 +44,7 @@ describe('StartScreen', () => {
     expect(html).toContain('[Verse] / [Chorus]');
     expect(html).toContain('The door creaked open');
     expect(html).toContain('city skyline at dusk');
-    expect(html).toContain('"scenes"');
+    expect(html).toContain('&quot;scenes&quot;'); // renderToStaticMarkup escapes text quotes
   });
 
   it('renders the project-level secondary actions', () => {
