@@ -133,7 +133,7 @@ Scale: 0 not investigated · 1 identified · 2 designed · 3 implemented, under-
 | F-8 | Confirm canonical domain (`og:url` vs live URL) | this audit |
 | F-9 | Render queue (multi-aspect), i18n, PWA polish, release.yml | product-gaps sequencing |
 
-**Follow-up status (2026-12-24):** F-3 ✅ `CHANGELOG.md` + `docs/adr/0001–0005` · F-4 ✅ CSP on every response + `docs/threat-model.md` · F-8 ✅ canonical domain = live deployment (`vidlyric.freegameplay.site`; `vidlyrics.app` has no DNS record) · F-9 🟡 `release.yml` shipped, render queue/i18n/PWA polish pending · F-1, F-2, F-5, F-6 pending · F-7 standing (no server component exists).
+**Follow-up status (2026-12-24):** F-3 ✅ `CHANGELOG.md` + `docs/adr/0001–0005` · F-4 ✅ CSP on every response + `docs/threat-model.md` · F-6 ✅ bundle budget gate in `npm run verify` (`tools/budget/check-bundle.mjs`) · F-8 ✅ canonical domain = live deployment (`vidlyric.freegameplay.site`; `vidlyrics.app` has no DNS record) · F-9 🟡 `release.yml` shipped, render queue/i18n/PWA polish pending · F-1, F-2, F-5 pending · F-7 standing (no server component exists).
 
 ---
 
