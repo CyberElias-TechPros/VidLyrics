@@ -2,16 +2,21 @@ import { memo, useMemo } from 'react';
 import type { Project } from '../../core/types';
 import { isStoryboardSource, type ProductionRenderBlocker } from '../../core/project/production';
 import { pendingWords } from '../../core/timing/review';
+import { translate, type MessageKey } from '../../core/i18n/i18n';
 import { useEditor } from '../../state/store';
+import { useLocale } from '../useT';
 
 const STEPS = [
-  ['create', 'Create'], ['timing', 'Timing'], ['design', 'Design'], ['preview', 'Preview'], ['export', 'Export']
-] as const;
+  ['create', 'workflow.step.create'], ['timing', 'workflow.step.timing'], ['design', 'workflow.step.design'],
+  ['preview', 'workflow.step.preview'], ['export', 'workflow.step.export']
+] as const satisfies readonly (readonly [WorkflowStepKey, MessageKey])[];
 
-export type WorkflowStep = typeof STEPS[number][0];
+type WorkflowStepKey = 'create' | 'timing' | 'design' | 'preview' | 'export';
+
+export type WorkflowStep = WorkflowStepKey;
 export type WorkflowDestination = WorkflowStep | 'import-lyrics' | 'paste-lyrics' | 'transcription' | 'narration' | 'tap-sync';
 
-type WorkflowAction = [label: string, destination: WorkflowDestination];
+type WorkflowAction = [labelKey: MessageKey, destination: WorkflowDestination];
 interface Guidance {
   message: string;
   action?: WorkflowAction;
@@ -19,6 +24,12 @@ interface Guidance {
   extra?: WorkflowAction;
 }
 
+/**
+ * Guide copy is keyed (i18n foundation); `en` values are byte-identical to
+ * the literals the e2e suite pins. `translate` reads the active locale at
+ * render time — the component subscribes via `useLocale` so a language
+ * switch re-renders even through `memo`.
+ */
 function guide(
   step: WorkflowStep, project: Project, blocker: ProductionRenderBlocker | null,
   trackLoading: boolean, transcriptReady: boolean, pending: number, hasPendingDraft: boolean
@@ -26,64 +37,64 @@ function guide(
   const hasScenes = project.lyrics.lines.length > 0;
   const needsNarration = blocker === 'STALE_VOICEOVER' || blocker === 'MISSING_VOICEOVER';
   const storyboard = isStoryboardSource(project.lyrics.source);
+  const message = (key: MessageKey, params?: Record<string, string | number>) => translate(key, params);
 
   if (step === 'create' || step === 'export') {
-    if (trackLoading) return { message: 'Decoding and analyzing the track locally…' };
+    if (trackLoading) return { message: message('workflow.msg.loading') };
     if (blocker === 'NO_AUDIO_FOR_RENDER') return {
-      message: 'The timeline is intact. Re-link the original track to restore playback and rendering.',
-      action: ['Re-link options', 'create']
+      message: message('workflow.msg.noAudio'),
+      action: ['workflow.action.relink', 'create']
     };
     if (needsNarration) return {
-      message: blocker === 'STALE_VOICEOVER' ? 'Narration needs updating after a scene edit.' : 'The generated narration is not available in this browser.',
-      action: ['Fix narration', 'narration']
+      message: blocker === 'STALE_VOICEOVER' ? message('workflow.msg.narrationStale') : message('workflow.msg.narrationMissing'),
+      action: ['workflow.action.fixNarration', 'narration']
     };
   }
 
   switch (step) {
     case 'create':
       if (transcriptReady) return {
-        message: 'The transcript is ready to inspect before applying it to the timeline.',
-        action: ['Open transcript', 'transcription']
+        message: message('workflow.msg.transcriptReady'),
+        action: ['workflow.action.openTranscript', 'transcription']
       };
       if (!hasScenes && project.audio) return {
-        message: 'Track ready. Add timed lyrics or generate a local draft.',
-        action: ['Paste lyrics', 'paste-lyrics'],
-        alternative: ['Import lyric file', 'import-lyrics'],
-        extra: ['Transcription tools', 'transcription']
+        message: message('workflow.msg.trackReady'),
+        action: ['workflow.action.pasteLyrics', 'paste-lyrics'],
+        alternative: ['workflow.action.importLyrics', 'import-lyrics'],
+        extra: ['workflow.action.transcription', 'transcription']
       };
-      if (!hasScenes) return { message: 'Start with a song, a script, a storyboard, or a code template.' };
+      if (!hasScenes) return { message: message('workflow.msg.startAnywhere') };
       return {
-        message: `${project.lyrics.lines.length} ${project.lyrics.lines.length === 1 ? 'scene' : 'scenes'} on the shared timeline.`,
-        action: ['Review timing', 'timing'],
-        alternative: storyboard && !project.voiceover ? ['Add narration', 'narration'] : undefined
+        message: message(project.lyrics.lines.length === 1 ? 'workflow.msg.scenesOne' : 'workflow.msg.scenesMany', { n: project.lyrics.lines.length }),
+        action: ['workflow.action.reviewTiming', 'timing'],
+        alternative: storyboard && !project.voiceover ? ['workflow.action.addNarration', 'narration'] : undefined
       };
     case 'timing':
-      if (!hasScenes) return { message: 'Add lyrics or scenes before reviewing timing.', action: ['Back to create', 'create'] };
+      if (!hasScenes) return { message: message('workflow.msg.timingNoScenes'), action: ['workflow.action.backToCreate', 'create'] };
       return {
         message: storyboard
-          ? 'Check scene lengths, gaps and transitions in the storyboard.'
+          ? message('workflow.msg.storyboardTiming')
           : pending
-            ? `${pending} ${pending === 1 ? 'word has' : 'words have'} estimated or low-confidence timing.`
-            : 'Check line timing against the timeline.',
-        action: ['Continue to design', 'design'],
+            ? message(pending === 1 ? 'workflow.msg.pendingOne' : 'workflow.msg.pendingMany', { n: pending })
+            : message('workflow.msg.lineTiming'),
+        action: ['workflow.action.continueDesign', 'design'],
         alternative: !storyboard && project.audio && !trackLoading && blocker !== 'NO_AUDIO_FOR_RENDER'
-          ? ['Tap-sync lines', 'tap-sync'] : undefined
+          ? ['workflow.action.tapSync', 'tap-sync'] : undefined
       };
     case 'design':
       return {
-        message: 'Set direction, type, artwork and motion without replacing your cues.',
-        action: ['Check preview', 'preview']
+        message: message('workflow.msg.design'),
+        action: ['workflow.action.checkPreview', 'preview']
       };
     case 'preview':
       return {
-        message: hasScenes ? 'Play through the timeline and check the crop before rendering.' : 'Add a scene to preview the video.',
-        action: hasScenes ? ['Continue to export', 'export'] : ['Back to create', 'create']
+        message: hasScenes ? message('workflow.msg.preview') : message('workflow.msg.previewNoScenes'),
+        action: hasScenes ? ['workflow.action.continueExport', 'export'] : ['workflow.action.backToCreate', 'create']
       };
     case 'export':
       return hasScenes
-        ? { message: hasPendingDraft ? 'Unapplied drafts are not included. Export uses the last applied scenes.'
-          : 'Render here, or download subtitles, a spec or a project backup.' }
-        : { message: 'Add scenes to render a video. You can still download a project backup.', action: ['Back to create', 'create'] };
+        ? { message: hasPendingDraft ? message('workflow.msg.draftPending') : message('workflow.msg.exportReady') }
+        : { message: message('workflow.msg.exportNoScenes'), action: ['workflow.action.backToCreate', 'create'] };
   }
 }
 
@@ -96,6 +107,7 @@ export const ProductionWorkflow = memo(function ProductionWorkflow({ step, block
   onBuild: () => void;
   buildBlocked: boolean;
 }) {
+  useLocale(); // language switch re-renders this memoized component
   const project = useEditor(state => state.project);
   const transcriptReady = useEditor(state => state.transcription.result !== null);
   const { lines, source } = project.lyrics;
@@ -104,17 +116,17 @@ export const ProductionWorkflow = memo(function ProductionWorkflow({ step, block
   const { message, action, alternative, extra } = guide(step, project, blocker, trackLoading, transcriptReady, pending, hasPendingDraft);
 
   return (
-    <section className="ed-workflow" aria-label="Production workflow">
-      <nav className="ed-workflow-nav" aria-label="Production steps">
-        <span className="ed-workflow-title" aria-hidden="true">Workflow</span>
+    <section className="ed-workflow" aria-label={translate('workflow.region')}>
+      <nav className="ed-workflow-nav" aria-label={translate('workflow.nav')}>
+        <span className="ed-workflow-title" aria-hidden="true">{translate('workflow.title')}</span>
         <ol>
-          {STEPS.map(([id, label], index) => (
+          {STEPS.map(([id, labelKey], index) => (
             <li key={id}>
               {/* The step number is CSS content (attr(data-num)) so the button's
                   visible text stays exactly the label: axe requires visible text
                   inside the accessible name, which tests pin as "Step N: Label". */}
-              <button type="button" aria-label={`Step ${index + 1}: ${label}`} aria-current={step === id ? 'step' : undefined} onClick={() => onNavigate(id)}>
-                <span aria-hidden="true" data-num={`0${index + 1}`} /> {label}
+              <button type="button" aria-label={translate('workflow.stepAria', { n: index + 1, label: translate(labelKey) })} aria-current={step === id ? 'step' : undefined} onClick={() => onNavigate(id)}>
+                <span aria-hidden="true" data-num={`0${index + 1}`} /> {translate(labelKey)}
               </button>
             </li>
           ))}
@@ -126,17 +138,17 @@ export const ProductionWorkflow = memo(function ProductionWorkflow({ step, block
           <button
             type="button"
             className="btn btn-sm btn-ghost ed-workflow-pending"
-            title="Open the word timing review"
+            title={translate('workflow.chip.title')}
             onClick={() => onNavigate('timing')}
           >
-            {pending} {pending === 1 ? 'word' : 'words'} to review
+            {translate(pending === 1 ? 'workflow.chip.one' : 'workflow.chip.many', { n: pending })}
           </button>
         ) : null}
         {action || step === 'create' ? <div className="ed-workflow-actions">
-          {alternative ? <button className="btn btn-sm btn-ghost" type="button" onClick={() => onNavigate(alternative[1])}>{alternative[0]}</button> : null}
-        {extra ? <button className="btn btn-sm btn-ghost" type="button" onClick={() => onNavigate(extra[1])}>{extra[0]}</button> : null}
-          {action && <button className={`btn btn-sm ${step === 'create' && !blocker ? 'btn-ghost' : 'btn-primary'}`} type="button" onClick={() => onNavigate(action[1])}>{action[0]}</button>}
-          {step === 'create' && <button className="btn btn-sm btn-primary" type="button" disabled={buildBlocked} onClick={onBuild}>Build draft</button>}
+          {alternative ? <button className="btn btn-sm btn-ghost" type="button" onClick={() => onNavigate(alternative[1])}>{translate(alternative[0])}</button> : null}
+        {extra ? <button className="btn btn-sm btn-ghost" type="button" onClick={() => onNavigate(extra[1])}>{translate(extra[0])}</button> : null}
+          {action && <button className={`btn btn-sm ${step === 'create' && !blocker ? 'btn-ghost' : 'btn-primary'}`} type="button" onClick={() => onNavigate(action[1])}>{translate(action[0])}</button>}
+          {step === 'create' && <button className="btn btn-sm btn-primary" type="button" disabled={buildBlocked} onClick={onBuild}>{translate('workflow.build')}</button>}
         </div> : null}
       </div>
     </section>

@@ -33,6 +33,20 @@ describe('i18n foundation', () => {
     expect(translate('tour.step', { n: 3, m: 4 })).toBe('Step 3 of 4');
     expect(translate('rematch.aria')).toBe('Re-match cues');
     expect(translate('rematch.keep')).toBe('Keep current timing');
+    // Workflow bar (batch 2) — pinned by build-draft / production-workflow /
+    // song-production / studio-discovery specs:
+    expect(translate('workflow.region')).toBe('Production workflow');
+    expect(translate('workflow.step.timing')).toBe('Timing');
+    expect(translate('workflow.msg.trackReady')).toBe('Track ready. Add timed lyrics or generate a local draft.');
+    expect(translate('workflow.msg.scenesOne', { n: 1 })).toBe('1 scene on the shared timeline.');
+    expect(translate('workflow.msg.scenesMany', { n: 3 })).toBe('3 scenes on the shared timeline.');
+    expect(translate('workflow.chip.many', { n: 3 })).toBe('3 words to review');
+    expect(translate('workflow.action.pasteLyrics')).toBe('Paste lyrics');
+    expect(translate('workflow.build')).toBe('Build draft');
+    // Save pill (batch 2) — pinned by persistence specs:
+    expect(translate('editor.save.saved')).toBe('Saved locally');
+    expect(translate('editor.save.saving')).toBe('Saving…');
+    expect(translate('editor.save.fresh')).toBe('New project');
   });
 
   it('translates and substitutes parameters in French', () => {
