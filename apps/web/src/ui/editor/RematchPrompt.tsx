@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { useT } from '../useT';
 
 /**
  * Post-import prompt for product gap 34 ("replace track and re-match cues
@@ -10,9 +11,8 @@ import type { Ref } from 'react';
  *   (confirmed/locked timings are preserved by the estimator).
  * - Re-transcribe new track — hands off to the local Whisper tools.
  *
- * Non-modal in the a11y sense is not enough here: this carries
- * `aria-modal` and a backdrop like the Projects dialog, wired through
- * `useDialogFocus` in the parent.
+ * Copy is keyed (i18n foundation); `en` values are asserted by the static
+ * markup tests.
  */
 export function RematchPrompt(props: {
   dialogRef?: Ref<HTMLDivElement>;
@@ -20,6 +20,7 @@ export function RematchPrompt(props: {
   onRedistribute: () => void;
   onTranscribe: () => void;
 }) {
+  const t = useT();
   return (
     <div className="ed-modal-backdrop" onClick={props.onKeep}>
       <div
@@ -27,19 +28,16 @@ export function RematchPrompt(props: {
         className="ed-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Re-match cues"
+        aria-label={t('rematch.aria')}
         tabIndex={-1}
         onClick={e => e.stopPropagation()}
       >
-        <h2>Track replaced</h2>
-        <p className="ed-hint">
-          Your cues still follow the previous track's timing. Re-match them to the new track now,
-          re-transcribe it, or keep everything as it is — any re-match can be undone.
-        </p>
+        <h2>{t('rematch.title')}</h2>
+        <p className="ed-hint">{t('rematch.body')}</p>
         <div className="ed-row">
-          <button className="btn btn-sm btn-primary" type="button" onClick={props.onRedistribute}>Redistribute cues</button>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={props.onTranscribe}>Re-transcribe new track</button>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={props.onKeep}>Keep current timing</button>
+          <button className="btn btn-sm btn-primary" type="button" onClick={props.onRedistribute}>{t('rematch.redistribute')}</button>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={props.onTranscribe}>{t('rematch.transcribe')}</button>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={props.onKeep}>{t('rematch.keep')}</button>
         </div>
       </div>
     </div>
