@@ -863,13 +863,18 @@ describe('spec effects (v4 stack, v5 bindings)', () => {
     });
     const unknownSignal = parseVideoSpecJson(JSON.stringify(binding({ signal: 'sub' })));
     expect(unknownSignal.ok).toBe(false);
-    if (!unknownSignal.ok) expect(unknownSignal.issues[0]?.message).toContain("Expected 'bass'");
+    if (!unknownSignal.ok) {
+      // zod 4 words enum failures as: Invalid option: expected one of "bass"|…
+      const message = unknownSignal.issues[0]?.message ?? '';
+      expect(message).toContain('bass');
+      expect(message).toMatch(/expected one of/i);
+    }
     const badThreshold = parseVideoSpecJson(JSON.stringify(binding({ threshold: 2 })));
     expect(badThreshold.ok).toBe(false);
-    if (!badThreshold.ok) expect(badThreshold.issues[0]?.message).toContain('less than or equal to 1');
+    if (!badThreshold.ok) expect(badThreshold.issues[0]?.message).toContain('<=1'); // zod 4: "Too big: expected number to be <=1"
     const badSmoothing = parseVideoSpecJson(JSON.stringify(binding({ smoothing: 40 })));
     expect(badSmoothing.ok).toBe(false);
-    if (!badSmoothing.ok) expect(badSmoothing.issues[0]?.message).toContain('less than or equal to 10');
+    if (!badSmoothing.ok) expect(badSmoothing.issues[0]?.message).toContain('<=10');
     const unknownParam = parseVideoSpecJson(JSON.stringify(binding({ param: 'nope' })));
     expect(unknownParam.ok).toBe(false);
     if (!unknownParam.ok) expect(unknownParam.issues[0]?.message).toContain('no such numeric parameter');
