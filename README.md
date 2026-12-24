@@ -2,9 +2,9 @@
 
 Turn a song and lyrics into a timed video **in your browser**. Export an MP4, matching captions, or an editable backup with the audio and artwork included. Your media stays on your device; no account is required.
 
-**[Make a lyric video](https://vidlyrics.app/app)** · **[Try a song demo](https://vidlyrics.app/app?demo=song)** · [Check your browser](https://vidlyrics.app/support)
+**[Make a lyric video](https://vidlyric.freegameplay.site/app)** · **[Try a song demo](https://vidlyric.freegameplay.site/app?demo=song)** · [Check your browser](https://vidlyric.freegameplay.site/support)
 
-[![Rendered frame from Follow the Beat: a lyric over a twilight sky and waveform](examples/assets/follow-the-beat-frame.webp)](https://vidlyrics.app/app?demo=song)
+[![Rendered frame from Follow the Beat: a lyric over a twilight sky and waveform](examples/assets/follow-the-beat-frame.webp)](https://vidlyric.freegameplay.site/app?demo=song)
 
 The demo opens an editable copy of *Follow the Beat*: an 8-second original CC0 instrumental with timed lyrics and artwork. Press Play, change a line in **Timing**, then use **Export → Render video**. No speech model is needed.
 
