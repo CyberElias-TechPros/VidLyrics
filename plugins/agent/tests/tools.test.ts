@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_TOOLS, runTool } from '../src/tools';
 import { AgentToolError } from '../src/projectIo';
 import { VIDEO_TEMPLATES } from '../../../apps/web/src/core/spec/templates';
@@ -183,5 +183,205 @@ describe('project files', () => {
     const summary = await run('vidlyrics_summarize_project', { path: currentPath });
     expect(summary.summary.scenes).toBe(1);
     expect(summary.summary.migration).toBeUndefined();
+  });
+});
+
+describe('apply spec to an existing project', () => {
+  const template = VIDEO_TEMPLATES[0]!;
+
+  it('replaces scenes from the spec while preserving project identity', async () => {
+    const projectPath = join(workDir, 'apply-target.json');
+    await run('vidlyrics_build_script_project', {
+      script: 'Original scene one. Original scene two.',
+      title: 'Target',
+      outPath: projectPath
+    });
+    const before = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+
+    const result = await run('vidlyrics_apply_spec', {
+      path: projectPath,
+      spec: JSON.stringify(template.spec),
+      title: 'Retitled'
+    });
+    expect(result.ok).toBe(true);
+    expect(result.preserved).toMatchObject({ id: true, createdAt: true });
+    expect(result.project.title).toBe('Retitled');
+
+    const after = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    expect(after.id).toBe(before.id);
+    expect(after.createdAt).toBe(before.createdAt);
+    expect(after.meta.title).toBe('Retitled');
+    expect(after.lyrics.lines.length).toBe(template.spec.scenes.length);
+    expect(after.formatVersion).toBeGreaterThanOrEqual(before.formatVersion);
+
+    const valid = await run('vidlyrics_validate_project', { path: projectPath });
+    expect(valid.ok).toBe(true);
+  });
+
+  it('rejects invalid specs without touching the file', async () => {
+    const projectPath = join(workDir, 'apply-safe.json');
+    await run('vidlyrics_build_script_project', { script: 'Keep me.', outPath: projectPath });
+    const before = readFileSync(projectPath, 'utf8');
+    await expect(
+      runTool('vidlyrics_apply_spec', { path: projectPath, spec: '{"kind":"vidlyrics.spec","scenes":"nope"}' })
+    ).rejects.toThrow(/Spec validation failed/);
+    expect(readFileSync(projectPath, 'utf8')).toBe(before);
+  });
+
+  it('fails clearly when the project file is missing', async () => {
+    await expect(
+      runTool('vidlyrics_apply_spec', { path: join(workDir, 'does-not-exist.json'), spec: JSON.stringify(template.spec) })
+    ).rejects.toThrow(/Could not read/);
+  });
+});
+
+describe('scene timing edits', () => {
+  const buildProject = async (name: string, script = 'First scene lands here. Second scene follows it.') => {
+    const path = join(workDir, name);
+    await run('vidlyrics_build_script_project', { script, title: 'Timing', outPath: path });
+    return path;
+  };
+
+  it('re-times a scene and re-interpolates word cues', async () => {
+    const projectPath = await buildProject('timing.json');
+    const before = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    const sceneId = before.lyrics.lines[0].id;
+
+    const result = await run('vidlyrics_set_scene_timing', { path: projectPath, sceneId, startMs: 100, endMs: 2500 });
+    expect(result.ok).toBe(true);
+    expect(result.scene).toMatchObject({ id: sceneId, startMs: 100, endMs: 2500, durationMs: 2400 });
+
+    const after = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    const scene = after.lyrics.lines.find((line: { id: string }) => line.id === sceneId);
+    expect(scene.start).toBe(100_000);
+    expect(scene.end).toBe(2_500_000);
+    expect(scene.source).toBe('human');
+    for (const word of scene.words) {
+      expect(word.start).toBeGreaterThanOrEqual(scene.start);
+      expect(word.end).toBeLessThanOrEqual(scene.end);
+    }
+    const valid = await run('vidlyrics_validate_project', { path: projectPath });
+    expect(valid.ok).toBe(true);
+  });
+
+  it('extends the export range when the scene outgrows it', async () => {
+    const projectPath = await buildProject('timing-range.json');
+    const before = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    const sceneId = before.lyrics.lines[0].id;
+    const targetMs = Math.ceil(before.export.rangeEndUs / 1000) + 30_000;
+
+    const result = await run('vidlyrics_set_scene_timing', { path: projectPath, sceneId, startMs: 0, endMs: targetMs });
+    expect(result.warnings.some((warning: string) => warning.includes('rangeEndUs'))).toBe(true);
+    const after = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    expect(after.export.rangeEndUs).toBeGreaterThanOrEqual(targetMs * 1000);
+  });
+
+  it('rejects impossible ranges and unknown scenes', async () => {
+    const projectPath = await buildProject('timing-errors.json');
+    const before = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    const sceneId = before.lyrics.lines[0].id;
+
+    await expect(
+      runTool('vidlyrics_set_scene_timing', { path: projectPath, sceneId, startMs: 1000, endMs: 1000 })
+    ).rejects.toThrow(/greater than/);
+    await expect(
+      runTool('vidlyrics_set_scene_timing', { path: projectPath, sceneId: 'ghost-scene', startMs: 0, endMs: 100 })
+    ).rejects.toThrow(/Available ids/);
+    await expect(
+      runTool('vidlyrics_set_scene_timing', { path: projectPath, sceneId, startMs: -5, endMs: 100 })
+    ).rejects.toThrow(/"startMs" must be >= 0/);
+  });
+
+  it('refuses to re-time locked scenes', async () => {
+    const projectPath = await buildProject('timing-locked.json');
+    const raw = JSON.parse(readFileSync(projectPath, 'utf8'));
+    raw.project.lyrics.lines[0].locked = true;
+    writeFileSync(projectPath, JSON.stringify(raw, null, 2), 'utf8');
+    const sceneId = raw.project.lyrics.lines[0].id;
+
+    await expect(
+      runTool('vidlyrics_set_scene_timing', { path: projectPath, sceneId, startMs: 0, endMs: 500 })
+    ).rejects.toThrow(/locked/);
+  });
+});
+
+describe('native render', () => {
+  const originalRunner = process.env.VIDLYRICS_RENDER_RUNNER;
+  const originalFfmpeg = process.env.FFMPEG_PATH;
+  const ffmpegStub = join(workDir, 'ffmpeg-stub');
+
+  beforeAll(() => {
+    writeFileSync(ffmpegStub, '#!/bin/sh\nexit 0\n', 'utf8');
+    chmodSync(ffmpegStub, 0o755);
+    process.env.FFMPEG_PATH = ffmpegStub;
+  });
+
+  afterAll(() => {
+    if (originalRunner === undefined) delete process.env.VIDLYRICS_RENDER_RUNNER;
+    else process.env.VIDLYRICS_RENDER_RUNNER = originalRunner;
+    if (originalFfmpeg === undefined) delete process.env.FFMPEG_PATH;
+    else process.env.FFMPEG_PATH = originalFfmpeg;
+  });
+
+  const stubRunner = (body: string): void => {
+    const stub = join(workDir, `runner-${Math.random().toString(36).slice(2)}.mjs`);
+    writeFileSync(stub, body, 'utf8');
+    process.env.VIDLYRICS_RENDER_RUNNER = stub;
+  };
+
+  it('runs the render pipeline and reports the produced file', async () => {
+    const argsPath = join(workDir, 'render-args.json');
+    stubRunner(
+      `import { writeFileSync } from 'node:fs';\n` +
+      `const [project, output, ...assets] = process.argv.slice(2);\n` +
+      `writeFileSync(${JSON.stringify(argsPath)}, JSON.stringify({ project, output, assets }));\n` +
+      `writeFileSync(output, 'fake-mp4');\n`
+    );
+    const projectPath = join(workDir, 'render-source.json');
+    await run('vidlyrics_build_script_project', { script: 'Render me.', outPath: projectPath });
+    const output = join(workDir, 'render-out.mp4');
+    rmSync(output, { force: true });
+
+    const result = await run('vidlyrics_render', {
+      project: projectPath,
+      output,
+      assets: [join(workDir, 'assets')]
+    });
+    expect(result.ok).toBe(true);
+    expect(result.output).toBe(output);
+    expect(result.bytes).toBe('fake-mp4'.length);
+    expect(result.elapsedSeconds).toBeGreaterThanOrEqual(0);
+
+    const invoked = JSON.parse(readFileSync(argsPath, 'utf8'));
+    expect(invoked.project).toBe(projectPath);
+    expect(invoked.output).toBe(output);
+    expect(invoked.assets).toEqual([join(workDir, 'assets')]);
+  });
+
+  it('requires an .mp4 output path', async () => {
+    await expect(
+      runTool('vidlyrics_render', { project: 'project.json', output: 'clip.mov' })
+    ).rejects.toThrow(/must end in \.mp4/);
+  });
+
+  it('fails clearly when the render runner is missing', async () => {
+    process.env.VIDLYRICS_RENDER_RUNNER = join(workDir, 'missing-runner.mjs');
+    await expect(
+      runTool('vidlyrics_render', { project: 'project.json', output: join(workDir, 'missing.mp4') })
+    ).rejects.toThrow(/runner not found/i);
+  });
+
+  it('bounds the timeout to 10–1800 seconds', async () => {
+    stubRunner('process.exit(0);');
+    await expect(
+      runTool('vidlyrics_render', { project: 'project.json', output: join(workDir, 'timeout.mp4'), timeoutSeconds: 5 })
+    ).rejects.toThrow(/between 10 and 1800/);
+  });
+
+  it('surfaces runner failures with stderr and setup hints', async () => {
+    stubRunner('console.error("ffmpeg exploded while spawning");\nprocess.exit(7);\n');
+    await expect(
+      runTool('vidlyrics_render', { project: 'project.json', output: join(workDir, 'fail.mp4') })
+    ).rejects.toThrow(/exit code 7[\s\S]*ffmpeg exploded[\s\S]*FFMPEG_PATH/);
   });
 });

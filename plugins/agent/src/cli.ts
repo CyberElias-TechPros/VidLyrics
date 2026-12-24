@@ -28,6 +28,12 @@ Commands:
   validate-project <project.json>        Validate a project file (vidlyrics_validate_project)
   subtitles <project.json> --format srt [--out file]
                                          Export subtitles (vidlyrics_export_subtitles)
+  render <project.json> <out.mp4> [assets…]
+                                         Render with native FFmpeg (vidlyrics_render)
+  apply-spec <project.json> <spec.json | -> [--title t]
+                                         Apply a spec to an existing project (vidlyrics_apply_spec)
+  set-timing <project.json> <sceneId> --start <ms> --end <ms>
+                                         Re-time one scene (vidlyrics_set_scene_timing)
   prompt                                 Print the AI spec-authoring prompt (vidlyrics_spec_prompt)
   tools                                  List all tools (name + description)
   mcp                                    Run the MCP server on stdio
@@ -47,8 +53,12 @@ function parseArgs(argv: string[]): ParsedArgs {
   const flags: Record<string, string | boolean> = {};
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]!;
-    if (token.startsWith('--')) {
-      const [key, inline] = token.slice(2).split('=');
+    // Long flags (--out) and single-letter short flags (-o). A bare "-" is
+    // the stdin marker and stays positional.
+    const isLong = token.startsWith('--');
+    const isShort = !isLong && token.startsWith('-') && token.length > 1;
+    if (isLong || isShort) {
+      const [key, inline] = (isLong ? token.slice(2) : token.slice(1)).split('=');
       const next = inline !== undefined ? inline : argv[index + 1];
       if (inline === undefined && next !== undefined && !next.startsWith('-')) {
         flags[key!] = next;
@@ -171,6 +181,41 @@ export async function main(argv: string[]): Promise<void> {
       case 'prompt':
         await toolByCliName('vidlyrics_spec_prompt', {});
         return;
+      case 'render': {
+        const projectPath = positional[1];
+        const output = positional[2];
+        if (!projectPath || !output) fail('render requires <project.json> <output.mp4> [assets…].');
+        const args: Record<string, unknown> = { project: projectPath, output };
+        if (positional.length > 3) args.assets = positional.slice(3);
+        if (typeof flags.timeout === 'string') args.timeoutSeconds = Number(flags.timeout);
+        await toolByCliName('vidlyrics_render', args);
+        return;
+      }
+      case 'apply-spec': {
+        const projectPath = positional[1];
+        const specPath = positional[2];
+        if (!projectPath || !specPath) fail('apply-spec requires <project.json> <spec.json | ->.');
+        const spec = specPath === '-' ? await readStdin() : readTextFile(specPath);
+        const args: Record<string, unknown> = { path: projectPath, spec };
+        if (typeof flags.title === 'string') args.title = flags.title;
+        await toolByCliName('vidlyrics_apply_spec', args);
+        return;
+      }
+      case 'set-timing': {
+        const projectPath = positional[1];
+        const sceneId = positional[2];
+        if (!projectPath || !sceneId) fail('set-timing requires <project.json> <sceneId> --start <ms> --end <ms>.');
+        if (typeof flags.start !== 'string' || typeof flags.end !== 'string') {
+          fail('set-timing requires --start <ms> and --end <ms>.');
+        }
+        const start = Number(flags.start);
+        const end = Number(flags.end);
+        if (!Number.isFinite(start) || !Number.isFinite(end)) {
+          fail('set-timing --start and --end must be numbers (milliseconds).');
+        }
+        await toolByCliName('vidlyrics_set_scene_timing', { path: projectPath, sceneId, startMs: start, endMs: end });
+        return;
+      }
       case 'tools':
         printJson(AGENT_TOOLS.map((tool) => ({ name: tool.name, description: tool.description })));
         return;

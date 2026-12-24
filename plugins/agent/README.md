@@ -95,6 +95,9 @@ After `npm install`, the `vidlyrics-agent` bin is also linked into `node_modules
 | `vidlyrics_validate_project` | Project file validation only |
 | `vidlyrics_export_subtitles` | Project → SRT/VTT/LRC/ASS/TXT/timed JSON |
 | `vidlyrics_spec_prompt` | Canonical spec-authoring instructions |
+| `vidlyrics_apply_spec` | Apply a spec onto an existing project file (id/audio/voiceover preserved) |
+| `vidlyrics_set_scene_timing` | Re-time one scene with word-cue re-interpolation and overlap warnings |
+| `vidlyrics_render` | Render an MP4 with the native FFmpeg pipeline (same presets as in-app export) |
 
 Typical agent flow:
 
@@ -102,7 +105,7 @@ Typical agent flow:
 2. `vidlyrics_spec_prompt` (or `vidlyrics_get_template`) → learn the spec format.
 3. Author a spec from the user's script → `vidlyrics_parse_spec` until clean.
 4. `vidlyrics_compile_spec` with `outPath` → a project file the studio can open (Open project).
-5. `vidlyrics_export_subtitles` → captions; the user renders video in the app.
+5. Refine with `vidlyrics_apply_spec` / `vidlyrics_set_scene_timing`, then either the user exports in the app or the agent runs `vidlyrics_render` for the final MP4.
 
 Or skip specs entirely: `vidlyrics_build_script_project` turns plain text into a ready project.
 
@@ -110,7 +113,7 @@ Or skip specs entirely: `vidlyrics_build_script_project` turns plain text into a
 
 ```bash
 npm run typecheck --workspace @vidlyrics/agent   # tsc over src + tests
-npx vitest run plugins/agent                     # 29 unit tests
+npx vitest run plugins/agent                     # 41 unit tests
 npm run build:agent                              # esbuild bundle
 ```
 

@@ -1,9 +1,14 @@
+import { execFile, spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { compileVideoSpec } from '../../../apps/web/src/core/spec/compiler';
 import { parseVideoSpecJson, VIDEO_SPEC_VERSION, type VideoSpec } from '../../../apps/web/src/core/spec/schema';
 import { VIDEO_TEMPLATES, buildAiSpecPrompt } from '../../../apps/web/src/core/spec/templates';
 import { parseLyrics, timingCoverage } from '../../../apps/web/src/core/lyrics/parse';
 import { composeDraftCut } from '../../../apps/web/src/core/project/draft';
 import { APP_NAME, APP_VERSION, PROJECT_FORMAT_VERSION, createProject } from '../../../apps/web/src/core/project/factory';
+import { validateProject } from '../../../apps/web/src/core/project/schema';
+import { interpolateWords } from '../../../apps/web/src/core/timing/distribute';
 import { serialiseSubtitle, SUBTITLE_FORMATS, type SubtitleFormat } from '../../../apps/web/src/core/export/subtitles';
 import { AgentToolError, loadProjectFromFile, parseJson, readText, writeTextFile } from './projectIo';
 import { summariseProject } from './summary';
@@ -75,6 +80,89 @@ function parseSpecArgument(args: Record<string, unknown>): VideoSpec {
     throw new AgentToolError(`Spec validation failed:\n${issues}`);
   }
   return parsed.spec;
+}
+
+function requireNumber(args: Record<string, unknown>, key: string): number {
+  const value = args[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new AgentToolError(`"${key}" must be a finite number.`);
+  }
+  return value;
+}
+
+function requireStringList(args: Record<string, unknown>, key: string): string[] | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.length === 0)) {
+    throw new AgentToolError(`"${key}" must be an array of non-empty strings.`);
+  }
+  return value as string[];
+}
+
+/** Envelope every project file uses: `{ kind: 'vidlyrics.project', project }`. */
+function projectFileJson(project: Project): string {
+  return `${JSON.stringify({ kind: 'vidlyrics.project', project }, null, 2)}\n`;
+}
+
+/**
+ * Run a project through the studio's own schema validation before writing it
+ * back to disk, so an agent can never persist a file the app would refuse.
+ */
+function assertValidProject(project: Project, context: string): Project {
+  const result = validateProject(project);
+  if (!result.ok || !result.data) {
+    const detail = result.issues
+      .slice(0, 8)
+      .map((issue) => `${issue.path || '/'}: ${issue.message}`)
+      .join('\n');
+    throw new AgentToolError(`${context} failed project validation:\n${detail || 'unknown issues'}`);
+  }
+  return result.data;
+}
+
+interface RenderProcessError extends Error {
+  code?: number | string;
+  killed?: boolean;
+  stderr?: string;
+}
+
+function runRenderProcess(runner: string, projectPath: string, output: string, assets: string[], timeoutSeconds: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'node',
+      [runner, projectPath, output, ...assets],
+      { timeout: Math.round(timeoutSeconds * 1000), maxBuffer: 8 * 1024 * 1024, env: process.env },
+      (error, _stdout, stderr) => {
+        if (!error) {
+          resolve();
+          return;
+        }
+        (error as RenderProcessError).stderr = typeof stderr === 'string' ? stderr : String(stderr ?? '');
+        reject(error);
+      }
+    );
+  });
+}
+
+function renderToolError(error: unknown, timeoutSeconds: number): AgentToolError {
+  const failure = error as RenderProcessError;
+  const stderr = (failure.stderr ?? '').trim();
+  const tail = stderr.slice(-1500);
+  if (failure.killed) {
+    return new AgentToolError(
+      `Render timed out after ${timeoutSeconds}s — raise "timeoutSeconds" (max 1800) for longer videos.${tail ? `\n${tail}` : ''}`
+    );
+  }
+  const hints: string[] = [];
+  if (/chromium|playwright/i.test(stderr)) {
+    hints.push('Playwright Chromium is missing — run `npx playwright install chromium` or set CHROMIUM_PATH to a Chrome binary.');
+  }
+  if (/ffmpeg/i.test(stderr)) {
+    hints.push('FFmpeg failed — check the installation or set FFMPEG_PATH.');
+  }
+  hints.push('Setup details: tools/native-render/README.md.');
+  const exit = typeof failure.code === 'number' ? `exit code ${failure.code}` : String(failure.message);
+  return new AgentToolError(`Native render failed (${exit}).\n${tail || failure.message}\n${hints.join('\n')}`);
 }
 
 /* ------------------------------------------------------------------ *
@@ -342,6 +430,192 @@ export const AGENT_TOOLS: AgentTool[] = [
       } catch (error) {
         return { payload: { ok: false, error: error instanceof Error ? error.message : String(error) } };
       }
+    }
+  },
+  {
+    name: 'vidlyrics_apply_spec',
+    description:
+      'Apply a video specification onto an existing project file — the file-level equivalent of the studio\'s "Apply video spec" command. Scenes, design and export settings come from the spec while project id, creation date, audio track and voiceover are preserved (the app flags stale narration afterwards). Validates the result through the studio schema and rewrites the file in place.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path to the project JSON file to update' },
+        spec: { type: 'string', description: 'Raw spec JSON text (a spec object is also accepted)' },
+        title: { type: 'string', description: 'Optional title override (wins over spec.title)' }
+      },
+      required: ['path', 'spec'],
+      additionalProperties: false
+    },
+    handler: (args) => {
+      const path = requireString(args, 'path');
+      const title = optionalString(args, 'title');
+      let spec = parseSpecArgument(args);
+      if (title) spec = { ...spec, title };
+      const { project: existing } = loadProjectFromFile(path);
+      const compiled = assertValidProject(compileVideoSpec(spec, { baseProject: existing }), 'Applied spec');
+      const written = writeTextFile(path, projectFileJson(compiled));
+      return {
+        payload: {
+          ok: true,
+          writtenTo: written,
+          project: summariseProject(compiled),
+          preserved: {
+            id: existing.id === compiled.id,
+            createdAt: existing.createdAt === compiled.createdAt,
+            audio: existing.audio != null && compiled.audio != null && compiled.audio.assetId === existing.audio.assetId,
+            voiceover: Boolean(existing.voiceover) && Boolean(compiled.voiceover)
+          }
+        }
+      };
+    }
+  },
+  {
+    name: 'vidlyrics_set_scene_timing',
+    description:
+      'Re-time one scene in a project file — the file-level equivalent of dragging a scene\'s edges in the studio timeline. Word cues are re-interpolated across the new range and marked as human timing, the export range extends when needed, and overlaps with neighbouring scenes are reported as warnings. Locked scenes are refused. Validates and rewrites the file in place.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path to the project JSON file' },
+        sceneId: { type: 'string', description: 'Id of the scene (line) to re-time' },
+        startMs: { type: 'number', description: 'New start time in milliseconds (>= 0)' },
+        endMs: { type: 'number', description: 'New end time in milliseconds (> startMs)' }
+      },
+      required: ['path', 'sceneId', 'startMs', 'endMs'],
+      additionalProperties: false
+    },
+    handler: (args) => {
+      const path = requireString(args, 'path');
+      const sceneId = requireString(args, 'sceneId');
+      const startMs = requireNumber(args, 'startMs');
+      const endMs = requireNumber(args, 'endMs');
+      if (startMs < 0) throw new AgentToolError('"startMs" must be >= 0.');
+      if (endMs <= startMs) {
+        throw new AgentToolError(`"endMs" (${endMs}) must be greater than "startMs" (${startMs}).`);
+      }
+      const { project } = loadProjectFromFile(path);
+      const index = project.lyrics.lines.findIndex((line) => line.id === sceneId);
+      if (index < 0) {
+        const ids = project.lyrics.lines.slice(0, 12).map((line) => line.id).join(', ');
+        throw new AgentToolError(
+          `No scene "${sceneId}" in ${path}. Available ids: ${ids}${project.lyrics.lines.length > 12 ? ', …' : ''}`
+        );
+      }
+      const line = project.lyrics.lines[index]!;
+      if (line.locked) {
+        throw new AgentToolError(`Scene "${sceneId}" is locked — unlock it in the studio before re-timing it.`);
+      }
+      const start = Math.max(0, Math.round(startMs * 1000));
+      const end = Math.max(start, Math.round(endMs * 1000));
+      const updated = {
+        ...line,
+        start,
+        end,
+        source: 'human' as const,
+        confidence: 1,
+        words: interpolateWords({ ...line, start, end }, start, end)
+      };
+      const lines = project.lyrics.lines.map((item, position) => (position === index ? updated : item));
+      const nextRangeEndUs = Math.max(project.export.rangeEndUs, ...lines.map((item) => item.end));
+      const exportSettings = nextRangeEndUs > project.export.rangeEndUs
+        ? { ...project.export, rangeEndUs: nextRangeEndUs }
+        : project.export;
+      const nextProject: Project = {
+        ...project,
+        lyrics: { ...project.lyrics, lines },
+        export: exportSettings,
+        updatedAt: Date.now()
+      };
+      assertValidProject(nextProject, 'Timing edit');
+      const written = writeTextFile(path, projectFileJson(nextProject));
+      const toMs = (value: number) => Math.round(value / 1000);
+      const warnings: string[] = [];
+      const previous = lines[index - 1];
+      if (previous && previous.end > start) {
+        warnings.push(`Overlaps previous scene ${previous.id} by ${toMs(previous.end - start)}ms.`);
+      }
+      const following = lines[index + 1];
+      if (following && following.start < end) {
+        warnings.push(`Overlaps next scene ${following.id} by ${toMs(end - following.start)}ms.`);
+      }
+      if (nextRangeEndUs > project.export.rangeEndUs) {
+        warnings.push(`Extended export rangeEndUs to ${toMs(nextRangeEndUs)}ms.`);
+      }
+      return {
+        payload: {
+          ok: true,
+          writtenTo: written,
+          scene: { id: sceneId, startMs: toMs(start), endMs: toMs(end), durationMs: toMs(end - start) },
+          words: { reinterpolated: updated.words.length },
+          warnings
+        }
+      };
+    }
+  },
+  {
+    name: 'vidlyrics_render',
+    description:
+      'Render a project file to an MP4 with the repository\'s native FFmpeg pipeline (tools/native-render): the same composition, audio tracks, themes and export presets as in-app export. Runs locally and can take minutes; refuses to overwrite an existing output. Requires FFmpeg and Playwright Chromium on this machine.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Path to the project JSON file' },
+        output: { type: 'string', description: 'Destination file path — must end in .mp4' },
+        assets: { type: 'array', items: { type: 'string' }, description: 'Extra asset directories exposed to the render (optional)' },
+        timeoutSeconds: { type: 'number', description: 'Abort after this many seconds (10–1800, default 900)' }
+      },
+      required: ['project', 'output'],
+      additionalProperties: false
+    },
+    handler: async (args) => {
+      const projectPath = requireString(args, 'project');
+      const output = requireString(args, 'output');
+      if (!output.toLowerCase().endsWith('.mp4')) {
+        throw new AgentToolError(`"output" must end in .mp4 (got "${output}").`);
+      }
+      const assets = requireStringList(args, 'assets');
+      const timeoutSeconds = args.timeoutSeconds === undefined ? 900 : requireNumber(args, 'timeoutSeconds');
+      if (timeoutSeconds < 10 || timeoutSeconds > 1800) {
+        throw new AgentToolError('"timeoutSeconds" must be between 10 and 1800.');
+      }
+      // Test hook: point at a stub runner to avoid FFmpeg/Chromium in unit tests.
+      const runner = process.env.VIDLYRICS_RENDER_RUNNER
+        ?? fileURLToPath(new URL('../../../tools/native-render/render.mjs', import.meta.url));
+      try {
+        statSync(runner);
+      } catch {
+        throw new AgentToolError(
+          `Native render runner not found at ${runner} — vidlyrics_render must run inside a VidLyrics checkout (or set VIDLYRICS_RENDER_RUNNER).`
+        );
+      }
+      const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+      const probe = spawnSync(ffmpeg, ['-version'], { stdio: 'ignore' });
+      if (probe.error || probe.status !== 0) {
+        throw new AgentToolError(
+          `FFmpeg not available (tried "${ffmpeg}"). Install FFmpeg or set FFMPEG_PATH to its binary, then retry.`
+        );
+      }
+      const startedAt = Date.now();
+      try {
+        await runRenderProcess(runner, projectPath, output, assets ?? [], timeoutSeconds);
+      } catch (error) {
+        throw renderToolError(error, timeoutSeconds);
+      }
+      let bytes = 0;
+      try {
+        bytes = statSync(output).size;
+      } catch {
+        throw new AgentToolError('Render process exited successfully but produced no output file.');
+      }
+      return {
+        payload: {
+          ok: true,
+          output,
+          project: projectPath,
+          bytes,
+          elapsedSeconds: Math.round((Date.now() - startedAt) / 100) / 10
+        }
+      };
     }
   }
 ];
