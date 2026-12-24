@@ -110,10 +110,10 @@ This document inventories the gaps found by auditing the codebase, the existing 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| Regression coverage for pure UI logic | ✅ growing | 472 unit tests incl. palette ranking, inspector context, script pace, export preflight, diagnostics, agent tools/MCP protocol. |
+| Regression coverage for pure UI logic | ✅ growing | 472 unit tests incl. palette ranking, inspector context, script pace, export preflight, diagnostics, agent tools/MCP protocol; `docs/production-readiness-report.md` holds the full gates audit. |
 | Visual regression (screenshot tests) | 🟡 | Playwright screenshots at fixed viewports would lock the redesign. |
 | Bundle size guardrails | 🟡 | Build warns about large chunks; a size budget in CI would prevent regressions. |
-| Dependency/security scanning in CI | 🟡 | `npm audit` not wired into workflows. |
+| Dependency/security scanning in CI | ✅ | `npm audit --audit-level=high` runs in `verify.yml` after `npm ci`; remediated 2026-12-24 (19 → 0 vulnerabilities). |
 
 ---
 
