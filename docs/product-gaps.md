@@ -47,7 +47,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | Gap | Status | Notes |
 | --- | --- | --- |
 | Themes, typography, karaoke, backgrounds, effects, audio layers, energy map, director presets, style library | ✅ | Existing. |
-| Preset sharing (export/import style presets as files) | 🟡 | Presets are browser-local; a `.json` share file is small work with big community value. |
+| Preset sharing (export/import style presets as files) | ✅ | **Share file** downloads the selected preset as a `.json` envelope; **Import preset file** accepts envelopes or bare arrays (zod-validated) and merges with conflict renaming — importing never overwrites an existing style. Core logic in `savedPresets.ts` (7 unit tests) + e2e round-trip in `song-production.spec.ts`. |
 | Per-scene effect keyframe editing beyond current tracks | ⚪ → 🟡 | Keyframe tracks exist; a visual curve editor is nice-to-have, not blocking. |
 
 ## 5. Preview & export

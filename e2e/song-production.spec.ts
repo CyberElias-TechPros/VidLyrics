@@ -118,6 +118,35 @@ test('song → corrected repeated lyric → directed scenes → reopen → narra
   }
 });
 
+test('style presets export to a share file and import back without overwriting', async ({ page }) => {
+  await page.goto('/app');
+  await studioButton(page, 'Video as code').click();
+  await page.getByRole('tab', { name: 'design', exact: true }).click();
+  await page.getByText('My style presets', { exact: true }).click();
+  await page.getByLabel('Style name').fill('Shareable style');
+  await page.getByRole('button', { name: 'Save current style' }).click();
+  await page.getByLabel('Saved style').selectOption('Shareable style');
+
+  // Export the selected preset as a share file.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Share file' }).click()
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^vidlyrics-style-.*\.json$/);
+  const exported = await download.path();
+  expect(exported).not.toBeNull();
+
+  // Re-import the same file: the existing name must survive, renamed copy added.
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Import preset file' }).click();
+  (await chooser).setFiles(exported!);
+  await expect(page.getByText('Imported 1 style')).toBeVisible();
+  const options = page.getByLabel('Saved style').locator('option');
+  await expect(options).toHaveCount(2);
+  await expect(options.filter({ hasText: 'Shareable style (imported)' })).toHaveCount(1);
+  await expect(options.filter({ hasText: /^Shareable style$/ })).toHaveCount(1);
+});
+
 test('a saved style survives reload and applies to another project without changing its scenes', async({page})=>{
   await page.goto('/app');
   await showOtherStarters(page);
