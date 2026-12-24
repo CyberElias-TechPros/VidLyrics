@@ -38,6 +38,15 @@ describe('StartScreen', () => {
     expect(html).toContain('Video as Code');
   });
 
+  it('shows an example-input hint on every starter card', () => {
+    const html = render();
+    expect(html.match(/ed-start-card-hint"/g)).toHaveLength(4);
+    expect(html).toContain('[Verse] / [Chorus]');
+    expect(html).toContain('The door creaked open');
+    expect(html).toContain('city skyline at dusk');
+    expect(html).toContain('&quot;scenes&quot;'); // renderToStaticMarkup escapes text quotes
+  });
+
   it('renders the project-level secondary actions', () => {
     const html = render();
     expect(html).toContain('Continue a project');

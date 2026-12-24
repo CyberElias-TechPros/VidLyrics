@@ -29,7 +29,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | "I have a script → narrated video" | ✅ complete flow | Script → scenes → Piper narration → design → export. |
 | "I have artwork → storyboard/cartoon" | ✅ current scope | Scene starters, sprites, presets, simple motion. Rigging/lip-sync explicitly out of scope (documented). |
 | "I can write JSON → programmatic video" | ✅ complete flow | Spec editor, templates, validation, compile; now also via agent plugin. |
-| "I don't know what to type" — starter prompts per path | 🟡 | Per-card example snippets ("Paste your lyrics here" → loads sample text) would help. |
+| "I don't know what to type" — starter prompts per path | ✅ | Every starter card now carries an example-input hint (e.g. `[Verse] / [Chorus]` tags, a two-sentence script opener, a JSON scene) rendered as `.ed-start-card-hint` — unit-pinned in `studioUi.test.tsx`. |
 | Script pacing preview before building scenes (WPM estimate vs audio length) | ✅ | Split-by/WPM controls plus a live estimate (`estimateScriptPace`): scene count, duration at the chosen WPM, and over/under-run vs the linked track, rendered in the composer. |
 | Multi-song / re-edits with a different track (re-link keeps timing today) | 🟡 | Re-link by content hash exists; "replace track and re-match cues" wizard does not. |
 
@@ -102,7 +102,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | --- | --- | --- |
 | In-app diagnostics export (browser capability report, storage usage, failed ops) for bug reports | ✅ | Project menu → *Copy diagnostics*: JSON with app/format versions, viewport, capabilities, storage estimate and save/render/transcription status; unit-tested to never contain project content; clipboard with download fallback. |
 | Crash/error telemetry | ⚪ | Deliberately absent (errors are never sent remote — `App.tsx` boundary). Voluntary diagnostics would need explicit consent UI. |
-| Release process: tagged builds, changelog, signed bundles | 🟡 | CI runs verify/e2e/android workflows; a release.yml with changelog + artifacts is missing. |
+| Release process: tagged builds, changelog, signed bundles | ✅ | `release.yml` (F-9) runs verify + builds artifacts on tags; `CHANGELOG.md` + ADR 0001–0004 landed. Signed bundles remain a possible hardening, not a gap. |
 | E2E for the redesigned header/palette (runtime) | ✅ authored | Specs updated plus `studio-discovery.spec.ts` (project menu, Add menu, palette, assets panel, context bar, diagnostics); `verify.yml` already installs Chromium and runs the suite on every push/PR. |
 | PWA install + offline shell parity | 🟡 | Offline tests exist for the editor; install/manifest polish unverified. |
 
@@ -111,8 +111,8 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | Gap | Status | Notes |
 | --- | --- | --- |
 | Regression coverage for pure UI logic | ✅ growing | 472 unit tests incl. palette ranking, inspector context, script pace, export preflight, diagnostics, agent tools/MCP protocol; `docs/production-readiness-report.md` holds the full gates audit. |
-| Visual regression (screenshot tests) | 🟡 | Playwright screenshots at fixed viewports would lock the redesign. |
-| Bundle size guardrails | 🟡 | Build warns about large chunks; a size budget in CI would prevent regressions. |
+| Visual regression (screenshot tests) | 🟡 partial | Structural device matrix ships in CI (`e2e/responsive.spec.ts`, F-1): overflow + grid + touch-target assertions at 6 viewports. Pixel screenshots still owed — need committed linux-chromium baselines. |
+| Bundle size guardrails | ✅ | `tools/budget/check-bundle.mjs` runs as the last `npm run verify` step (gzip total ≤ 3300 kB, largest chunk ≤ 550 kB) — local and CI fail identically (F-6). |
 | Dependency/security scanning in CI | ✅ | `npm audit --audit-level=high` runs in `verify.yml` after `npm ci`; remediated 2026-12-24 (19 → 0 vulnerabilities). |
 
 ---
