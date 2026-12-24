@@ -1390,11 +1390,17 @@
 /* ---------- create screen starters ---------- */
 
 .ed-start-wrap { display: grid; gap: var(--sp-3); justify-items: center; width: min(100%, 52rem); }
-.ed-start-wrap .ed-empty { width: 100%; }
+/* The create screen is a landing page: drop the generic 460px empty-state
+   cap so the starters can breathe (the wrap already caps at 52rem). */
+.ed-start-wrap .ed-empty { width: 100%; max-width: none; }
+/* Four starters in a 2×2 grid on desktop; phones stack them full-width. */
 .ed-start-cards {
   width: 100%;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+@media (max-width: 540px) {
+  .ed-start-cards { grid-template-columns: minmax(0, 1fr); }
 }
 .ed-start-card {
   appearance: none;
