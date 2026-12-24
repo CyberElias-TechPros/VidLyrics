@@ -40,9 +40,17 @@ test('beginner mode walks a four-step tour that stays dismissed', async ({ page 
   // Completion persists with the project: wait out the 5s autosave debounce
   // (status pill flips from Saving… to Saved locally) before reloading.
   await expect(page.locator('.ed-save')).toHaveText('Saved locally', { timeout: 12_000 });
+
+  // Reload boots a fresh default project — reopen the saved one explicitly
+  // (same flow as the portable-project suite) and verify what came back.
   await page.reload();
   await openProjectMenu(page);
+  await menu.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).first().click();
+
+  await openProjectMenu(page);
   await expect(menu.getByRole('radio', { name: 'Beginner' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('dialog', { name: 'Guided tour' })).toBeHidden();
   await menu.locator('summary').click();
   await studioButton(page, 'Script to video').click();
   await expect(page.getByRole('dialog', { name: 'Guided tour' })).toBeHidden();
