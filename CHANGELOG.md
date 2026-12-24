@@ -13,6 +13,8 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Content-Security-Policy on every response** (readiness follow-up F-4): evidence-derived directive set (`script-src 'self' 'wasm-unsafe-eval'` + hashes for the only two inline script shapes, `connect-src 'self'`, `frame-ancestors 'none'`, …) applied in `vercel.json`, `public/_headers` and the vite dev/preview servers, so CI e2e runs under the real policy; `apps/web/tests/securityHeaders.test.ts` fails on drift or dangerous relaxation. See `docs/adr/0005-csp-header.md`.
+- **Threat model** (`docs/threat-model.md`): assets, trust boundaries, adversary/control table, residual risks and reporting path (readiness follow-up F-4).
 - `vidlyrics_compile_video_spec` (MCP + CLI `compile-video`): compiles a spec **onto an existing project** — identity, creation date, audio and voiceover preserved, lyrics/design/export replaced — writing a new file non-destructively (tool #15; the in-place counterpart remains `vidlyrics_apply_spec`).
 - `CHANGELOG.md` (this file) and an Architecture Decision Record set under `docs/adr/` (readiness follow-up F-3).
 - `.github/workflows/release.yml`: pushing a `v*` tag now publishes a GitHub Release with generated notes (readiness follow-up F-9).
