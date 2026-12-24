@@ -37,8 +37,9 @@ test('beginner mode walks a four-step tour that stays dismissed', async ({ page 
   await tour.getByRole('button', { name: 'Finish' }).click();
   await expect(tour).toBeHidden();
 
-  // Completion persists with the project: after a reload the mode is still
-  // beginner and re-entering the studio shows no tour.
+  // Completion persists with the project: wait out the 5s autosave debounce
+  // (status pill flips from Saving… to Saved locally) before reloading.
+  await expect(page.locator('.ed-save')).toHaveText('Saved locally', { timeout: 12_000 });
   await page.reload();
   await openProjectMenu(page);
   await expect(menu.getByRole('radio', { name: 'Beginner' })).toHaveAttribute('aria-checked', 'true');
