@@ -47,7 +47,7 @@ test('Add menu stays available from the workflow bar and adds scenes', async ({ 
   await add.locator('summary').click();
   await expect(add.getByRole('button', { name: 'Song / audio…' })).toBeVisible();
   await expect(add.getByRole('button', { name: 'Scene', exact: true })).toBeVisible();
-  await expect(add.getByRole('button', { name: 'Image', exact: true })).toBeVisible();
+  await expect(add.getByRole('button', { name: 'Background image' })).toBeVisible();
 
   await add.getByRole('button', { name: 'Scene', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'script' })).toHaveAttribute('aria-selected', 'true');
@@ -64,7 +64,8 @@ test('Command palette finds and runs relocated view commands', async ({ page }) 
 
   await palette.getByLabel('Search commands').fill('aspect');
   await palette.getByRole('option', { name: /Change aspect ratio/ }).click();
-  await expect(page.getByRole('tab', { name: 'export' })).toHaveAttribute('aria-selected', 'true');
+  // "Change aspect ratio" routes to the design inspector (crop/aspect controls).
+  await expect(page.getByRole('tab', { name: 'design' })).toHaveAttribute('aria-selected', 'true');
 
   // Escape closes it without running anything.
   await page.keyboard.press('Control+k');

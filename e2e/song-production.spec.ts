@@ -1,4 +1,4 @@
-import { showOtherStarters, studioButton } from './helpers/starters';
+import { showOtherStarters, openProjectMenu, studioButton } from './helpers/starters';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -56,6 +56,7 @@ test('song → corrected repeated lyric → directed scenes → reopen → narra
 
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
   await page.reload();
+  await openProjectMenu(page);
   await button('Projects').click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();

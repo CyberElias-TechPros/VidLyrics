@@ -80,6 +80,7 @@ test('paste a chat spec, preview it, undo, reopen and recover from a bad paste',
   await expect(count).toBeVisible();
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
   await page.reload();
+  await openProjectMenu(page);
   await button('Projects').click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(count).toBeVisible();
@@ -541,7 +542,10 @@ test('Code panel retains an unapplied draft when clicking Apply with Live off', 
 
 test('imported audio cues appear as timeline clips with keyboard move and trim editing', async ({ page }) => {
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Audio layer', exact: true }).click();
+  // Audio layer moved into the universal Add menu.
+  const add = page.locator('.ed-add-menu');
+  await add.locator('summary').click();
+  await add.getByRole('button', { name: 'Audio layer' }).click();
   await page.locator('input[accept^="audio/*,application/octet-stream"]').setInputFiles('apps/web/tests/fixtures/audio/alac24-mono.m4a');
   const lane = page.getByRole('group', { name: 'Audio cue clips' });
   const clip = lane.getByRole('button', { name: /sfx audio clip alac24-mono\.m4a/ });

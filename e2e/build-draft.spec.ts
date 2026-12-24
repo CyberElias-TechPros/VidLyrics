@@ -63,7 +63,8 @@ test('phone: one script build applies artwork, a fitted audio bed and a saved st
   expect(project.audioCues).toHaveLength(1);
   expect(project.audioCues[0]).toMatchObject({ fileName: 'bed.wav', role: 'music', startUs: 0, durationUs: project.lyrics.lines.at(-1)?.end });
   expect(assets.map(asset => asset.fileName)).toEqual(expect.arrayContaining(['bed.wav', 'moonbot.png']));
-  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  // The status pill hides on phone widths; the save state still lands on its title.
+  await expect(page.locator('.ed-save')).toHaveAttribute('title', /^Saved locally/);
   await page.reload();
   await openProjectMenu(page);
   await button(page, 'Projects').click();
