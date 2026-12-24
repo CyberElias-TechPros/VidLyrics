@@ -13,6 +13,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Guided first-project tour** (product gap: onboarding): beginner mode shows a floating 4-step tour (add content → lyrics → timing → export) with Skip/Finish; completion stores in `project.ui.tourCompleted` (optional field, older files unaffected) and persists with the project. Non-modal — no focus trap, sits below dialogs.
 - **Style preset sharing** (product gap: preset export/import): **Share file** exports the selected style as a `.json` share file; **Import preset file** accepts the envelope or a bare preset array, validates with zod, and merges with automatic conflict renaming — imports never overwrite an existing style (core: `savedPresets.ts` with 7 unit tests; e2e round-trip in `song-production.spec.ts`).
 - **Persistent low-confidence counter** (product gap: counter outside Timing): the workflow guide counts estimated/low-confidence words on every step and shows an amber "N words to review" chip that jumps to the word timing review — the Timing step keeps its full guide message.
 - **"Try an example" gallery in the Project menu** (product gap: sample-content discoverability): song demo + the Script explainer and Vertical Social Reel templates, applying only into an empty project (notice, never overwrite) — e2e-covered in `studio-discovery.spec.ts`.

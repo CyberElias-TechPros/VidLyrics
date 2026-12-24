@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StartScreen } from '../src/ui/editor/StartScreen';
+import { GuidedTour } from '../src/ui/editor/GuidedTour';
 import { CommandPalette } from '../src/ui/editor/CommandPalette';
 import { searchCommands, type CommandDef } from '../src/ui/editor/commandRegistry';
 
@@ -63,6 +64,21 @@ describe('StartScreen', () => {
       busy: true
     }));
     expect(html).toContain('disabled=""');
+  });
+});
+
+describe('GuidedTour', () => {
+  const render = () => renderToStaticMarkup(createElement(GuidedTour, { onDone: () => undefined }));
+
+  it('opens on step 1 of 4 with next and skip controls', () => {
+    const html = render();
+    expect(html).toContain('Step 1 of 4');
+    expect(html).toContain('Add your content');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-label="Guided tour"');
+    expect(html).toContain('>Next<');
+    expect(html).toContain('Skip tour');
+    expect(html).not.toContain('Finish'); // finish only appears on the last step
   });
 });
 

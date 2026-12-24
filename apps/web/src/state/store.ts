@@ -191,6 +191,7 @@ export interface EditorState {
   setReduceMotion: (reduce: boolean) => void;
   setZoom: (zoomPxPerSecond: number) => void;
   setStoryboardMark: (lineId: string, mark: StoryboardMark) => void;
+  completeTour: () => void;
   markDirty: () => void;
   notify: (notice: Omit<EditorState['notices'][number], 'id'>) => void;
   dismissNotice: (id: string) => void;
@@ -1002,6 +1003,13 @@ export const useEditor = create<EditorState>((set, get) => ({
   setStoryboardMark: (lineId, mark) =>
     set((s) => ({
       project: { ...s.project, ui: { ...s.project.ui, storyboard: { ...s.project.ui.storyboard, [lineId]: mark } } },
+      dirty: true
+    })),
+  // UI-only state: persisted with the project, deliberately not on the undo
+  // stack (dismissal is not an edit a user should be able to undo).
+  completeTour: () =>
+    set((s) => ({
+      project: { ...s.project, ui: { ...s.project.ui, tourCompleted: true } },
       dirty: true
     })),
   markDirty: () => set({ dirty: true }),

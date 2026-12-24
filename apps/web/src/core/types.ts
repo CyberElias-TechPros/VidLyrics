@@ -572,6 +572,8 @@ export interface Project {
     lastPlayheadUs: Microseconds;
     /** Scene-director rough-draft review marks, persisted across reloads. */
     storyboard?: Record<Id, StoryboardMark>;
+    /** One-time guided tour dismissed for this project (beginner mode). */
+    tourCompleted?: boolean;
   };
 }
 

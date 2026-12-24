@@ -73,6 +73,16 @@ describe('project schema', () => {
     expect(parsed.injectedPayload).toBeUndefined();
   });
 
+  it('round-trips ui.tourCompleted and accepts older files without it', () => {
+    const raw = JSON.parse(JSON.stringify(createProject())) as Record<string, unknown>;
+    const ui = raw.ui as Record<string, unknown>;
+    // Older files (no flag) must stay valid — the field is optional.
+    expect(() => projectSchema.parse(raw)).not.toThrow();
+    ui.tourCompleted = true;
+    const parsed = projectSchema.parse(raw) as { ui: { tourCompleted?: boolean } };
+    expect(parsed.ui.tourCompleted).toBe(true);
+  });
+
   it('refuses a project from a newer format version', () => {
     const raw = JSON.parse(JSON.stringify(createProject())) as Record<string, unknown>;
     raw.formatVersion = PROJECT_FORMAT_VERSION + 5;

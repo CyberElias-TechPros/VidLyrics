@@ -1457,6 +1457,29 @@
 }
 .ed-start-secondary { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 
+/* ---------- guided tour (beginner mode) ---------- */
+.ed-tour {
+  position: fixed;
+  inset-inline-end: 16px;
+  bottom: 16px;
+  z-index: 45; /* above rails/workflow, below modals (50) and palette (100) */
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid var(--amber);
+  border-radius: var(--r-2);
+  background: var(--ink-800);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+.ed-tour-step { margin: 0 0 6px; color: var(--text-dim); font: 500 0.66rem var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.ed-tour h3 { margin: 0 0 6px; font-size: var(--step-0); letter-spacing: 0.01em; }
+.ed-tour p { margin: 0 0 10px; color: var(--text-dim); font-size: var(--step--1); line-height: 1.45; }
+.ed-tour-actions { display: flex; gap: 8px; justify-content: flex-end; }
+@media (max-width: 540px) {
+  .ed-tour { inset-inline: 8px; width: auto; bottom: 72px; }
+}
+
 /* ---------- command palette ---------- */
 
 .ed-palette {

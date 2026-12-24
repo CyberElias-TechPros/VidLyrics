@@ -398,7 +398,10 @@ export const projectSchema = z.object({
           status: z.array(z.enum(['draft', 'usable', 'rejected'])).min(1).max(16)
         })
       )
-      .optional()
+      .optional(),
+    // One-time guided tour (beginner mode). Optional: older files simply have
+    // no flag yet and behave as "not completed".
+    tourCompleted: z.boolean().optional()
   })
 });
 

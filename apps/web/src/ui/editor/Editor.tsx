@@ -12,6 +12,7 @@ import { BuildDraftDialog } from './BuildDraftDialog';
 import { FrameReviewDialog } from './FrameReviewDialog';
 import { StartScreen, type StarterId } from './StartScreen';
 import { CommandPalette } from './CommandPalette';
+import { GuidedTour } from './GuidedTour';
 import type { CommandDef } from './commandRegistry';
 import { describeSelection, studioStatusForProject } from './inspectorContext';
 import { AssetsPanel } from './AssetsPanel';
@@ -1173,6 +1174,11 @@ export function Editor() {
 
       {/* ---------------- command palette ---------------- */}
       {showPalette ? <CommandPalette commands={paletteCommands} onClose={() => setShowPalette(false)} /> : null}
+
+      {/* ---------------- guided tour (beginner mode, one-time per project) ---------------- */}
+      {project.ui.mode === 'beginner' && !project.ui.tourCompleted && !store.projectTransfer ? (
+        <GuidedTour onDone={() => store.completeTour()} />
+      ) : null}
 
       {/* ---------------- projects ---------------- */}
       {showProjects ? (
