@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vidlyrics": {
+      "command": "node",
+      "args": ["plugins/agent/dist/mcp.mjs"]
+    }
+  }
+}

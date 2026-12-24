@@ -224,7 +224,7 @@ const effectInstanceSchema = z.object({
   /** Registry id; unknown ids are preserved but never rendered (see effects/registry). */
   effectId: z.string().min(1).max(64),
   enabled: z.boolean(),
-  params: z.record(z.union([z.number().finite(), z.boolean(), z.string().max(64)])),
+  params: z.record(z.string(), z.union([z.number().finite(), z.boolean(), z.string().max(64)])),
   keyframes: z
     .array(
       z.object({
@@ -392,6 +392,7 @@ export const projectSchema = z.object({
     // line. Editor-only; older files simply have no marks yet.
     storyboard: z
       .record(
+        z.string(),
         z.object({
           pick: z.number().int().min(0).max(64),
           status: z.array(z.enum(['draft', 'usable', 'rejected'])).min(1).max(16)

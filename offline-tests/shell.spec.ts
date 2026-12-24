@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openProjectMenu, studioButton } from '../e2e/helpers/starters';
 import { readFile } from 'node:fs/promises';
 import { readProjectBundle } from '../apps/web/src/media/projectBundle';
 
@@ -13,7 +14,7 @@ test('a landing-only visit provisions an editable offline studio and song demo w
   // Never opened the studio when online. Disable the network before its first navigation.
   await context.setOffline(true);
   await page.goto('/app');
-  await expect(page.getByRole('button', { name: 'Import a song', exact: true })).toBeVisible();
+  await expect(studioButton(page, 'Import a song')).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Try a song demo', exact: true })).toBeVisible();
   await page.goto('/support');
@@ -35,10 +36,12 @@ test('a landing-only visit provisions an editable offline studio and song demo w
   expect(video.suggestedFilename()).toMatch(/\.mp4$/);
   await expect(page.getByRole('heading', { name: 'Export complete', exact: true })).toBeVisible();
   await page.reload();
+  await openProjectMenu(page);
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await dialog.locator('.ed-row').filter({ hasText: 'My offline demo' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();
+  await openProjectMenu(page);
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const [backup] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Save backup with media', exact: true }).click()]);
   const bundle = await readProjectBundle(new Blob([new Uint8Array(await readFile((await backup.path())!))]));

@@ -1,4 +1,4 @@
-import { showOtherStarters } from './helpers/starters';
+import { showOtherStarters, studioButton } from './helpers/starters';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { buildProjectFile } from '../apps/web/src/core/export/subtitles';
@@ -7,7 +7,7 @@ import { voiceoverSourceSignature } from '../apps/web/src/core/audio/voiceover';
 
 const step = (page: Page, name: string) => page.getByRole('navigation', { name: 'Production steps' })
   .getByRole('button', { name: new RegExp(`^Step [1-5]: ${name}$`) });
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const button = (page: Page, name: string) => studioButton(page, name);
 
 test.describe('guided phone workflow', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -58,7 +58,7 @@ test.describe('guided phone workflow', () => {
 test('template drafts stay unapplied across steps and applied code follows visual edits', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.locator('.ed-start-paths').getByRole('button', { name: 'Video as code' }).click();
+  await studioButton(page, 'Video as code').click();
   const title = page.getByRole('textbox', { name: 'Project title' });
   const originalTitle = await title.inputValue();
   const live = page.getByRole('checkbox', { name: 'Live', exact: true });

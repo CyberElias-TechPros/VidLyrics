@@ -1,4 +1,4 @@
-import { showOtherStarters } from './helpers/starters';
+import { showOtherStarters, openProjectMenu, studioButton } from './helpers/starters';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { presetStorageKey, savePreset } from '../apps/web/src/core/design/savedPresets';
@@ -8,7 +8,7 @@ import type { ProjectFile } from '../apps/web/src/core/types';
 
 const workflow = (page: Page) => page.getByRole('region', { name: 'Production workflow' });
 const step = (page: Page, name: string) => workflow(page).getByRole('button', { name: new RegExp(`Step [1-5]: ${name}`) });
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const button = (page: Page, name: string) => studioButton(page, name);
 const build = async (page: Page) => {
   await step(page, 'Create').click();
   await workflow(page).getByRole('button', { name: 'Build draft', exact: true }).click();
@@ -63,10 +63,11 @@ test('phone: one script build applies artwork, a fitted audio bed and a saved st
   expect(project.audioCues).toHaveLength(1);
   expect(project.audioCues[0]).toMatchObject({ fileName: 'bed.wav', role: 'music', startUs: 0, durationUs: project.lyrics.lines.at(-1)?.end });
   expect(assets.map(asset => asset.fileName)).toEqual(expect.arrayContaining(['bed.wav', 'moonbot.png']));
-  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  // The status pill hides on phone widths; the save state still lands on its title.
+  await expect(page.locator('.ed-save')).toHaveAttribute('title', /^Saved locally/);
   await page.reload();
-  await button(page, 'Actions').click();
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await openProjectMenu(page);
+  await button(page, 'Projects').click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('img', { name: /Composition preview/ })).toBeVisible();
   expect((await backup(page)).project.design.background.assetId).toBe(project.design.background.assetId);

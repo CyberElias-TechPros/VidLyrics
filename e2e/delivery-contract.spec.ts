@@ -1,11 +1,12 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { studioButton } from './helpers/starters';
 import { expect, test, type Download, type Page } from '@playwright/test';
 import { createFile, MP4BoxBuffer, type Movie } from 'mp4box';
 import { createLine, createProject } from '../apps/web/src/core/project/factory';
 import type { Project } from '../apps/web/src/core/types';
 import { encodeWav } from '../apps/web/src/media/export/encoder';
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const button = (page: Page, name: string) => studioButton(page, name);
 const bytes = async (download: Download) => readFile((await download.path())!);
 const take = async (page: Page, name: string) => {
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), button(page, name).click()]);

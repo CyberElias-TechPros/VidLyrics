@@ -13,10 +13,11 @@ The demo opens an editable copy of *Follow the Beat*: an 8-second original CC0 i
 | Workflow | Start here |
 | --- | --- |
 | **Lyric video** | **Import a song**, then paste lyrics, import timed lyrics, or use tap-sync. Review words and timing, choose a look, and preview the cut. Optional local Whisper is a starting point, not a substitute for checking sung words and repeated choruses. |
-| **Script, storyboard or JSON video** | **Other ways to start** opens the advanced tools. Build text scenes, add artwork, or apply a declarative JSON spec. Local Piper narration is optional on a full speech-model build. |
+| **Script, storyboard or JSON video** | The **Create screen** offers four starters — Music video, Script video, Storyboard and Video as Code — that all lead into the same studio. Build text scenes, add artwork, or apply a declarative JSON spec. Local Piper narration is optional on a full speech-model build. |
 | **Frame review and proof** | In **Preview → Frame review**, inspect the exact export frame, download a PNG or contact sheet, or render up to 10 seconds to check the target player. |
-| **Pick your interface mode** | The header switcher offers **Beginner** (a guided workflow with only Script, Design and Export), **Pro** (the full studio — the default, and where existing projects open) and **Advanced** (Pro plus audio-reactive effect bindings and raw export settings). |
-| **Move or back up a project** | **Projects → Save backup with media** saves a `.vidlyricsbundle`. Reopen it as a copy in another browser; the Android studio can import a [supported subset](docs/portable-projects.md). |
+| **Pick your interface mode** | The **Project menu** in the header offers **Beginner** (a guided workflow with only Script, Design and Export), **Pro** (the full studio — the default, and where existing projects open) and **Advanced** (Pro plus audio-reactive effect bindings and raw export settings). |
+| **Move or back up a project** | **Project menu → Save backup with media** saves a `.vidlyricsbundle`. Reopen it as a copy in another browser; the Android studio can import a [supported subset](docs/portable-projects.md). |
+| **Drive it with an AI agent** | The [agent plugin](plugins/agent/README.md) exposes an MCP server and a `vidlyrics-agent` CLI so Claude, Codex, Cursor and other agents can author specs, build project files and export captions. Press **Ctrl/⌘ + K** in the studio for the command palette. |
 
 ### Deliver the cut you previewed
 
@@ -44,4 +45,4 @@ npm run test:offline
 
 For the production speech release, run `npm run build` with access to model hosts, then `npm run test:release-voice`. The app-only build deliberately omits weights; the offline editor and demo work independently of them.
 
-[Workflow guide](docs/production-workflows.md) · [Delivery and durability details](docs/reliable-delivery.md) · [Benchmarks and device checklist](docs/export-benchmark.md) · [Android](apps/android/README.md) · [Capabilities](docs/studio-capabilities.md) · [Original build brief](docs/archive/build-brief.md)
+[Workflow guide](docs/production-workflows.md) · [UI redesign record](docs/redesign-spec.md) · [Product gap analysis](docs/product-gaps.md) · [Agent plugin](plugins/agent/README.md) · [Delivery and durability details](docs/reliable-delivery.md) · [Benchmarks and device checklist](docs/export-benchmark.md) · [Android](apps/android/README.md) · [Capabilities](docs/studio-capabilities.md) · [Original build brief](docs/archive/build-brief.md)

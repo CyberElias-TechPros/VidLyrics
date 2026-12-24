@@ -10,7 +10,7 @@ import { EFFECT_DEFINITIONS, getEffectDefinition } from '../../core/render/effec
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { sampleImagePalette } from '../../core/design/artworkPalette';
 import { readProjectVoicePrefs } from '../../core/spec/compiler';
-import type { ScriptSplitMode } from '../../core/lyrics/script';
+import { estimateScriptPace, type ScriptSplitMode } from '../../core/lyrics/script';
 import { reviewSceneBoundaries } from '../../core/lyrics/sceneBoundaries';
 import { isRenderInProgress, isStoryboardSource, type ProductionRenderBlocker } from '../../core/project/production';
 import { appError } from '../../core/errors';
@@ -33,6 +33,8 @@ import {
 } from '../../media/session';
 import { PIPER_VOICES, bundledVoice, DEFAULT_VOICE_B } from '../../core/audio/voices';
 import { useDeliveryPlan } from './useDeliveryPlan';
+import { exportPreflight } from './exportPreflight';
+import { useDebounced } from '../../lib/hooks';
 import { deliveryWarnings } from '../../media/export/delivery';
 
 /* ------------------------------ Lyrics ------------------------------ */
@@ -178,6 +180,16 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
   const [pauseChoice, setPauseMs] = useState<number | null>(null);
   const voicePrefs = useMemo(() => readProjectVoicePrefs(store.project), [store.project]);
   const pauseMs = pauseChoice ?? voicePrefs?.pauseMs ?? 300;
+  const debouncedDraft = useDebounced(draft, 300);
+  const paceEstimate = useMemo(() => {
+    if (isSpec || composeMode !== 'script' || !debouncedDraft.trim()) return null;
+    return estimateScriptPace(debouncedDraft, {
+      mode: splitMode,
+      wordsPerMinute: scriptWpm,
+      pauseMs,
+      audioDurationUs: store.project.audio?.durationUs ?? null
+    });
+  }, [debouncedDraft, isSpec, composeMode, splitMode, scriptWpm, pauseMs, store.project.audio]);
   const [sceneEditorOpen, setSceneEditorOpen] = useState(false);
   const [sceneView, setSceneView] = useState<'list' | 'storyboard'>('list');
   useLayoutEffect(() => {
@@ -516,6 +528,17 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 />
               </label>
             </div>
+          ) : null}
+          {paceEstimate ? (
+            <p className="ed-pace" role="status" aria-live="polite">
+              ≈ {paceEstimate.scenes} scene{paceEstimate.scenes === 1 ? '' : 's'}
+              {' · '}≈ {formatClock(paceEstimate.durationUs)} at {scriptWpm} WPM
+              {paceEstimate.audioDeltaUs !== null
+                ? paceEstimate.audioDeltaUs > 0
+                  ? ` · overruns the track by ${formatClock(paceEstimate.audioDeltaUs)}`
+                  : ` · fits the track with ${formatClock(-paceEstimate.audioDeltaUs)} to spare`
+                : ''}
+            </p>
           ) : null}
           <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
             <button
@@ -2022,9 +2045,34 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
   const busy = isRenderInProgress(render.state);
   const blockerMessage = blocker && blocker !== 'LYRICS_EMPTY' ? appError(blocker) : null;
   const canRender = !busy && !store.projectTransfer && !blocker && !trackLoading && errors.length === 0 && Boolean(delivery?.plan) && (!wantsWav || separateWav);
+  const preflightItems = exportPreflight({
+    sceneCount: project.lyrics.lines.length,
+    blocker,
+    trackLoading,
+    settingsErrors: errors,
+    encoderError: delivery?.error ?? null,
+    encoderProbed: delivery !== null,
+    wantsWav,
+    separateWav,
+    busy
+  });
 
   return (
     <>
+      <div className="ed-preflight" role="group" aria-label="Delivery preflight">
+        <span className="ed-panel-label">Delivery preflight</span>
+        <ul className="ed-preflight-list">
+          {preflightItems.map((item) => (
+            <li key={item.id} data-state={item.state}>
+              <span className="ed-preflight-mark" aria-hidden="true">
+                {item.state === 'ok' ? '✓' : item.state === 'blocked' ? '✕' : item.state === 'warn' ? '!' : '…'}
+              </span>
+              <span className="ed-preflight-text"><strong>{item.label}</strong> · {item.detail}</span>
+              <span className="sr-only">{item.state}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
       {delivery?.plan ? <p className="ed-hint" role="status">Planned delivery: <strong>{delivery.plan.format}</strong>{delivery.plan.audio?.codec === 'opus' ? ' · Some players require AAC.' : ''}</p>
         : delivery?.error ? <div className="ed-banner" data-kind="warning" role="status">
           <h3>MP4 export unavailable at these settings</h3><p>{delivery.error}</p>
@@ -2035,6 +2083,7 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
         <span>Allow a video-only MP4 and a separate WAV</span>
       </label> : null}
       {warnings.length > 0 ? <div className="ed-banner" data-kind="warning">{warnings.map(w => <p key={w}>{w}</p>)}</div> : null}
+      <h3 className="ed-group-title">Render</h3>
       <div className="ed-panel-section">
         <button className="btn btn-primary" type="button" onClick={() => { if (delivery?.plan) void runExport(delivery.plan, { separateWav }); }} disabled={!canRender}>
           {busy ? render.kind === 'proof' ? 'Rendering proof…' : 'Rendering…' : 'Render video'}
@@ -2047,6 +2096,7 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
           <p>{blockerMessage.detail}</p>
         </div> : null}
       </div>
+      <h3 className="ed-group-title">Video settings</h3>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Preset</span>
         <select
@@ -2164,6 +2214,7 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
         </p>
       ) : null}
 
+      <h3 className="ed-group-title">Subtitles &amp; lyrics</h3>
       <div className="ed-panel-section">
         <span className="ed-panel-label">Captions for this video cut</span>
         <p className="ed-hint">SRT and VTT include the intro and offset, then clip and reset timestamps to the selected range.</p>
@@ -2182,6 +2233,10 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
             </button>
           ))}
         </div>
+      </div>
+
+      <h3 className="ed-group-title">Project files</h3>
+      <div className="ed-panel-section">
         <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
           <button className="btn btn-sm btn-ghost" onClick={() => exportVideoSpecFile()} disabled={project.lyrics.lines.length === 0}>
             Export spec (.json)
@@ -2193,9 +2248,8 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
             Export project (JSON only)
           </button>
         </div>
+        <p className="ed-hint">Portable projects include media. Open them in this browser or in VidLyrics for Android when the cut uses supported features.</p>
       </div>
-
-      <p className="ed-hint">Portable projects include media. Open them in this browser or in VidLyrics for Android when the cut uses supported features.</p>
 
       {render.error ? (
         <div className="ed-banner" data-kind="error">

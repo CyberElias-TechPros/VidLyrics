@@ -166,7 +166,7 @@ const specEffectInstanceSchema = z
     /** Registered effect id — membership and ranges are checked in the superRefine below. */
     effectId: z.string().min(1).max(64),
     enabled: z.boolean().optional(),
-    params: z.record(z.union([z.number().finite(), z.boolean(), z.string().max(64)])).optional(),
+    params: z.record(z.string(), z.union([z.number().finite(), z.boolean(), z.string().max(64)])).optional(),
     keyframes: z
       .array(
         z
@@ -339,12 +339,15 @@ function lineFromJsonError(source: string, errorMessage: string): number | undef
   return 1;
 }
 
-function formatIssuePath(path: (string | number)[]): string {
+function formatIssuePath(path: PropertyKey[]): string {
   if (path.length === 0) return '(root)';
   let out = '';
   for (const seg of path) {
     if (typeof seg === 'number') out += `[${seg}]`;
-    else out += out ? `.${seg}` : seg;
+    else {
+      const key = typeof seg === 'symbol' ? seg.description ?? '' : seg;
+      out += out ? `.${key}` : key;
+    }
   }
   return out;
 }

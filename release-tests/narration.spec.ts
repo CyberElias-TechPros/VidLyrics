@@ -1,4 +1,4 @@
-import { showOtherStarters } from '../e2e/helpers/starters';
+import { showOtherStarters, openProjectMenu, studioButton } from '../e2e/helpers/starters';
 import { expect, test, type Page } from '@playwright/test';
 
 test('default Norman and LJSpeech dialogue survives reopen and is audible inside the exported MP4', async ({ page }, info) => {
@@ -6,7 +6,7 @@ test('default Norman and LJSpeech dialogue survives reopen and is audible inside
   const ready = page.getByRole('heading', { name: 'Voiceover ready' });
   await page.goto('/app');
   await showOtherStarters(page);
-  await button('Script to video').click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill(JSON.stringify({
     title: 'Narration release check', aspect: 'custom', customSize: { width: 320, height: 568 },
     fps: 12,
@@ -22,6 +22,7 @@ test('default Norman and LJSpeech dialogue survives reopen and is audible inside
   await expect(page.getByText(/Generated with en_US-norman-medium \+ en_US-ljspeech-medium/)).toBeVisible();
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
   await page.reload();
+  await openProjectMenu(page);
   await button('Projects').click();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(ready).toBeVisible();
@@ -82,7 +83,7 @@ test('default Norman and LJSpeech dialogue survives reopen and is audible inside
 test('build and narrate generates speech directly from a plain script', async ({ page }) => {
   await page.goto('/app');
   await showOtherStarters(page);
-  await page.getByRole('button', { name: 'Script to video', exact: true }).click();
+  await studioButton(page, 'Script to video').click();
   await page.locator('#lyric-paste').fill('One voice and no microphone. Each scene gets its own timing.');
   await page.getByRole('button', { name: 'Build & narrate', exact: true }).click();
   const ready = page.getByRole('heading', { name: 'Voiceover ready' });

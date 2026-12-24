@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
+import { openProjectMenu, studioButton } from './helpers/starters';
 import { readProjectBundle } from '../apps/web/src/media/projectBundle';
 import { expect, test, type Page } from '@playwright/test';
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const button = (page: Page, name: string) => studioButton(page, name);
 const title = (page: Page) => page.getByRole('textbox', { name: 'Project title', exact: true });
 const artist = (page: Page) => page.getByRole('textbox', { name: 'Artist', exact: true });
 const saved = (page: Page) => expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
-const projects = async (page: Page) => { await button(page, 'Projects').click(); return page.getByRole('dialog', { name: 'Projects' }); };
+const projects = async (page: Page) => { await openProjectMenu(page); await button(page, 'Projects').click(); return page.getByRole('dialog', { name: 'Projects' }); };
 const row = (page: Page, label: string) => page.getByRole('dialog', { name: 'Projects' }).locator('.ed-row').filter({ has: page.getByText(label, { exact: true }) });
 const open = (page: Page, name: string) => row(page, name).getByRole('button', { name: 'Open', exact: true }).click();
 
