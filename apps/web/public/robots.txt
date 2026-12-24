@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /app
 
-Sitemap: https://vidlyrics.app/sitemap.xml
+Sitemap: https://vidlyric.freegameplay.site/sitemap.xml

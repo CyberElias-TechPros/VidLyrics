@@ -1,0 +1,26 @@
+name: Release
+
+# Pushing a v* tag publishes a GitHub Release with auto-generated notes.
+# The app itself ships continuously from main (Vercel); tags mark reviewable
+# milestones that line up with CHANGELOG.md.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # full history so generated notes cover the whole delta
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes

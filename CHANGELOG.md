@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to VidLyrics (Lyrics Video Studio) are documented in this file.
+
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Changed
+
+- Canonical domain corrected to the live deployment (`https://vidlyric.freegameplay.site`) across `index.html` (canonical, Open Graph, JSON-LD), `robots.txt`, `sitemap.xml` and README links — `vidlyrics.app` has no DNS record and is not attached to the Vercel project (readiness follow-up F-8).
+
+### Added
+
+- `CHANGELOG.md` (this file) and an Architecture Decision Record set under `docs/adr/` (readiness follow-up F-3).
+- `.github/workflows/release.yml`: pushing a `v*` tag now publishes a GitHub Release with generated notes (readiness follow-up F-9).
+
+### Fixed
+
+- `MASTER_PROMPT.md` removed from version control and added to `.gitignore`; it had been swept in by an earlier `git add -A` and must remain workspace-only.
+
+## [1.0.0] - 2026-12-24
+
+First consolidated release: the studio redesign, the AI-agent plugin, the security remediation and the production-readiness audit.
+
+### Added
+
+- **Studio UI/UX redesign (five phases)**: Create landing screen with four starters, command palette over `commandRegistry`, inspector context system, Assets & layers panel, mode-aware timeline density, grouped Export centre with delivery preflight, diagnostics export, live script-pace preview, per-starter coaching toasts, touch-target polish — all preserving the project schema, undo/redo, autosave, `.vidlyricsbundle` and every export format.
+- **AI-agent plugin (`plugins/agent`)**: one shared tool surface (`AGENT_TOOLS`) served over MCP (`mcpServer.ts`, stdio) and the `vidlyrics-agent` CLI — 14 tools covering spec authoring, compilation, script-to-project, lyrics parsing, project validation/summaries and subtitle export; `.mcp.json` for project-scoped Claude Code, plus `AGENTS.md`/`CLAUDE.md`.
+- **Agent Phase ① — autonomous production**: `vidlyrics_render` (native FFmpeg pipeline with preflight, bounded timeout and structured errors), `vidlyrics_apply_spec` (file-level twin of Apply video spec, identity/audio/voiceover preserved), `vidlyrics_set_scene_timing` (µs re-time with word re-interpolation, overlap warnings, lock refusal), with matching CLI subcommands.
+- **Production-readiness audit**: `docs/production-readiness-report.md` (§30 gates, §26 evidence scores, defect ledger, follow-ups F-1…F-9), `docs/product-gaps.md` gap register, `docs/redesign-spec.md`.
+- Native headless render runner (`tools/native-render`) shared by CI parity checks and the agent's `vidlyrics_render`.
+
+### Changed
+
+- Dependency majors: `zod` 3→4, `react-router-dom` 6→7, `vite` 5→7, `vitest` 2→5, `wrangler` 3→4, `@vitejs/plugin-react` 4→5 (see [ADR-0002](docs/adr/0002-dependency-major-upgrades.md)).
+- Start-screen starters laid out 2×2 on desktop, stacked on phones (≤540px).
+
+### Fixed
+
+- All npm vulnerabilities remediated (19 → 0: 4 critical, 9 high, 4 moderate) and enforced in CI via `npm audit --audit-level=high`.
+- Single-letter CLI flags: `-o out.json` was documented in help but silently ignored; `parseArgs` now accepts `-x` short flags (`-h` and the `-` stdin marker unchanged).
+
+### Security
+
+- `npm audit` gate in `.github/workflows/verify.yml` after `npm ci`.
+- No hardcoded secrets or `.env` files; COOP/COEP isolation headers verified in `vercel.json` and vite dev/preview config; service worker and model assets cached with explicit `Cache-Control` policy.
+
+<!-- Links are added when a version tag exists. -->

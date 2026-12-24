@@ -13,3 +13,6 @@ playwright-report/
 
 # Locally generated review videos (not source or release assets).
 /renders/
+
+# Repo-local agent master prompt — never committed (workspace-only file).
+MASTER_PROMPT.md
