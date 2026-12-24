@@ -31,7 +31,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | "I can write JSON → programmatic video" | ✅ complete flow | Spec editor, templates, validation, compile; now also via agent plugin. |
 | "I don't know what to type" — starter prompts per path | ✅ | Every starter card now carries an example-input hint (e.g. `[Verse] / [Chorus]` tags, a two-sentence script opener, a JSON scene) rendered as `.ed-start-card-hint` — unit-pinned in `studioUi.test.tsx`. |
 | Script pacing preview before building scenes (WPM estimate vs audio length) | ✅ | Split-by/WPM controls plus a live estimate (`estimateScriptPace`): scene count, duration at the chosen WPM, and over/under-run vs the linked track, rendered in the composer. |
-| Multi-song / re-edits with a different track (re-link keeps timing today) | 🟡 | Re-link by content hash exists; "replace track and re-match cues" wizard does not. |
+| Multi-song / re-edits with a different track (re-link keeps timing today) | ✅ | Re-link by content hash exists; the "replace track and re-match cues" wizard now appears after a *different* track replaces the current one while cues exist — Keep current timing / Redistribute cues (re-estimates unlocked lines over the new duration, confirmed timings kept, undoable) / Re-transcribe new track. Same-hash re-imports and first import stay prompt-free. |
 
 ## 3. Timing
 
