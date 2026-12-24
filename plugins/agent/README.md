@@ -89,6 +89,7 @@ After `npm install`, the `vidlyrics-agent` bin is also linked into `node_modules
 | `vidlyrics_get_template` | Full spec JSON for a template |
 | `vidlyrics_parse_spec` | Validate a `vidlyrics.spec` with readable issues |
 | `vidlyrics_compile_spec` | Compile a spec → project (optionally write to disk) |
+| `vidlyrics_compile_video_spec` | Compile a spec onto an existing project (identity/audio/voiceover preserved, non-destructive) |
 | `vidlyrics_build_script_project` | Script → timed scenes → project file |
 | `vidlyrics_parse_lyrics` | Parse LRC/SRT/VTT/ASS/TXT like the studio importer |
 | `vidlyrics_summarize_project` | Compact project summary + migration notes |
@@ -113,7 +114,7 @@ Or skip specs entirely: `vidlyrics_build_script_project` turns plain text into a
 
 ```bash
 npm run typecheck --workspace @vidlyrics/agent   # tsc over src + tests
-npx vitest run plugins/agent                     # 41 unit tests
+npx vitest run plugins/agent                     # 44 unit tests
 npm run build:agent                              # esbuild bundle
 ```
 

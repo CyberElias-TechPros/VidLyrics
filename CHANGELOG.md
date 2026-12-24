@@ -13,6 +13,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `vidlyrics_compile_video_spec` (MCP + CLI `compile-video`): compiles a spec **onto an existing project** — identity, creation date, audio and voiceover preserved, lyrics/design/export replaced — writing a new file non-destructively (tool #15; the in-place counterpart remains `vidlyrics_apply_spec`).
 - `CHANGELOG.md` (this file) and an Architecture Decision Record set under `docs/adr/` (readiness follow-up F-3).
 - `.github/workflows/release.yml`: pushing a `v*` tag now publishes a GitHub Release with generated notes (readiness follow-up F-9).
 
