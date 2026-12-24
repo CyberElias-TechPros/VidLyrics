@@ -295,6 +295,26 @@ export function Editor() {
     return true;
   }, []);
 
+  // Project-menu example gallery: apply a Video-as-Code template the same way
+  // the ?template= deep link does — only into an empty project, never over
+  // existing work (the panel still opens so the template stays discoverable).
+  const loadExampleTemplate = useCallback((templateId: string) => {
+    const match = VIDEO_TEMPLATES.find((t) => t.id === templateId);
+    if (!match) return;
+    const state = useEditor.getState();
+    const empty = state.project.lyrics.lines.length === 0 && !state.project.audio;
+    if (empty) {
+      state.applyVideoSpec(match.spec, { label: `Template: ${match.name}`, resetPlayhead: true });
+    } else {
+      state.notify({
+        kind: 'info',
+        title: `${match.name} not applied`,
+        detail: 'Templates fill an empty project — start a new project to load one.'
+      });
+    }
+    openInspector('code');
+  }, [openInspector]);
+
   useEffect(() => {
     if (searchParams.get('demo') !== 'song') return;
     // Let StrictMode's first effect cleanup finish before starting the transfer.
@@ -770,6 +790,13 @@ export function Editor() {
                   onClick={() => store.setUiMode(id)}
                 >{label}</button>
               ))}
+            </div>
+            <hr className="ed-menu-sep" />
+            <div className="ed-menu-group" role="group" aria-label="Examples">
+              <p className="ed-menu-label" aria-hidden="true">Try an example</p>
+              <button className="ed-menu-item" type="button" onClick={() => void tryDemo()}>Song demo — lyric video</button>
+              <button className="ed-menu-item" type="button" onClick={() => loadExampleTemplate('script-explainer')}>Template — Script explainer</button>
+              <button className="ed-menu-item" type="button" onClick={() => loadExampleTemplate('social-reel')}>Template — Social reel</button>
             </div>
             <hr className="ed-menu-sep" />
             <button className="ed-menu-item" type="button" onClick={() => setShowShortcuts(true)}>Keyboard shortcuts</button>

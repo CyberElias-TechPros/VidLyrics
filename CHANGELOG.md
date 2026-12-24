@@ -13,6 +13,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **"Try an example" gallery in the Project menu** (product gap: sample-content discoverability): song demo + the Script explainer and Vertical Social Reel templates, applying only into an empty project (notice, never overwrite) — e2e-covered in `studio-discovery.spec.ts`.
 - **Starter prompts on the Create screen** (product gap: "I don't know what to type"): every starter card now shows an example-input hint — lyric tags for music, a two-sentence opener for scripts, a scene line for storyboards, a JSON snippet for Video as Code — unit-pinned in `studioUi.test.tsx`. Ledger rows for release.yml (F-9), the bundle budget (F-6) and the structural device matrix flipped to shipped/partial accordingly.
 - **Responsive device matrix in CI** (readiness follow-up F-1): `e2e/responsive.spec.ts` asserts no horizontal overflow and the designed starter grid (2×2 above 540px, stacked below) plus the 44px touch-target floor at 320/375/540/768/1024/1440px; editor checked at 320px. Pixel-snapshot regression remains a follow-up (needs committed baselines).
 - **Automated accessibility gate** (readiness follow-up F-5): `e2e/accessibility.spec.ts` runs axe-core (WCAG 2.0/2.1 A+AA) against the Create screen, editor workspace and command palette — critical/serious violations fail CI; moderate/minor are printed for triage. Manual assistive-technology pass remains a human task.
