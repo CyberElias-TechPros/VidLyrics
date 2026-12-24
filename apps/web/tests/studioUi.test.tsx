@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StartScreen } from '../src/ui/editor/StartScreen';
 import { GuidedTour } from '../src/ui/editor/GuidedTour';
+import { RematchPrompt } from '../src/ui/editor/RematchPrompt';
 import { CommandPalette } from '../src/ui/editor/CommandPalette';
 import { searchCommands, type CommandDef } from '../src/ui/editor/commandRegistry';
 
@@ -114,5 +115,26 @@ describe('palette command list (integration)', () => {
       { id: 'b', group: 'View', title: 'Switch to Beginner', run: () => undefined }
     ];
     expect(searchCommands(list, 'switch').map((c) => c.id)).toEqual(['b']);
+  });
+});
+
+describe('RematchPrompt', () => {
+  const render = () => renderToStaticMarkup(createElement(RematchPrompt, {
+    onKeep: () => undefined,
+    onRedistribute: () => undefined,
+    onTranscribe: () => undefined
+  }));
+  it('renders a labelled dialog with all three re-match choices', () => {
+    const html = render();
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-label="Re-match cues"');
+    expect(html).toContain('Redistribute cues');
+    expect(html).toContain('Re-transcribe new track');
+    expect(html).toContain('Keep current timing');
+  });
+  it('explains that keeping timing is safe and any re-match is undoable', () => {
+    const html = render();
+    expect(html).toContain('keep everything as it is');
+    expect(html).toContain('can be undone');
   });
 });

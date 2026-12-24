@@ -13,6 +13,7 @@ import { FrameReviewDialog } from './FrameReviewDialog';
 import { StartScreen, type StarterId } from './StartScreen';
 import { CommandPalette } from './CommandPalette';
 import { GuidedTour } from './GuidedTour';
+import { RematchPrompt } from './RematchPrompt';
 import type { CommandDef } from './commandRegistry';
 import { describeSelection, studioStatusForProject } from './inspectorContext';
 import { AssetsPanel } from './AssetsPanel';
@@ -25,6 +26,7 @@ import { ProductionWorkflow, type WorkflowDestination, type WorkflowStep } from 
 import { exportSettingsForTimeline, isRenderInProgress, isStoryboardSource, productionRenderBlocker } from '../../core/project/production';
 import { formatTimecode, usFromMs } from '../../core/time';
 import { tapProgress } from '../../core/timing/tap';
+import { estimateLineTimings } from '../../core/timing/distribute';
 import { validateExportSettings } from '../../core/design/tokens';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { VIDEO_TEMPLATES } from '../../core/spec/templates';
@@ -141,6 +143,7 @@ export function Editor() {
     if (frameReview && !showFrameReview) setFrameReview(null);
   }, [frameReview, showFrameReview]);
   const [showProjects, setShowProjects] = useState(false);
+  const [showRematch, setShowRematch] = useState(false);
   const [revisionLog, setRevisionLog] = useState<RevisionLog>({});
   const [confirmReopen, setConfirmReopen] = useState<Project | null>(null);
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
@@ -153,6 +156,7 @@ export function Editor() {
   const workflowStep = visit?.step ?? PANEL_STEP[panel];
   const shortcutsDialogRef = useDialogFocus(showShortcuts, () => setShowShortcuts(false));
   const projectsDialogRef = useDialogFocus(showProjects, () => setShowProjects(false));
+  const rematchDialogRef = useDialogFocus(showRematch, () => setShowRematch(false));
   const [projects, setProjects] = useState<Awaited<ReturnType<typeof listProjects>>>([]);
   const [activeProjectPeers, setActiveProjectPeers] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -414,7 +418,13 @@ export function Editor() {
       await relinkAudioFile(file, current.project.audio.contentHash);
       return;
     }
+    const beforeHash = current.project.audio?.contentHash ?? null;
+    const hadLines = current.project.lyrics.lines.length > 0;
     await importAudioFile(file);
+    // A *different* track under existing cues → offer the re-match wizard.
+    // Same content hash (re-import) and first import stay prompt-free.
+    const after = useEditor.getState().project.audio;
+    if (beforeHash !== null && after && after.contentHash !== beforeHash && hadLines) setShowRematch(true);
   };
 
   const onAudioCueFiles = async (files: FileList | null) => {
@@ -1264,6 +1274,33 @@ export function Editor() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {/* ---------------- replace-track re-match wizard ---------------- */}
+      {showRematch ? (
+        <RematchPrompt
+          dialogRef={rematchDialogRef}
+          onKeep={() => setShowRematch(false)}
+          onRedistribute={() => {
+            const { project: current } = useEditor.getState();
+            const duration = current.audio?.durationUs ?? null;
+            if (!duration) {
+              store.notify({ kind: 'error', title: 'No track duration available', detail: 'Wait for the import to finish, then try again.' });
+              setShowRematch(false);
+              return;
+            }
+            store.commit('Redistribute cues to the new track', proj => ({
+              ...proj,
+              lyrics: { ...proj.lyrics, lines: estimateLineTimings(proj.lyrics.lines, { durationUs: duration }) }
+            }));
+            store.notify({
+              kind: 'success', title: 'Cues redistributed',
+              detail: 'Unlocked cues were re-estimated across the new track; confirmed timings were kept. Undo to revert.'
+            });
+            setShowRematch(false);
+          }}
+          onTranscribe={() => { setShowRematch(false); goToWorkflow('transcription'); }}
+        />
       ) : null}
 
       {dragOver ? (
