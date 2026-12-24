@@ -31,6 +31,7 @@ import { designFromTheme, getAspect } from '../core/design/tokens';
 import type { PeakData } from '../core/audio/peaks';
 import type { SpectrumEnvelope } from '../core/audio/spectrum';
 import type { BeatGrid } from '../core/audio/beats';
+import { translate } from '../core/i18n/i18n';
 
 /**
  * Editor state.
@@ -365,7 +366,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     const { project, history } = get();
     const parsed = parseLyrics(text, fileName ?? 'lyrics.txt');
     if (!parsed.lines.length) {
-      get().notify({ kind: 'error', title: 'No readable cues', detail: parsed.warnings[0] ?? 'Check the subtitle format and try again.' });
+      get().notify({ kind: 'error', title: translate('notice.noReadableCues'), detail: parsed.warnings[0] ?? translate('notice.checkTheSubtitleFormatAndTryAgain') });
       return false;
     }
     const cut = lyricsFromImport(parsed, text, project.audio?.durationUs ?? null, source, fileName);
@@ -564,8 +565,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (after.length !== before.length) {
       get().notify({
         kind: 'info',
-        title: `${deletedItems.length} ${deletedKind}${deletedItems.length === 1 ? '' : 's'} deleted`,
-        detail: 'Undo this deletion to restore the removed content.',
+        title: translate(deletedItems.length === 1 ? 'notice.itemsDeletedOne' : 'notice.itemsDeletedMany', { n: deletedItems.length, kind: translate(deletedKind === 'scene' ? 'notice.kindScene' : 'notice.kindLine') }),
+        detail: translate('notice.undoThisDeletionToRestoreTheRemovedContent'),
         undoCommand: result.history.past.at(-1)
       });
     }

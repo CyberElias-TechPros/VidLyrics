@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { applyPreset, exportShareFile, mergePresetImport, parseShareFile, presetStorageKey, readPresets, savePreset, type StylePreset } from '../../core/design/savedPresets';
 import { remixProject } from '../../core/project/remix';
 import { useEditor } from '../../state/store';
+import { translate } from '../../core/i18n/i18n';
 
 export function StyleLibrary() {
   const design = useEditor(s => s.project.design), commit = useEditor(s => s.commit);
@@ -63,8 +64,8 @@ export function StyleLibrary() {
           if (!change(() => merged)) return;
           useEditor.getState().notify({
             kind: 'success',
-            title: `Imported ${incoming.length} style${incoming.length === 1 ? '' : 's'}`,
-            detail: renamed ? `${renamed} renamed so nothing existing was overwritten.` : 'Saved to this device.'
+            title: translate(incoming.length === 1 ? 'notice.stylesImportedOne' : 'notice.stylesImportedMany', { n: incoming.length }),
+            detail: renamed ? translate('notice.renamedKept', { name: renamed }) : translate('notice.savedToDevice')
           });
         } catch (e) {
           setError(e instanceof Error ? e.message : 'That file is not a valid style export.');

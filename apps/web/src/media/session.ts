@@ -41,6 +41,7 @@ import {
 } from './assets';
 import { recognizeAudio, synthesizeVoiceover, voiceoverRequest, type GenerateVoiceoverOptions } from './generation';
 import { stageProductionDraft, type DraftProgress, type DraftRequest } from './draft';
+import { translate } from '../core/i18n/i18n';
 
 export type { GenerateVoiceoverOptions } from './generation';
 export { projectTimelineDurationUs } from '../core/project/production';
@@ -68,7 +69,7 @@ let activeTransfer: AbortController | null = null;
 function beginProjectTransfer(kind: 'import' | 'export') {
   const state = useEditor.getState();
   if (activeTransfer || activeDraft || activeGeneration || trackIsLoading(state.media.state) || isRenderInProgress(state.render.state)) {
-    state.notify({ kind: 'warning', title: 'Wait for the current job to finish', detail: 'Then try the project transfer again.' });
+    state.notify({ kind: 'warning', title: translate('notice.waitForTheCurrentJobToFinish'), detail: translate('notice.thenTryTheProjectTransferAgain') });
     return null;
   }
   const controller = new AbortController();
@@ -89,7 +90,7 @@ export function cancelProjectTransfer(): void { activeTransfer?.abort(); }
 
 function reserveGeneration(kind: GenerationKind): AbortController | null {
   if (activeGeneration || activeDraft) {
-    useEditor.getState().notify({ kind: 'warning', title: 'A generation or draft build is already running', detail: 'Wait for it to finish or cancel it first.' });
+    useEditor.getState().notify({ kind: 'warning', title: translate('notice.aGenerationOrDraftBuildIsAlreadyRunning'), detail: translate('notice.waitForItToFinishOrCancelItFirst') });
     return null;
   }
   const controller = new AbortController();
@@ -209,8 +210,8 @@ export async function hydrateImagesFromStorage(): Promise<void> {
   if (missingIds.length > 0 && epoch === projectEpoch && useEditor.getState().project.id === projectId) {
     useEditor.getState().notify({
       kind: 'warning',
-      title: 'Some artwork is unavailable',
-      detail: `${missingIds.length} image asset${missingIds.length === 1 ? '' : 's'} could not be loaded in this browser. The affected sprites or backgrounds will be omitted until the images are imported again.`
+      title: translate('notice.someArtworkIsUnavailable'),
+      detail: translate(missingIds.length === 1 ? 'notice.assetsMissingOne' : 'notice.assetsMissingMany', { n: missingIds.length })
     });
   }
 }
@@ -229,7 +230,7 @@ export async function importImageAsset(file: File): Promise<AssetRecord | null> 
     prepared = undefined;
     return saved;
   } catch (error) {
-    if (epoch === projectEpoch) store.notify({ kind: 'error', title: 'Could not import image', detail: errorMessage(error) });
+    if (epoch === projectEpoch) store.notify({ kind: 'error', title: translate('notice.couldNotImportImage'), detail: errorMessage(error) });
     return null;
   } finally {
     if (prepared) releaseImage(prepared.image);
@@ -390,10 +391,10 @@ export async function importAudioCueFile(file: File, role: AudioCueRole = 'sfx')
     if (epoch !== projectEpoch) return;
     cacheAudioCuePcm(prepared.record.id, prepared.audio);
     store.addAudioCue(createAudioCue(prepared, role, useEditor.getState().playheadUs));
-    if (prepared.warning) store.notify({ kind: 'warning', title: 'Long audio cue', detail: prepared.warning });
+    if (prepared.warning) store.notify({ kind: 'warning', title: translate('notice.longAudioCue'), detail: prepared.warning });
     await persist();
   } catch (error) {
-    if (epoch === projectEpoch) store.notify({ kind: 'error', title: 'Could not add audio cue', detail: errorMessage(error) });
+    if (epoch === projectEpoch) store.notify({ kind: 'error', title: translate('notice.couldNotAddAudioCue'), detail: errorMessage(error) });
   }
 }
 
@@ -435,9 +436,9 @@ export async function importAudioFile(file: File, preloaded?: { buffer: ArrayBuf
     const beatGrid = updateMasterAnalysis(prepared.audio);
     if (preserveVoiceover) await hydrateVoiceoverFromStorage();
     if (!isCurrentImport()) return;
-    if (prepared.warning) store.notify({ kind: 'warning', title: 'Long track', detail: prepared.warning });
-    if (beatGrid) store.notify({ kind: 'info', title: `Detected ${Math.round(beatGrid.bpm)} BPM`,
-      detail: `Confidence ${Math.round(beatGrid.confidence * 100)}%. Beat snapping stays off until you turn it on.` });
+    if (prepared.warning) store.notify({ kind: 'warning', title: translate('notice.longTrack'), detail: prepared.warning });
+    if (beatGrid) store.notify({ kind: 'info', title: translate('notice.bpmDetected', { bpm: Math.round(beatGrid.bpm) }),
+      detail: translate('notice.beatConfidence', { pct: Math.round(beatGrid.confidence * 100) }) });
     edge.track('audio_imported', { bucket: bucketBytes(file.size), outcome: 'success' });
     await persist();
   } catch (error) {
@@ -483,8 +484,8 @@ export async function relinkAudioFile(file: File, expectedHash: string): Promise
       store.setMedia({ state: 'IDLE', stage: 'idle', progress: 0, error: appError('IMPORT_MISSING_ASSET') });
       store.notify({
         kind: 'error',
-        title: 'That is a different file',
-        detail: 'The content hash does not match the audio this project was built against, so timings would be wrong. Choose the original file.'
+        title: translate('notice.thatIsADifferentFile'),
+        detail: translate('notice.theContentHashDoesNotMatchTheAudioThisProjectW')
       });
       return false;
     }
@@ -583,7 +584,7 @@ export async function transcribeAudio(model: 'tiny' | 'base', language = 'auto',
     if (options.draft && !latest.project.lyrics.lines.length) {
       latest.setLyricsFromTranscript(result.cues, true);
       store.setTranscription({ state: 'COMPLETE', progress: 1, message: 'Editable lyric video draft ready.', error: null, result: null });
-      store.notify({ kind: 'success', title: 'Lyric video draft ready', detail: 'Review uncertain timings or change the treatment under Design.' });
+      store.notify({ kind: 'success', title: translate('notice.lyricVideoDraftReady'), detail: translate('notice.reviewUncertainTimingsOrChangeTheTreatmentUnde') });
       await persist();
     } else store.setTranscription({ state: 'COMPLETE', progress: 1,
       message: `Transcript ready · ${result.cues.length} timed ${result.cues.length === 1 ? 'line' : 'lines'}${result.language ? ` · ${result.language}` : ''}`, error: null, result });
@@ -593,7 +594,7 @@ export async function transcribeAudio(model: 'tiny' | 'base', language = 'auto',
       store.setTranscription({ state: 'CANCELLED', progress: 0, message: 'Transcription cancelled.', error: null, result: null });
     } else {
       store.setTranscription({ state: 'FAILED', progress: 0, message: 'Transcription did not finish.', error: errorMessage(error), result: null });
-      store.notify({ kind: 'error', title: 'Subtitle generation failed', detail: errorMessage(error) });
+      store.notify({ kind: 'error', title: translate('notice.subtitleGenerationFailed'), detail: errorMessage(error) });
     }
   } finally {
     if (activeGeneration?.controller === controller) activeGeneration = null;
@@ -608,7 +609,7 @@ export async function applyGeneratedTranscript(): Promise<void> {
   if (!result || result.cues.length === 0) return;
   store.setLyricsFromTranscript(result.cues);
   store.setTranscription({ state: 'IDLE', progress: 0, message: '', error: null, result: null });
-  store.notify({ kind: 'success', title: 'Generated subtitles applied', detail: 'The transcript is a single undoable lyrics edit. Review the timings before exporting.' });
+  store.notify({ kind: 'success', title: translate('notice.generatedSubtitlesApplied'), detail: translate('notice.theTranscriptIsASingleUndoableLyricsEditReview') });
   await persist();
 }
 
@@ -708,7 +709,7 @@ export async function generateVoiceover(voiceId: string, options: GenerateVoiceo
     store.commit(synced ? 'Generate & sync speech voiceover' : 'Generate speech voiceover', () => next);
     store.setVoiceoverJob({ state: 'COMPLETE', progress: 1, message: synced
       ? `Synced ${voice.lineCount} scenes to local voiceover.` : `Generated speech for ${voice.lineCount} lines.`, error: null, available: true });
-    store.notify({ kind: 'success', title: synced ? 'Scenes synced to speech' : 'Voiceover generated', detail: 'Press Play to review it on the timeline.' });
+    store.notify({ kind: 'success', title: synced ? translate('notice.scenesSyncedToSpeech') : translate('notice.voiceoverGenerated'), detail: translate('notice.pressPlayToReviewItOnTheTimeline') });
     await persist();
   } catch (error) {
     if (!isCurrent()) return;
@@ -717,7 +718,7 @@ export async function generateVoiceover(voiceId: string, options: GenerateVoiceo
     } else {
       const meta = useEditor.getState().project.voiceover;
       store.setVoiceoverJob({ state: 'FAILED', progress: 0, message: 'Speech generation did not finish.', error: errorMessage(error), available: !!meta && voiceoverAudio?.assetId === meta.assetId });
-      store.notify({ kind: 'error', title: 'Speech generation failed', detail: errorMessage(error) });
+      store.notify({ kind: 'error', title: translate('notice.speechGenerationFailed'), detail: errorMessage(error) });
     }
   } finally {
     if (activeGeneration?.controller === controller) activeGeneration = null;
@@ -730,7 +731,7 @@ export async function downloadGeneratedVoiceover(): Promise<void> {
   const store = useEditor.getState();
   const meta = store.project.voiceover;
   if (!meta || voiceoverAudio?.assetId !== meta.assetId) {
-    store.notify({ kind: 'warning', title: 'Voiceover audio is unavailable', detail: 'Regenerate speech in this browser to download its WAV file.' });
+    store.notify({ kind: 'warning', title: translate('notice.voiceoverAudioIsUnavailable'), detail: translate('notice.regenerateSpeechInThisBrowserToDownloadItsWavF') });
     return;
   }
   // Export the exact stored asset. Re-quantising decoded PCM after reopen
@@ -740,7 +741,7 @@ export async function downloadGeneratedVoiceover(): Promise<void> {
     if (!original) throw new Error('Stored WAV is missing. Regenerate narration and try again.');
     downloadBlob(original instanceof Blob ? original : new Blob([original], { type: 'audio/wav' }), meta.fileName);
   } catch (error) {
-    store.notify({ kind: 'error', title: 'Could not download narration', detail: error instanceof Error ? error.message : String(error) });
+    store.notify({ kind: 'error', title: translate('notice.couldNotDownloadNarration'), detail: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -813,7 +814,7 @@ export async function buildProductionDraft(request: DraftRequest, options: {
       if (first) seekTo(lyricCompositionTime(cut, first.start + Math.min(usFromMs(400), (first.end - first.start) / 3)));
     }
     void hydrateImagesFromStorage();
-    store.notify({ kind: 'success', title: 'Draft ready to review', detail: notes.join(' ') || 'Review timing, then check the preview. Nothing has been exported.' });
+    store.notify({ kind: 'success', title: translate('notice.draftReadyToReview'), detail: notes.join(' ') || translate('notice.reviewTimingExport') });
     void persist();
   } catch (error) {
     if (signal.aborted) throw signal.reason;
@@ -843,8 +844,8 @@ export async function togglePlayback(): Promise<void> {
     if (store.project.lyrics.lines.length === 0 && !store.project.voiceover) {
       store.notify({
         kind: 'warning',
-        title: 'Nothing on the timeline yet',
-        detail: 'Import audio, paste a script, or load a Video-as-Code template to play.'
+        title: translate('notice.nothingOnTheTimelineYet'),
+        detail: translate('notice.importAudioPasteAScriptOrLoadAVideoAsCodeTempl')
       });
       return;
     }
@@ -1033,7 +1034,7 @@ export async function runExport(plan: DeliveryPlan, options: { separateWav: bool
     downloadBlob(output.blob, fileName);
     if (result.sidecar) downloadBlob(result.sidecar.blob, result.sidecar.fileName);
     edge.track('export_completed', { bucket: `${settings.width}x${settings.height}`, outcome: 'success' });
-    store.notify({ kind: 'success', title: kind === 'proof' ? 'Proof complete' : 'Export complete', detail: `${plan.format} · ${output.frames} frames.` });
+    store.notify({ kind: 'success', title: kind === 'proof' ? translate('notice.proofComplete') : translate('notice.exportComplete'), detail: translate('notice.renderSummary', { format: plan.format, frames: output.frames }) });
   } catch (error) {
     if (signal.aborted || (error instanceof ExportError && error.code === 'CANCELLED')) {
       if (pendingOutput) { await pendingOutput.release(); pendingOutput = null; }
@@ -1074,7 +1075,7 @@ export function exportSubtitle(format: SubtitleFormat): void {
   const frames = planVideoFrames(exportSettingsForTimeline(project.export, projectTimelineDurationUs(project)));
   const content = isCutCaption ? serialiseCutCaptions(project, format, frames) : serialiseSubtitle(project, format);
   downloadText(content, suggestedFileName(project, (isCutCaption ? '-cut' : '') + subtitleExtension(format)), 'text/plain;charset=utf-8');
-  store.notify({ kind: 'success', title: `${format.toUpperCase()} exported` });
+  store.notify({ kind: 'success', title: translate('notice.exportedFormat', { format: format.toUpperCase() }) });
   getEdgeClient().track('subtitle_exported', { bucket: format });
 }
 
@@ -1084,8 +1085,8 @@ export function exportVideoSpecFile(): void {
   downloadText(content, suggestedFileName(store.project, '.spec.json'), 'application/json;charset=utf-8');
   store.notify({
     kind: 'success',
-    title: 'Video spec exported',
-    detail: 'Declarative JSON saved — edit it in any code editor, commit to Git, or re-import anytime.'
+    title: translate('notice.videoSpecExported'),
+    detail: translate('notice.declarativeJsonSavedEditItInAnyCodeEditorCommi')
   });
 }
 
@@ -1096,8 +1097,8 @@ export function importVideoSpecText(text: string, label = 'Import video spec', n
     const first = parsed.issues[0];
     store.notify({
       kind: 'error',
-      title: 'Invalid video spec',
-      detail: first ? `${first.path}${first.line ? ` (line ${first.line})` : ''}: ${first.message}` : 'Could not validate spec JSON.'
+      title: translate('notice.invalidVideoSpec'),
+      detail: first ? `${first.path}${first.line ? ` (line ${first.line})` : ''}: ${first.message}` : translate('notice.validateSpecFailed')
     });
     return false;
   }
@@ -1116,8 +1117,8 @@ export function importVideoSpecText(text: string, label = 'Import video spec', n
   void hydrateImagesFromStorage();
   store.notify({
     kind: 'success',
-    title: 'Video spec applied',
-    detail: `${parsed.spec.scenes.length} scene${parsed.spec.scenes.length === 1 ? '' : 's'} compiled to the timeline.`
+    title: translate('notice.videoSpecApplied'),
+    detail: translate(parsed.spec.scenes.length === 1 ? 'notice.scenesCompiledOne' : 'notice.scenesCompiledMany', { n: parsed.spec.scenes.length })
   });
   void persist();
   if (narrate) void generateVoiceover(voice.voiceId, { mode: 'sequential', pauseMs: voice.pauseMs, voiceIdB: voice.voiceIdB });
@@ -1133,8 +1134,8 @@ export async function exportProjectFile(): Promise<void> {
   downloadText(serialiseProjectFile(file), suggestedFileName(project, '.vidlyricsproject'), 'application/json');
   store.notify({
     kind: 'info',
-    title: 'Project exported',
-    detail: 'This JSON-only copy does not embed media. Keep your original files, or save a portable project instead.'
+    title: translate('notice.projectExported'),
+    detail: translate('notice.thisJsonOnlyCopyDoesNotEmbedMediaKeepYourOrigi')
   });
   getEdgeClient().track('project_exported');
 }
@@ -1147,10 +1148,10 @@ export async function exportPortableProject(): Promise<void> {
     const bundle = await writeProjectBundle(project, getAsset, task.report, task.signal);
     task.signal.throwIfAborted();
     downloadBlob(bundle, suggestedFileName(project, BUNDLE_EXTENSION));
-    useEditor.getState().notify({ kind: 'success', title: 'Portable project downloaded',
-      detail: 'This copy includes the editable cut and its media. It has not been uploaded.' });
+    useEditor.getState().notify({ kind: 'success', title: translate('notice.portableProjectDownloaded'),
+      detail: translate('notice.thisCopyIncludesTheEditableCutAndItsMediaItHas') });
   } catch (error) {
-    if (!task.signal.aborted) useEditor.getState().notify({ kind: 'error', title: 'Could not save the portable project', detail: errorMessage(error) });
+    if (!task.signal.aborted) useEditor.getState().notify({ kind: 'error', title: translate('notice.couldNotSaveThePortableProject'), detail: errorMessage(error) });
   } finally { task.finish(); }
 }
 
@@ -1216,7 +1217,7 @@ export async function importProjectFile(file: File): Promise<boolean> {
     let source: Project;
     let assets: readonly PortableAsset[] = [];
     let master: DecodeResult | null = null;
-    let migration = '';
+    let migratedVersion: number | null = null;
     if (portable) {
       ({ project: source, assets } = await readProjectBundle(file, task.report, task.signal));
       master = await preflightPortableMedia(source, assets, task.signal, task.report);
@@ -1231,7 +1232,7 @@ export async function importProjectFile(file: File): Promise<boolean> {
       }
       const { project, report } = loadProjectJson(JSON.parse(text));
       source = project;
-      if (report.steps.length) migration = ` Migrated from format v${report.fromVersion}.`;
+      if (report.steps.length) migratedVersion = report.fromVersion;
     }
     if (!await flushBeforeLeaving(base.id)) return false;
     task.signal.throwIfAborted();
@@ -1241,13 +1242,13 @@ export async function importProjectFile(file: File): Promise<boolean> {
     unsubscribe();
     task.finish();
     await activateLocalProject(local, master);
-    useEditor.getState().notify({ kind: 'success', title: portable ? 'Portable project opened' : 'Project opened',
-      detail: `Saved as a new local copy.${migration}` });
+    useEditor.getState().notify({ kind: 'success', title: portable ? translate('notice.portableProjectOpened') : translate('notice.projectOpened'),
+      detail: translate(migratedVersion === null ? 'notice.savedCopyPlain' : 'notice.savedCopyMigrated', migratedVersion === null ? undefined : { version: migratedVersion }) });
     getEdgeClient().track('project_imported');
     return true;
   } catch (error) {
-    if (task.signal.reason?.name !== 'AbortError') useEditor.getState().notify({ kind: 'error', title: 'Could not open that project',
-      detail: error instanceof StorageQuotaError ? 'Browser storage is full. Your current edit is unchanged.' : errorMessage(error) });
+    if (task.signal.reason?.name !== 'AbortError') useEditor.getState().notify({ kind: 'error', title: translate('notice.couldNotOpenThatProject'),
+      detail: error instanceof StorageQuotaError ? translate('notice.browserStorageIsFullYourCurrentEditIsUnchanged') : errorMessage(error) });
     return false;
   } finally { unsubscribe(); task.finish(); }
 }
@@ -1267,15 +1268,15 @@ export async function openSongDemo(): Promise<boolean> {
     const saved = await queueProjectWrite(() => saveProjectCopy(demo.project, demo.assets, task.signal));
     const current = useEditor.getState();
     if (base !== current.project || current.dirty || task.signal.aborted) {
-      current.notify({ kind: 'info', title: 'Song demo saved in Projects', detail: 'The active cut was left open because it changed.' });
+      current.notify({ kind: 'info', title: translate('notice.songDemoSavedInProjects'), detail: translate('notice.theActiveCutWasLeftOpenBecauseItChanged') });
       return false;
     }
     task.finish();
     await activateLocalProject(saved, demo.master);
-    useEditor.getState().notify({ kind: 'success', title: 'Song demo ready', detail: 'Play the track, adjust a line in Timing, then export your own copy.' });
+    useEditor.getState().notify({ kind: 'success', title: translate('notice.songDemoReady'), detail: translate('notice.playTheTrackAdjustALineInTimingThenExportYourO') });
     return true;
   } catch (error) {
-    if (!task.signal.aborted) useEditor.getState().notify({ kind: 'error', title: 'Could not open the song demo', detail: errorMessage(error) });
+    if (!task.signal.aborted) useEditor.getState().notify({ kind: 'error', title: translate('notice.couldNotOpenTheSongDemo'), detail: errorMessage(error) });
     return false;
   } finally { task.finish(); }
 }
@@ -1308,7 +1309,7 @@ export async function loadStoredProject(id: string): Promise<boolean> {
     await activateLocalProject(loaded);
     return true;
   } catch (error) {
-    useEditor.getState().notify({ kind: 'error', title: 'Could not open project', detail: errorMessage(error) });
+    useEditor.getState().notify({ kind: 'error', title: translate('notice.couldNotOpenProject'), detail: errorMessage(error) });
     return false;
   } finally { task.finish(); }
 }
@@ -1327,7 +1328,7 @@ export async function reopenSavedProject(): Promise<boolean> {
     await activateLocalProject(loaded);
     return true;
   } catch (error) {
-    useEditor.getState().notify({ kind: 'error', title: 'Could not reopen the saved cut', detail: errorMessage(error) });
+    useEditor.getState().notify({ kind: 'error', title: translate('notice.couldNotReopenTheSavedCut'), detail: errorMessage(error) });
     return false;
   } finally { task.finish(); }
 }
@@ -1345,15 +1346,15 @@ export async function openRecoveryCopy(previousId?: string): Promise<boolean> {
     const copy = { ...source, meta: { ...source.meta, title: `${source.meta.title || 'Untitled project'} (${label})`.slice(0, 300) } };
     const local = await queueProjectWrite(() => saveProjectCopy(copy, [], task.signal));
     if (useEditor.getState().project !== base || task.signal.aborted) {
-      useEditor.getState().notify({ kind: 'info', title: 'Recovery copy saved in Projects', detail: 'The active cut changed and was left open.' });
+      useEditor.getState().notify({ kind: 'info', title: translate('notice.recoveryCopySavedInProjects'), detail: translate('notice.theActiveCutChangedAndWasLeftOpen') });
       return false;
     }
     task.finish();
     await activateLocalProject(local);
-    useEditor.getState().notify({ kind: 'success', title: 'Recovery copy opened', detail: 'The original project was not changed.' });
+    useEditor.getState().notify({ kind: 'success', title: translate('notice.recoveryCopyOpened'), detail: translate('notice.theOriginalProjectWasNotChanged') });
     return true;
   } catch (error) {
-    useEditor.getState().notify({ kind: 'error', title: 'Could not save a recovery copy', detail: errorMessage(error) });
+    useEditor.getState().notify({ kind: 'error', title: translate('notice.couldNotSaveARecoveryCopy'), detail: errorMessage(error) });
     return false;
   } finally { task.finish(); }
 }
@@ -1373,7 +1374,7 @@ export async function removeStoredProject(id: string, revision: string): Promise
     });
     return true;
   } catch (error) {
-    useEditor.getState().notify({ kind: 'error', title: 'Project deletion failed', detail: errorMessage(error) });
+    useEditor.getState().notify({ kind: 'error', title: translate('notice.projectDeletionFailed'), detail: errorMessage(error) });
     return false;
   } finally { task.finish(); }
 }

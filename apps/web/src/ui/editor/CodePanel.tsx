@@ -15,6 +15,7 @@ import {
 } from '../../media/session';
 import { formatClock, usFromMs } from '../../core/time';
 import { bundledVoice, DEFAULT_VOICE_B } from '../../core/audio/voices';
+import { translate } from '../../core/i18n/i18n';
 
 function isGenerationBusy(state: string): boolean {
   return ['PREPARING', 'DOWNLOADING', 'LOADING', 'RUNNING', 'SAVING'].includes(state);
@@ -84,8 +85,8 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
     if (options.notifyOnSuccess) {
       store.notify({
         kind: 'success',
-        title: 'Spec compiled',
-        detail: `${parsed.spec.scenes.length} scene${parsed.spec.scenes.length === 1 ? '' : 's'} active.`
+        title: translate('notice.specCompiled'),
+        detail: translate(parsed.spec.scenes.length === 1 ? 'notice.scenesActiveOne' : 'notice.scenesActiveMany', { n: parsed.spec.scenes.length })
       });
     }
     return true;
@@ -137,8 +138,8 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
     void persist();
     store.notify({
       kind: 'success',
-      title: `${template.name} loaded`,
-      detail: `${template.spec.scenes.length} animated scenes ready — press Play, tweak JSON, sync local TTS, or Export video.`
+      title: translate('notice.templateLoaded', { name: template.name }),
+      detail: translate('notice.templateAnimated', { n: template.spec.scenes.length })
     });
   };
 
@@ -189,7 +190,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
       store.applyVideoSpec(spec, { label: 'AI director (local rules)' });
       store.notify({
         kind: 'success',
-        title: 'Directed with local rules',
+        title: translate('notice.directedWithLocalRules'),
         detail: analysis.reasons.join(' · ')
       });
       if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -198,7 +199,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
     } catch (error) {
       store.notify({
         kind: 'error',
-        title: 'Director failed',
+        title: translate('notice.directorFailed'),
         detail: error instanceof Error ? error.message : String(error)
       });
     }
@@ -212,14 +213,14 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
       setTimeout(() => setCopiedPrompt(false), 2200);
       store.notify({
         kind: 'success',
-        title: 'AI spec prompt copied',
-        detail: 'Paste into any AI coding assistant with your script, then paste the returned JSON here.'
+        title: translate('notice.aiSpecPromptCopied'),
+        detail: translate('notice.pasteIntoAnyAiCodingAssistantWithYourScriptThe')
       });
     } catch {
       store.notify({
         kind: 'warning',
-        title: 'Clipboard blocked',
-        detail: 'Use Export spec to inspect the JSON format directly.'
+        title: translate('notice.clipboardBlocked'),
+        detail: translate('notice.useExportSpecToInspectTheJsonFormatDirectly')
       });
     }
   };
