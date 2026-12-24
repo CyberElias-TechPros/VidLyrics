@@ -19,7 +19,7 @@ Ship one canonical policy on all responses (`vercel.json`, mirrored in
 | Directive | Value | Evidence |
 | --- | --- | --- |
 | `default-src` | `'self'` | No third-party resources of any kind. |
-| `script-src` | `'self' 'wasm-unsafe-eval' blob:` + 2 sha256 | Built `index.html` has **zero inline executable scripts** (one external module + one JSON-LD data block). Audio decoders, Whisper, Piper and ONNX run as WASM → `'wasm-unsafe-eval'` is mandatory. `blob:` is required because ONNX Runtime's pthread bootstrap calls `importScripts('blob:…')` inside a worker — `importScripts` is governed by `script-src`, not `worker-src`, and without `blob:` local speech generation fails with `NetworkError: … script at 'blob:…' failed to load` (observed in the speech release check after the initial CSP rollout; `worker-src 'self' blob:` alone does not cover it). The hashes are the dev-only react-refresh preamble and the JSON-LD block (byte-identical in dev and prod builds — verified). |
+| `script-src` | `'self' 'wasm-unsafe-eval' blob:` + 2 sha256; **transcription assets additionally get `'unsafe-eval'`** (see exemption below) | Built `index.html` has **zero inline executable scripts** (one external module + one JSON-LD data block). Audio decoders, Whisper, Piper and ONNX run as WASM → `'wasm-unsafe-eval'` is mandatory. `blob:` is required because ONNX Runtime's pthread bootstrap calls `importScripts('blob:…')` inside a worker — `importScripts` is governed by `script-src`, not `worker-src`, and without `blob:` local speech generation fails with `NetworkError: … script at 'blob:…' failed to load` (observed in the speech release check after the initial CSP rollout; `worker-src 'self' blob:` alone does not cover it). The hashes are the dev-only react-refresh preamble and the JSON-LD block (byte-identical in dev and prod builds — verified). |
 | `style-src` | `'self' 'unsafe-inline'` | React inline `style=` attributes are used throughout the editor. |
 | `img-src` | `'self' data: blob:` | File previews are blob object URLs; `data:` covers generated SVG/data URIs. |
 | `media-src` | `'self' blob: data:` | Audio playback/export uses blob URLs. |
@@ -33,7 +33,31 @@ Dev adds only `ws://127.0.0.1:5173 ws://localhost:5173` to `connect-src`
 (HMR websocket is a ws-scheme origin, which `'self'` does not cover).
 
 `apps/web/tests/securityHeaders.test.ts` fails CI when the three copies drift
-or when `script-src` ever regains `'unsafe-inline'`.
+or when `script-src` ever gains `'unsafe-eval'` **on the page policy** (the
+transcription-worker exemption below is deliberate and separately pinned).
+
+## Exemptions
+
+### `'unsafe-eval'` for the transcription worker's assets only
+
+Whisper runs via `@fugood/node-whisper-wasm`, whose Emscripten/Embind glue
+builds its async invoker with `new Function(...)` on every call — there is no
+way to precompile or hash it. Observed in CI as
+`Evaluating a string as JavaScript violates … 'unsafe-eval'` surfacing as
+"Subtitle generation failed" once the strict CSP shipped.
+
+Rather than weaken the page policy, the exemption is **scoped by response**:
+
+- Assets matching `transcribe.worker*` and `whisper-node*` are served with
+  `script-src … 'unsafe-eval' …` (vite dev/preview middleware +
+  `vercel.json` block + `public/_headers` rules).
+- Everything else — the page above all — keeps the strict policy.
+- Risk is bounded: the exempt context is a worker with **no DOM**, and its
+  `connect-src 'self'` still blocks exfiltration; the page that created it
+  remains under the strict policy.
+- `apps/web/tests/securityHeaders.test.ts` pins both sides: the global copy
+  must NOT contain `'unsafe-eval'`, and every exempt copy must equal the
+  global with exactly that one token added.
 
 ## Consequences
 
