@@ -7,6 +7,7 @@ import { RematchPrompt } from '../src/ui/editor/RematchPrompt';
 import { CommandPalette } from '../src/ui/editor/CommandPalette';
 import { searchCommands, type CommandDef } from '../src/ui/editor/commandRegistry';
 import { setLocale } from '../src/core/i18n/i18n';
+import { ProductionWorkflow } from '../src/ui/editor/ProductionWorkflow';
 
 /**
  * Server-render smoke tests for the redesigned studio surfaces. They run in
@@ -151,5 +152,44 @@ describe('RematchPrompt', () => {
     const html = render();
     expect(html).toContain('keep everything as it is');
     expect(html).toContain('can be undone');
+  });
+});
+
+describe('ProductionWorkflow (i18n batch 2)', () => {
+  const render = () => renderToStaticMarkup(createElement(ProductionWorkflow, {
+    step: 'create',
+    blocker: null,
+    trackLoading: false,
+    hasPendingDraft: false,
+    onNavigate: () => undefined,
+    onBuild: () => undefined,
+    buildBlocked: false
+  }));
+
+  it('renders the English guide and step names the e2e suite pins', () => {
+    try {
+      setLocale('en');
+      const html = render();
+      expect(html).toContain('aria-label="Production workflow"');
+      expect(html).toContain('Step 1: Create');
+      expect(html).toContain('Step 5: Export');
+      expect(html).toContain('Start with a song, a script, a storyboard, or a code template.');
+      expect(html).toContain('Build draft');
+    } finally {
+      setLocale('en');
+    }
+  });
+
+  it('renders French copy after a locale switch', () => {
+    try {
+      setLocale('fr');
+      const html = render();
+      expect(html).toContain('Étape 1 : Création');
+      expect(html).toContain('Étape 5 : Export');
+      expect(html).toContain('Commencez par une chanson, un script, un storyboard ou un modèle de code.');
+      expect(html).toContain('Générer le brouillon');
+    } finally {
+      setLocale('en');
+    }
   });
 });

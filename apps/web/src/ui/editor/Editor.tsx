@@ -11,6 +11,7 @@ import { CodePanel, type CodeDraft } from './CodePanel';
 import { BuildDraftDialog } from './BuildDraftDialog';
 import { FrameReviewDialog } from './FrameReviewDialog';
 import { StartScreen, type StarterId } from './StartScreen';
+import { useLocale } from '../useT';
 import { CommandPalette } from './CommandPalette';
 import { GuidedTour } from './GuidedTour';
 import { RematchPrompt } from './RematchPrompt';
@@ -158,6 +159,7 @@ export function Editor() {
   const shortcutsDialogRef = useDialogFocus(showShortcuts, () => setShowShortcuts(false));
   const projectsDialogRef = useDialogFocus(showProjects, () => setShowProjects(false));
   const rematchDialogRef = useDialogFocus(showRematch, () => setShowRematch(false));
+  useLocale(); // language switch re-renders converted copy (save pill, dialogs)
   const [projects, setProjects] = useState<Awaited<ReturnType<typeof listProjects>>>([]);
   const [activeProjectPeers, setActiveProjectPeers] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -548,8 +550,8 @@ export function Editor() {
     catch { store.notify({ kind: 'error', title: 'Projects could not be read', detail: 'Check that this browser permits local storage.' }); }
   };
   const goHome = async () => { if (await flushBeforeLeaving() && !useEditor.getState().dirty) navigate('/'); };
-  const saveStatus = store.saveIssue ? (store.saveIssue.conflict ? 'Save conflict' : 'Not saved')
-    : dirty ? 'Saving…' : store.lastSavedAt ? 'Saved locally' : 'New project';
+  const saveStatus = store.saveIssue ? translate(store.saveIssue.conflict ? 'editor.save.conflict' : 'editor.save.failed')
+    : dirty ? translate('editor.save.saving') : store.lastSavedAt ? translate('editor.save.saved') : translate('editor.save.fresh');
   // One glanceable line for the status pill, project menu and palette.
   const studioStatus = studioStatusForProject(project, {
     save: saveStatus,
