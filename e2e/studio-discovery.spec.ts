@@ -29,11 +29,34 @@ test('Project menu exposes projects, interface mode, shortcuts and diagnostics',
   await expect(menu.getByRole('radio', { name: 'Advanced' })).toBeVisible();
   await expect(menu.getByRole('button', { name: 'Copy diagnostics' })).toBeVisible();
 
+  // Example gallery: demo + two templates, per product-gaps row 21.
+  await expect(menu.getByRole('button', { name: 'Song demo — lyric video' })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Template — Script explainer' })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Template — Social reel' })).toBeVisible();
+
   // Starter choice coaches the next step.
   await menu.locator('summary').click();
   await studioButton(page, 'Script to video').click();
   await expect(page.getByText('Script video started')).toBeVisible();
   await expect(page.getByText('Next: paste your script')).toBeVisible();
+});
+
+test('Example gallery template fills an empty project and opens the code panel', async ({ page }) => {
+  await enterStudio(page);
+
+  await openProjectMenu(page);
+  const menu = page.locator('.ed-project-menu');
+  await menu.getByRole('button', { name: 'Template — Script explainer' }).click();
+
+  await expect(page.getByRole('tab', { name: 'code' })).toHaveAttribute('aria-selected', 'true');
+  // The template's scenes land on the timeline (empty project → applied).
+  await expect(page.locator('.ed-timeline .ed-block')).not.toHaveCount(0);
+
+  // With content present, the gallery refuses to overwrite: notice, not mutation.
+  await openProjectMenu(page);
+  await menu.getByRole('button', { name: 'Template — Social reel' }).click();
+  await expect(page.getByText('Vertical Social Reel not applied')).toBeVisible();
+  await expect(page.locator('.ed-timeline .ed-block').first()).toBeVisible();
 });
 
 test('Add menu stays available from the workflow bar and adds scenes', async ({ page }) => {

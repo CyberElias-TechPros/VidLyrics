@@ -18,7 +18,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | Empty state was a flat button stack, not a decision | ✅ | `StartScreen.tsx`: four starters → one engine. |
 | No way to find hidden features (tap-sync, transcription, frame review…) | ✅ | Command palette (`Ctrl/⌘ K`), ~38 ranked commands. |
 | No guided first project (checklist: import → lyrics → timing → export) | 🟡 | Beginner mode + workflow bar are close; a one-time 4-step tour (dismissible, stored in `project.ui`) would close it. |
-| Sample content discoverability (demo, CC0 Moonbot, templates) | 🟡 | Demo exists (`?demo=song`); surface "Try an example" with 2–3 examples in a Templates gallery inside the Project menu. |
+| Sample content discoverability (demo, CC0 Moonbot, templates) | ✅ | Project menu now has a **Try an example** gallery: the song demo plus the Script explainer and Vertical Social Reel Video-as-Code templates (empty-project-only apply, with a notice instead of overwrite when the project has content) — e2e-covered in `studio-discovery.spec.ts`. |
 | Onboarding for local-first storage risk ("Saved locally ≠ backed up") | ✅ | Status pill detail, Project menu note, existing backup reminder (e2e-covered). |
 
 ## 2. Creation flows (user stories)
