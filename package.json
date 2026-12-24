@@ -32,6 +32,7 @@
     "agent:mcp": "npm run build --workspace @vidlyrics/agent --silent && node plugins/agent/dist/mcp.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.8",
     "@typescript-eslint/parser": "^8.73.0",

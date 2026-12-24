@@ -84,8 +84,8 @@ This document inventories the gaps found by auditing the codebase, the existing 
 | Beginner/Pro/Advanced switching without losing work | ✅ | Moved to Project menu + palette; data untouched by design. |
 | Keyboard parity for core flows | ✅ existing + palette | Shortcuts dialog updated with `Ctrl/⌘ K`. |
 | Accessible names on all header controls; tested context bar | ✅ | New controls carry explicit roles/labels; unit tests cover status copy. |
-| Screen-reader/keyboard pass over the new menus, palette and cards | 🟡 | Authored, not yet run with a real AT (needs browser — see audits' verification limits). |
-| Responsive: 320–1440px visual regression, touch-target audit of new controls | 🟡 partial | Mobile drawer reworked and relocated menus/palette get 44px targets at ≤1080px; the device matrix / screenshot pass is still owed (audit finding #22). |
+| Screen-reader/keyboard pass over the new menus, palette and cards | 🟡 partial | Automated axe WCAG A/AA gate now runs in CI over the Create screen, editor and command palette (`e2e/accessibility.spec.ts`, critical/serious = build-breaking); keyboard paths are covered by existing e2e. Manual AT pass (NVDA/VoiceOver) still needs a human. |
+| Responsive: 320–1440px visual regression, touch-target audit of new controls | 🟡 partial | Device matrix now runs in CI (`e2e/responsive.spec.ts`): 320/375/540/768/1024/1440px overflow checks, starter 2×2-vs-stacked grid assertions and the 44px touch-target floor. Pixel snapshots remain owed (need committed baselines; audit finding #22). |
 | Timeline density by mode (simplified strips for Beginner) | ✅ | Phase 2 shipped: Beginner renders 26px strips, hides the BPM readout; all blocks, keyboard help and controls remain. |
 
 ## 9. Internationalisation & content
