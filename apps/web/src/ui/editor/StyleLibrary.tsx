@@ -51,7 +51,7 @@ export function StyleLibrary() {
       type="file"
       accept="application/json,.json"
       className="sr-only"
-      aria-label="Import preset file"
+      aria-label="Choose a style share file to import"
       onChange={async (event) => {
         const file = event.target.files?.[0];
         event.target.value = '';
