@@ -109,8 +109,8 @@ export const ProductionWorkflow = memo(function ProductionWorkflow({ step, block
         <ol>
           {STEPS.map(([id, label], index) => (
             <li key={id}>
-              <button type="button" aria-label={`Step ${index + 1}: ${label}`} aria-current={step === id ? 'step' : undefined} onClick={() => onNavigate(id)}>
-                <span aria-hidden="true">0{index + 1}</span> {label}
+              <button type="button" aria-current={step === id ? 'step' : undefined} onClick={() => onNavigate(id)}>
+                <span>0{index + 1}</span> {label}
               </button>
             </li>
           ))}
