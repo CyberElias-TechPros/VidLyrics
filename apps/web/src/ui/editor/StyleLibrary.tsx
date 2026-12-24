@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { applyPreset, presetStorageKey, readPresets, savePreset, type StylePreset } from '../../core/design/savedPresets';
+import { useRef, useState } from 'react';
+import { applyPreset, exportShareFile, mergePresetImport, parseShareFile, presetStorageKey, readPresets, savePreset, type StylePreset } from '../../core/design/savedPresets';
 import { remixProject } from '../../core/project/remix';
 import { useEditor } from '../../state/store';
 
@@ -9,6 +9,7 @@ export function StyleLibrary() {
   const [error, setError] = useState('');
   const [items, setItems] = useState<StylePreset[]>([]);
   const [remixNonce, setRemixNonce] = useState(1);
+  const importRef = useRef<HTMLInputElement | null>(null);
   function refresh() {
     try { setItems(readPresets(localStorage.getItem(presetStorageKey))); setError(''); }
     catch { setError('Your style library could not be read. Stored styles have not been overwritten.'); }
@@ -29,7 +30,47 @@ export function StyleLibrary() {
     {items.length>0 && <><label className="ed-field">Saved style<select className="ed-select" value={active?.name ?? ''} onChange={e=>select(e.target.value)}><option value="">Choose a style</option>{items.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
     {active && <><p className="ed-hint">{active.style.typography.fontStack} · {active.style.karaoke.mode} karaoke · {active.style.motion.enter} entry</p>
     <button className="btn btn-sm btn-primary" onClick={()=>commit(`Apply style: ${active.name}`,p=>({...p,design:applyPreset(p.design,active)}))}>Apply to project</button>
-    <button className="btn btn-sm btn-ghost" onClick={()=>{ if(change(list=>list.filter(p=>p.name!==selected))) select(''); }}>Delete saved style</button></>}</>}
+    <button className="btn btn-sm btn-ghost" onClick={()=>{ if(change(list=>list.filter(p=>p.name!==selected))) select(''); }}>Delete saved style</button>
+    <button
+      className="btn btn-sm btn-ghost"
+      onClick={() => {
+        try {
+          const file = exportShareFile(readPresets(localStorage.getItem(presetStorageKey)), active.name);
+          const url = URL.createObjectURL(new Blob([file], { type: 'application/json' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `vidlyrics-style-${active.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'preset'}.json`;
+          link.click();
+          URL.revokeObjectURL(url);
+        } catch (e) { setError(e instanceof Error ? e.message : 'Could not export that style.'); }
+      }}
+    >Share file</button></>}</>}
+    <button className="btn btn-sm btn-ghost" onClick={() => importRef.current?.click()}>Import preset file</button>
+    <input
+      ref={importRef}
+      type="file"
+      accept="application/json,.json"
+      className="sr-only"
+      aria-label="Choose a preset JSON file"
+      onChange={async (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        try {
+          const incoming = parseShareFile(await file.text());
+          if (!incoming.length) throw new Error('That file has no presets.');
+          const { merged, renamed } = mergePresetImport(readPresets(localStorage.getItem(presetStorageKey)), incoming);
+          if (!change(() => merged)) return;
+          useEditor.getState().notify({
+            kind: 'success',
+            title: `Imported ${incoming.length} style${incoming.length === 1 ? '' : 's'}`,
+            detail: renamed ? `${renamed} renamed so nothing existing was overwritten.` : 'Saved to this device.'
+          });
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'That file is not a valid style export.');
+        }
+      }}
+    />
     <hr />
     <p className="ed-hint">
       Remix re-seeds the palette, typography, motion intensity and effect parameters from a visible seed — the same
