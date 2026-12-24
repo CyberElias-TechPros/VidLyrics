@@ -318,8 +318,8 @@ export function Editor() {
     } else {
       state.notify({
         kind: 'info',
-        title: `${match.name} not applied`,
-        detail: 'Templates fill an empty project — start a new project to load one.'
+        title: translate('notice.exampleNotApplied', { name: match.name }),
+        detail: translate('notice.templatesFillAnEmptyProjectStartANewProjectToL')
       });
     }
     openInspector('code');
@@ -457,15 +457,15 @@ export function Editor() {
     }
     const validity = validateLyricsText(text);
     if (!validity.ok) {
-      store.notify({ kind: 'error', title: 'No lyrics found', detail: 'That file had no readable lyric lines.' });
+      store.notify({ kind: 'error', title: translate('notice.noLyricsFound'), detail: translate('notice.thatFileHadNoReadableLyricLines') });
       return;
     }
     const parsed = parseLyrics(text, file.name);
     if (!store.setLyricsFromText(text, 'file', file.name)) return;
     for (const warning of parsed.warnings) {
-      store.notify({ kind: 'warning', title: 'Import note', detail: warning });
+      store.notify({ kind: 'warning', title: translate('notice.importNote'), detail: warning });
     }
-    store.notify({ kind: 'success', title: `${parsed.lines.length} lines imported`, detail: `Detected as ${parsed.format.toUpperCase()}.` });
+    store.notify({ kind: 'success', title: translate('notice.linesImported', { n: parsed.lines.length }), detail: translate('notice.formatDetected', { format: parsed.format.toUpperCase() }) });
   };
 
   /* --------------------------- drag & drop --------------------------- */
@@ -483,7 +483,7 @@ export function Editor() {
         scrim: Math.max(0.3, store.project.design.background.scrim)
       }
     });
-    store.notify({ kind: 'success', title: 'Background image imported', detail: asset.fileName });
+    store.notify({ kind: 'success', title: translate('notice.backgroundImageImported'), detail: asset.fileName });
   };
 
   const [dragOver, setDragOver] = useState(false);
@@ -498,7 +498,7 @@ export function Editor() {
     else if (kind === 'lyrics') void onLyricFiles(event.dataTransfer.files);
     else if (kind === 'project') void onProjectFiles(event.dataTransfer.files);
     else if (kind === 'image') void onImageFiles(event.dataTransfer.files);
-    else store.notify({ kind: 'warning', title: 'Unsupported drop', detail: 'Choose an audio file, script/lyrics file, spec JSON, image, or VidLyrics project.' });
+    else store.notify({ kind: 'warning', title: translate('notice.unsupportedDrop'), detail: translate('notice.chooseAnAudioFileScriptLyricsFileSpecJsonImage') });
   };
 
   const busy = isRenderInProgress(render.state);
@@ -547,7 +547,7 @@ export function Editor() {
     setShowProjects(true);
     setRevisionLog(readRevisionLog(localStorage.getItem(REVISION_LOG_KEY)));
     try { setProjects(await listProjects()); }
-    catch { store.notify({ kind: 'error', title: 'Projects could not be read', detail: 'Check that this browser permits local storage.' }); }
+    catch { store.notify({ kind: 'error', title: translate('notice.projectsCouldNotBeRead'), detail: translate('notice.checkThatThisBrowserPermitsLocalStorage') }); }
   };
   const goHome = async () => { if (await flushBeforeLeaving() && !useEditor.getState().dirty) navigate('/'); };
   const saveStatus = store.saveIssue ? translate(store.saveIssue.conflict ? 'editor.save.conflict' : 'editor.save.failed')
@@ -621,7 +621,7 @@ export function Editor() {
     }));
     try {
       await navigator.clipboard.writeText(text);
-      state.notify({ kind: 'success', title: 'Diagnostics copied', detail: `${APP_NAME} environment and status only — no project content.` });
+      state.notify({ kind: 'success', title: translate('notice.diagnosticsCopied'), detail: translate('notice.diagnosticsEnv', { name: APP_NAME }) });
     } catch {
       const blob = new Blob([text], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -630,7 +630,7 @@ export function Editor() {
       anchor.download = 'vidlyrics-diagnostics.json';
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      state.notify({ kind: 'info', title: 'Diagnostics downloaded', detail: 'Clipboard was unavailable, so the report saved as a JSON file.' });
+      state.notify({ kind: 'info', title: translate('notice.diagnosticsDownloaded'), detail: translate('notice.clipboardWasUnavailableSoTheReportSavedAsAJson') });
     }
   };
 
@@ -791,7 +791,7 @@ export function Editor() {
             <button className="ed-menu-item" type="button" disabled={!!store.projectTransfer} onClick={() => void exportPortableProject()}>Save backup with media</button>
             <button className="ed-menu-item" type="button" onClick={async () => {
               const granted = await requestPersistentStorage();
-              store.notify({ kind: 'info', title: granted ? 'Persistent storage granted' : 'Persistent storage not granted', detail: 'Keep a separate backup either way.' });
+              store.notify({ kind: 'info', title: granted ? translate('notice.persistentStorageGranted') : translate('notice.persistentStorageNotGranted'), detail: translate('notice.keepASeparateBackupEitherWay') });
             }}>Protect browser storage</button>
             <button className="ed-menu-item" type="button" onClick={() => void copyDiagnostics()}>Copy diagnostics</button>
             <hr className="ed-menu-sep" />
@@ -1210,7 +1210,7 @@ export function Editor() {
             {saveActions ?? <button className="btn btn-sm btn-primary" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>Save backup with media</button>}
             <button className="btn btn-sm btn-ghost" type="button" onClick={async () => {
               const granted = await requestPersistentStorage();
-              store.notify({ kind: 'info', title: granted ? 'Persistent storage granted' : 'Persistent storage not granted', detail: 'Keep a separate backup either way.' });
+              store.notify({ kind: 'info', title: granted ? translate('notice.persistentStorageGranted') : translate('notice.persistentStorageNotGranted'), detail: translate('notice.keepASeparateBackupEitherWay') });
             }}>Protect browser storage</button>
             <div style={{ display: 'grid', gap: 6, maxHeight: '40svh', overflowY: 'auto' }}>
               {projects.length === 0 ? <p className="ed-hint">No saved projects yet.</p> : null}
@@ -1264,7 +1264,7 @@ export function Editor() {
                           setPendingProjectDeleteId(null);
                           try { setProjects(await listProjects()); }
                           catch (error) {
-                            store.notify({ kind: 'error', title: 'Could not refresh Projects', detail: error instanceof Error ? error.message : String(error) });
+                            store.notify({ kind: 'error', title: translate('notice.couldNotRefreshProjects'), detail: error instanceof Error ? error.message : String(error) });
                           }
                         }}>
                           Delete permanently
@@ -1293,7 +1293,7 @@ export function Editor() {
             const { project: current } = useEditor.getState();
             const duration = current.audio?.durationUs ?? null;
             if (!duration) {
-              store.notify({ kind: 'error', title: 'No track duration available', detail: 'Wait for the import to finish, then try again.' });
+              store.notify({ kind: 'error', title: translate('notice.noTrackDurationAvailable'), detail: translate('notice.waitForTheImportToFinishThenTryAgain') });
               setShowRematch(false);
               return;
             }
@@ -1302,8 +1302,8 @@ export function Editor() {
               lyrics: { ...proj.lyrics, lines: estimateLineTimings(proj.lyrics.lines, { durationUs: duration }) }
             }));
             store.notify({
-              kind: 'success', title: 'Cues redistributed',
-              detail: 'Unlocked cues were re-estimated across the new track; confirmed timings were kept. Undo to revert.'
+              kind: 'success', title: translate('notice.cuesRedistributed'),
+              detail: translate('notice.unlockedCuesWereReEstimatedAcrossTheNewTrackCo')
             });
             setShowRematch(false);
           }}

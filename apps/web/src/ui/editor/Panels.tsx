@@ -36,6 +36,7 @@ import { useDeliveryPlan } from './useDeliveryPlan';
 import { exportPreflight } from './exportPreflight';
 import { useDebounced } from '../../lib/hooks';
 import { deliveryWarnings } from '../../media/export/delivery';
+import { translate } from '../../core/i18n/i18n';
 
 /* ------------------------------ Lyrics ------------------------------ */
 
@@ -231,7 +232,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
     void listAssets()
       .then(assets => { if (!cancelled) setImageLibrary(assets.filter(asset => asset.kind === 'image').sort((a, b) => b.createdAt - a.createdAt)); })
       .catch(error => {
-        if (!cancelled) useEditor.getState().notify({ kind: 'error', title: 'Could not load image library', detail: error instanceof Error ? error.message : String(error) });
+        if (!cancelled) useEditor.getState().notify({ kind: 'error', title: translate('notice.couldNotLoadImageLibrary'), detail: error instanceof Error ? error.message : String(error) });
       });
     return () => { cancelled = true; };
   }, [showSpriteLibrary, projectId]);
@@ -250,7 +251,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
     if (!current) return;
     const sprites = current.scene?.sprites ?? [];
     if (sprites.length >= 32) {
-      store.notify({ kind: 'warning', title: 'Sprite limit reached', detail: 'A scene can contain at most 32 sprite layers.' });
+      store.notify({ kind: 'warning', title: translate('notice.spriteLimitReached'), detail: translate('notice.aSceneCanContainAtMost32SpriteLayers') });
       return;
     }
     store.setLineScene(current.id, {
@@ -260,7 +261,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
       }]
     });
     void hydrateImagesFromStorage();
-    store.notify({ kind: 'success', title: 'Character image added', detail: `${asset.fileName} · adjust position and motion below.` });
+    store.notify({ kind: 'success', title: translate('notice.characterImageAdded'), detail: translate('notice.characterAdjust', { file: asset.fileName }) });
   };
 
   const saveCharacterPreset = (sprite: SpritePlacement) => {
@@ -275,11 +276,11 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
           defaultWidth: sprite.width, defaultMotion: sprite.motion, defaultAction: sprite.action ?? 'none'
         } : character)
       }));
-      store.notify({ kind: 'success', title: 'Preset updated', detail: `${existing.name} now uses this placement and motion as its defaults.` });
+      store.notify({ kind: 'success', title: translate('notice.presetUpdated'), detail: translate('notice.presetUpdatedDetail', { name: existing.name }) });
       return;
     }
     if (project.characters.length >= 64) {
-      store.notify({ kind: 'warning', title: 'Character library is full', detail: 'A project can contain up to 64 reusable character and prop presets.' });
+      store.notify({ kind: 'warning', title: translate('notice.characterLibraryIsFull'), detail: translate('notice.aProjectCanContainUpTo64ReusableCharacterAndPr') });
       return;
     }
     const name = assetName.replace(/\.[^.]+$/, '').slice(0, 120) || 'Character image';
@@ -289,13 +290,13 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
       defaultAction: sprite.action ?? 'none'
     };
     store.commit('Save character preset', current => ({ ...current, characters: [...current.characters, character] }));
-    store.notify({ kind: 'success', title: 'Preset saved', detail: `${name} can now be reused in any scene in this project.` });
+    store.notify({ kind: 'success', title: translate('notice.presetSaved'), detail: translate('notice.presetSavedDetail', { name }) });
   };
 
   const saveImageAsCharacterPreset = (asset: Pick<AssetRecord, 'id' | 'fileName'>) => {
     const project = useEditor.getState().project;
     if (project.characters.some(character => character.assetId === asset.id)) {
-      store.notify({ kind: 'info', title: 'Preset already exists', detail: 'This image already has a preset in this project.' });
+      store.notify({ kind: 'info', title: translate('notice.presetAlreadyExists'), detail: translate('notice.thisImageAlreadyHasAPresetInThisProject') });
       return;
     }
     saveCharacterPreset({
@@ -328,7 +329,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
     if (!current) return;
     const sprites = current.scene?.sprites ?? [];
     if (sprites.length >= 32) {
-      store.notify({ kind: 'warning', title: 'Sprite limit reached', detail: 'A scene can contain at most 32 sprite layers.' });
+      store.notify({ kind: 'warning', title: translate('notice.spriteLimitReached'), detail: translate('notice.aSceneCanContainAtMost32SpriteLayers') });
       return;
     }
     store.setLineScene(current.id, { sprites: [...sprites, {
@@ -339,7 +340,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
       motion: character.defaultMotion, action: character.defaultAction ?? 'none'
     }] });
     void hydrateImagesFromStorage();
-    store.notify({ kind: 'success', title: 'Preset added', detail: `${character.name} added to this scene.` });
+    store.notify({ kind: 'success', title: translate('notice.presetAdded'), detail: translate('notice.presetAddedDetail', { name: character.name }) });
   };
 
   const removeCharacterPreset = (characterId: string) => {
@@ -354,7 +355,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
     store.commit('Remove character preset', current => ({
       ...current, characters: current.characters.filter(item => item.id !== characterId)
     }));
-    store.notify({ kind: 'info', title: 'Preset removed', detail: instances > 0 ? `${detail.trim()} Undo is available from the editor toolbar.` : 'Undo is available from the editor toolbar.' });
+    store.notify({ kind: 'info', title: translate('notice.presetRemoved'), detail: instances > 0 ? `${detail.trim()} ${translate('notice.undoToolbar')}` : translate('notice.undoToolbar') });
   };
 
   const patchSelectedSprite = (spriteId: string, patch: Partial<SpritePlacement>) => {
@@ -406,7 +407,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
       setPauseMs(null);
     } else if (composeMode === 'script') {
       if (!store.setScenesFromScript(draft, { mode: splitMode, wordsPerMinute: scriptWpm, pauseMs })) {
-        store.notify({ kind: 'warning', title: 'No readable scenes found', detail: 'Add some script text and try again.' });
+        store.notify({ kind: 'warning', title: translate('notice.noReadableScenesFound'), detail: translate('notice.addSomeScriptTextAndTryAgain') });
         return;
       }
       if (narrate) void generateVoiceover(selectedVoiceId, { mode: 'sequential', pauseMs, voiceIdB: selectedVoiceIdB });
@@ -761,7 +762,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                     scrim: selectedLine.scene?.background?.scrim ?? 0.42
                   }
                 });
-                store.notify({ kind: 'success', title: 'Scene image attached', detail: asset.fileName });
+                store.notify({ kind: 'success', title: translate('notice.sceneImageAttached'), detail: asset.fileName });
               }
             }}
           />
@@ -799,7 +800,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 ? { ...sprite, assetId: asset.id, assetName: asset.fileName }
                 : sprite);
               store.setLineScene(currentLine.id, { sprites });
-              store.notify({ kind: 'success', title: 'Sprite image replaced', detail: asset.fileName });
+              store.notify({ kind: 'success', title: translate('notice.spriteImageReplaced'), detail: asset.fileName });
             }}
           />
           <div className="ed-row">
@@ -1149,8 +1150,8 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                       }));
                       store.notify({
                         kind: 'success',
-                        title: 'Word cue bounds repaired',
-                        detail: `${repair.repairedCount} cue${repair.repairedCount === 1 ? '' : 's'} clamped and marked as estimates. ${repair.lockedCount ? `${repair.lockedCount} locked cue${repair.lockedCount === 1 ? '' : 's'} remain unchanged.` : 'Valid cue timings were preserved.'}`
+                        title: translate('notice.wordCueBoundsRepaired'),
+                        detail: translate(repair.repairedCount === 1 ? 'notice.cuesRepairedOne' : 'notice.cuesRepairedMany', { n: repair.repairedCount, locked: translate(repair.lockedCount ? (repair.lockedCount === 1 ? 'notice.lockedCuesRemainOne' : 'notice.lockedCuesRemainMany') : 'notice.validCuesKept', repair.lockedCount ? { n: repair.lockedCount } : undefined) })
                       });
                     }}
                   >
@@ -1468,10 +1469,10 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
               });
               store.notify({
                 kind: 'success',
-                title: 'Background image set',
+                title: translate('notice.backgroundImageSet'),
                 detail:
                   palette.length >= 2
-                    ? `${asset.fileName} · palette sampled from the artwork (${palette.length} colours)`
+                    ? translate('notice.paletteSampled', { file: asset.fileName, n: palette.length })
                     : asset.fileName
               });
             }

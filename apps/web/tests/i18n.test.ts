@@ -47,6 +47,13 @@ describe('i18n foundation', () => {
     expect(translate('editor.save.saved')).toBe('Saved locally');
     expect(translate('editor.save.saving')).toBe('Saving…');
     expect(translate('editor.save.fresh')).toBe('New project');
+    // Notices (batch 3) — pinned by studio-discovery / song-production /
+    // replace-track specs (composed values must match byte-for-byte):
+    expect(translate('notice.exampleNotApplied', { name: 'Vertical Social Reel' })).toBe('Vertical Social Reel not applied');
+    expect(translate('notice.stylesImportedOne', { n: 1 })).toBe('Imported 1 style');
+    expect(translate('notice.cuesRedistributed')).toBe('Cues redistributed');
+    expect(translate('notice.linesImported', { n: 2 })).toBe('2 lines imported');
+    expect(translate('notice.renderScenes', { n: 3 })).toBe('3 scenes. Undo to restore the previous styling.');
   });
 
   it('translates and substitutes parameters in French', () => {

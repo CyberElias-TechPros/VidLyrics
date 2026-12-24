@@ -6,6 +6,7 @@ import { confirmWord, pendingWords } from '../../core/timing/review';
 import { shiftLineRange, snapLineRange, stretchLineRange } from '../../core/timing/bulk';
 import { seekTo } from '../../media/session';
 import type { CandidateStatus, Line, Word } from '../../core/types';
+import { translate } from '../../core/i18n/i18n';
 
 export function SceneDirector() {
   const project = useEditor(s => s.project), env = useEditor(s => s.spectrum);
@@ -40,7 +41,7 @@ export function SceneDirector() {
         </span>)}</div>
       </div>;
     })}{shown.length > 8 && <small>+ {shown.length - 8} more. Choose one scene above to inspect it.</small>}</div>
-    <button className="btn btn-sm btn-primary" onClick={() => { commit('Apply scene direction', p => applyShots(p, shown)); notify({kind:'success', title:'Scene direction applied', detail:`${shown.length} scenes. Undo to restore the previous styling.`}); }}>Apply scene direction</button>
+    <button className="btn btn-sm btn-primary" onClick={() => { commit('Apply scene direction', p => applyShots(p, shown)); notify({kind:'success', title:translate('notice.sceneDirectionApplied'), detail: translate('notice.renderScenes', { n: shown.length })}); }}>Apply scene direction</button>
   </section>;
 }
 
