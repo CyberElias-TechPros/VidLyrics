@@ -112,12 +112,12 @@ function BulkTiming({ lines }: { lines: Line[] }) {
       <button className="btn btn-sm btn-ghost" onClick={() => run('Shift word timings', () => {
         const delta = parse(shiftMs, 'Shift', -5000, 5000);
         return shiftLineRange(lines, fromIdx, toIdx, delta);
-      })}>Shift selection</button>
+      })}>{translate('tools.shiftSelection')}</button>
       <label className="ed-field">Stretch (%)<input className="ed-input" type="number" step="5" min="50" max="200" value={scalePct} onChange={e => setScalePct(e.target.value)} /></label>
       <button className="btn btn-sm btn-ghost" onClick={() => run('Stretch timing region', () => {
         const scale = parse(scalePct, 'Stretch', 50, 200) / 100;
         return stretchLineRange(lines, fromIdx, toIdx, scale);
-      })}>Stretch selection</button>
+      })}>{translate('tools.stretchSelection')}</button>
     </div>
     <div className="ed-generation-controls">
       <label><input type="checkbox" checked={snapOn} onChange={e => setSnapOn(e.target.checked)} /> Snap to beat grid</label>
@@ -125,7 +125,7 @@ function BulkTiming({ lines }: { lines: Line[] }) {
       <button className="btn btn-sm btn-ghost" disabled={!snapOn} onClick={() => run('Snap timings to beat grid', () => {
         const value = parse(bpm, 'BPM', 60, 200);
         return snapLineRange(lines, fromIdx, toIdx, value);
-      })}>Snap selection</button>
+      })}>{translate('tools.snapSelection')}</button>
     </div>
     {error && <span role="alert">{error}</span>}
     <span role="status" className="ed-hint">{status}</span>

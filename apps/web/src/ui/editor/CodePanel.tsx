@@ -388,7 +388,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
             if (debounceRef.current) clearTimeout(debounceRef.current);
             onDraftChange(undefined);
             setIssues([]);
-          }}>Discard draft</button> : null}
+          }}>{translate('code.discardDraft')}</button> : null}
           <button type="button" className="btn btn-sm btn-ghost" onClick={formatCode}>
             Format
           </button>

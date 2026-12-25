@@ -45,7 +45,7 @@ export function StyleLibrary() {
           URL.revokeObjectURL(url);
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not export that style.'); }
       }}
-    >Share file</button></>}</>}
+    >{translate('styles.shareFile')}</button></>}</>}
     <button className="btn btn-sm btn-ghost" onClick={() => importRef.current?.click()}>Import preset file</button>
     <input
       ref={importRef}
