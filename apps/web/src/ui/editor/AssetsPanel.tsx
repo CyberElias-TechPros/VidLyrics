@@ -4,6 +4,8 @@ import { lyricCompositionTime } from '../../core/project/clock';
 import { seekTo } from '../../media/session';
 import { listAssets } from '../../storage/projectRepo';
 import { formatClock } from '../../core/time';
+import { useT } from '../useT';
+import { translate } from '../../core/i18n/i18n';
 import type { AssetRecord } from '../../core/types';
 
 /**
@@ -30,6 +32,7 @@ export function AssetsPanel({ open, onClose, onImportSong, onImportImage, onAddA
   const playheadUs = useEditor((s) => s.playheadUs);
   const selectedIds = useEditor((s) => s.selectedIds);
   const imageAssetsVersion = useEditor((s) => s.imageAssetsVersion);
+  const t = useT();
   const [images, setImages] = useState<AssetRecord[]>([]);
 
   useEffect(() => {
@@ -62,14 +65,14 @@ export function AssetsPanel({ open, onClose, onImportSong, onImportImage, onAddA
   const audioReady = mediaState === 'READY' && !audioMissing;
 
   return (
-    <aside className="ed-assets" aria-label="Project assets" id="ed-assets">
+    <aside className="ed-assets" aria-label={t('editor.railAssets')} id="ed-assets">
       <div className="ed-assets-head">
-        <span className="ed-panel-label" style={{ margin: 0 }}>Assets</span>
-        <button className="ed-panel-close" type="button" onClick={onClose} aria-label="Close assets panel">✕</button>
+        <span className="ed-panel-label" style={{ margin: 0 }}>{t('assets.title')}</span>
+        <button className="ed-panel-close" type="button" onClick={onClose} aria-label={t('assets.close')}>✕</button>
       </div>
 
-      <section className="ed-assets-section" aria-label="Audio">
-        <h3 className="ed-group-title">Audio</h3>
+      <section className="ed-assets-section" aria-label={t('assets.audio')}>
+        <h3 className="ed-group-title">{t('assets.audio')}</h3>
         {project.audio ? (
           <>
             <p className="ed-assets-row" data-state={audioMissing ? 'warn' : audioReady ? 'ok' : 'pending'}>
@@ -77,34 +80,34 @@ export function AssetsPanel({ open, onClose, onImportSong, onImportImage, onAddA
               <span className="mono ed-assets-meta">{formatClock(project.audio.durationUs)}</span>
             </p>
             <p className="ed-hint">
-              {audioMissing ? 'Not available in this browser — re-link to restore playback.'
-                : audioReady ? 'Ready · analysed locally.'
-                : 'Linked — decoding and analysis pending.'}
+              {audioMissing ? t('assets.audioMissing')
+                : audioReady ? t('assets.audioReady')
+                : t('assets.audioLinked')}
             </p>
             <div className="ed-row" style={{ gap: 6 }}>
               <button className="btn btn-sm btn-ghost" type="button" onClick={onImportSong} disabled={mediaState === 'IMPORTING'}>
-                {audioMissing ? 'Re-link song' : 'Replace song'}
+                {audioMissing ? t('assets.relinkSong') : t('assets.replaceSong')}
               </button>
             </div>
           </>
         ) : (
           <>
-            <p className="ed-hint">No song yet. A song anchors timing, waveform and export audio.</p>
-            <button className="btn btn-sm btn-primary" type="button" onClick={onImportSong}>Import a song</button>
+            <p className="ed-hint">{t('assets.noSong')}</p>
+            <button className="btn btn-sm btn-primary" type="button" onClick={onImportSong}>{t('assets.importSong')}</button>
           </>
         )}
         <p className="ed-assets-row" style={{ marginTop: 6 }}>
-          <span>{project.audioCues.length} audio layer{project.audioCues.length === 1 ? '' : 's'}</span>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={onAddAudioLayer}>Add layer</button>
+          <span>{translate('assets.audioLayers', { n: project.audioCues.length, s: project.audioCues.length === 1 ? '' : 's' })}</span>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={onAddAudioLayer}>{t('assets.addLayer')}</button>
         </p>
       </section>
 
-      <section className="ed-assets-section" aria-label="Scenes">
-        <h3 className="ed-group-title">Scenes</h3>
+      <section className="ed-assets-section" aria-label={t('assets.scenes')}>
+        <h3 className="ed-group-title">{t('assets.scenes')}</h3>
         {lines.length === 0 ? (
           <>
-            <p className="ed-hint">No scenes yet. Paste a script, import lyrics, or add a scene.</p>
-            <button className="btn btn-sm btn-ghost" type="button" onClick={onOpenLyrics}>Open script panel</button>
+            <p className="ed-hint">{t('assets.noScenes')}</p>
+            <button className="btn btn-sm btn-ghost" type="button" onClick={onOpenLyrics}>{t('assets.openScript')}</button>
           </>
         ) : (
           <>
@@ -122,36 +125,36 @@ export function AssetsPanel({ open, onClose, onImportSong, onImportImage, onAddA
                   }}
                 >
                   <span className="mono ed-assets-index">{String(index + 1).padStart(2, '0')}</span>
-                  <span className="ed-assets-name">{line.text || line.scene?.kicker || 'Empty scene'}</span>
+                  <span className="ed-assets-name">{line.text || line.scene?.kicker || t('assets.emptyScene')}</span>
                   <span className="mono ed-assets-meta">{formatClock(line.start)}</span>
                 </button>
               ))}
-              {lines.length > 60 ? <p className="ed-hint" style={{ padding: '0 6px' }}>Showing 60 of {lines.length} — open the script panel for the full list.</p> : null}
+              {lines.length > 60 ? <p className="ed-hint" style={{ padding: '0 6px' }}>{t('assets.showing', { n: lines.length })}</p> : null}
             </div>
-            <button className="btn btn-sm btn-ghost" type="button" onClick={onOpenLyrics}>Open script panel</button>
+            <button className="btn btn-sm btn-ghost" type="button" onClick={onOpenLyrics}>{t('assets.openScript')}</button>
           </>
         )}
       </section>
 
-      <section className="ed-assets-section" aria-label="Media">
-        <h3 className="ed-group-title">Media</h3>
+      <section className="ed-assets-section" aria-label={t('assets.media')}>
+        <h3 className="ed-group-title">{t('assets.media')}</h3>
         <p className="ed-hint">
-          {images.length === 0 ? 'No background or character images imported yet.' : `${images.length} image${images.length === 1 ? '' : 's'} in this project.`}
+          {images.length === 0 ? t('assets.noImages') : t('assets.imagesCount', { n: images.length, s: images.length === 1 ? '' : 's' })}
         </p>
-        <button className="btn btn-sm btn-ghost" type="button" onClick={onImportImage}>Import image</button>
+        <button className="btn btn-sm btn-ghost" type="button" onClick={onImportImage}>{t('assets.importImage')}</button>
       </section>
 
-      <section className="ed-assets-section" aria-label="Narration">
-        <h3 className="ed-group-title">Narration</h3>
+      <section className="ed-assets-section" aria-label={t('assets.narration')}>
+        <h3 className="ed-group-title">{t('assets.narration')}</h3>
         {voiceover ? (
           <p className="ed-assets-row" data-state="ok">
             <span className="ed-assets-name">{voiceover.fileName}</span>
             <span className="mono ed-assets-meta">{formatClock(voiceover.durationUs)}</span>
           </p>
         ) : (
-          <p className="ed-hint">No local narration yet — generate speech from scenes with Piper (offline).</p>
+          <p className="ed-hint">{t('assets.noNarration')}</p>
         )}
-        <button className="btn btn-sm btn-ghost" type="button" onClick={onOpenNarration}>Open voiceover</button>
+        <button className="btn btn-sm btn-ghost" type="button" onClick={onOpenNarration}>{t('assets.openVoiceover')}</button>
       </section>
     </aside>
   );

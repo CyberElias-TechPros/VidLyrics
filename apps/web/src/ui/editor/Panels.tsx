@@ -36,7 +36,7 @@ import { useDeliveryPlan } from './useDeliveryPlan';
 import { exportPreflight } from './exportPreflight';
 import { useDebounced } from '../../lib/hooks';
 import { deliveryWarnings } from '../../media/export/delivery';
-import { translate } from '../../core/i18n/i18n';
+import { translate, type MessageKey } from '../../core/i18n/i18n';
 
 /* ------------------------------ Lyrics ------------------------------ */
 
@@ -116,7 +116,7 @@ function StoryboardCardControls({ line, onSetEnd, onSetTransition }: {
   return (
     <div className="ed-storyboard-controls">
       <label className="ed-storyboard-control">
-        <span>Duration</span>
+        <span>{translate('panels.lyrics.duration')}</span>
         <span className="ed-storyboard-duration-input">
           <input
             type="number"
@@ -132,7 +132,7 @@ function StoryboardCardControls({ line, onSetEnd, onSetTransition }: {
         </span>
       </label>
       <label className="ed-storyboard-control">
-        <span>Transition</span>
+        <span>{translate('panels.lyrics.transition')}</span>
         <select
           value={line.scene?.transition ?? 'fade'}
           aria-label={`Scene transition: ${line.text}`}
@@ -422,62 +422,62 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
     <>
       <div className="ed-panel-section">
         <div className="ed-row">
-          <span className="ed-panel-label">Script &amp; lyrics</span>
+          <span className="ed-panel-label">{translate('panels.lyrics.scriptLyrics')}</span>
           <div className="ed-row" style={{ gap: 6 }}>
             <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
               {lines.length} {lines.length === 1 ? 'scene' : 'scenes'}
             </span>
-            <div role="group" aria-label="Scene view" className="ed-row" style={{ gap: 3 }}>
+            <div role="group" aria-label={translate('panels.lyrics.sceneView')} className="ed-row" style={{ gap: 3 }}>
               {(['list', 'storyboard'] as const).map(view => (
                 <button key={view} type="button" className="btn btn-sm btn-ghost" aria-pressed={sceneView === view} onClick={() => setSceneView(view)}>
-                  {view === 'list' ? 'List' : 'Storyboard'}
+                  {view === 'list' ? translate('panels.lyrics.list') : translate('panels.lyrics.storyboard')}
                 </button>
               ))}
             </div>
             <select
               className="ed-select"
               style={{ width: 150, padding: '5px 7px' }}
-              aria-label="New scene starter"
+              aria-label={translate('panels.lyrics.newSceneStarter')}
               value={sceneStarter}
               onChange={(event) => setSceneStarter(event.target.value as SceneStarterId)}
             >
               {SCENE_STARTERS.map((starter) => <option key={starter.id} value={starter.id}>{starter.label}</option>)}
             </select>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { store.addScene(sceneStarter); setSceneEditorOpen(true); setPasteOpen(false); }}>Add scene</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { store.addScene(sceneStarter); setSceneEditorOpen(true); setPasteOpen(false); }}>{translate('panels.lyrics.addScene')}</button>
           </div>
         </div>
         <input
           className="ed-input"
-          placeholder="Search scenes or lyrics…"
+          placeholder={translate('panels.lyrics.searchPlaceholder')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search lyrics"
+          aria-label={translate('panels.lyrics.searchLabel')}
         />
         <div className="ed-row">
           <button className="btn btn-sm btn-ghost" onClick={() => setPasteOpen((v) => !v)} aria-expanded={pasteOpen}>
-            {pasteOpen ? 'Hide composer' : 'Paste script / lyrics'}
+            {pasteOpen ? translate('panels.lyrics.hideComposer') : translate('panels.lyrics.pasteScript')}
           </button>
           <button
             className="btn btn-sm btn-ghost"
             onClick={() => store.generateTimings()}
             disabled={lines.length === 0}
-            title="Estimate timings from reading weight or song length"
+            title={translate('panels.lyrics.autoTimingTitle')}
           >
-            Auto-timing
+            {translate('panels.lyrics.autoTiming')}
           </button>
         </div>
       </div>
 
       {pasteOpen ? (
-        <section id="ed-composer" tabIndex={-1} className="ed-panel-section" aria-label="Script and lyrics composer">
-          <div className="ed-seg" role="group" aria-label="Composer mode">
+        <section id="ed-composer" tabIndex={-1} className="ed-panel-section" aria-label={translate('panels.lyrics.composer')}>
+          <div className="ed-seg" role="group" aria-label={translate('panels.lyrics.composerMode')}>
             <button
               type="button"
               className="ed-seg-btn"
               aria-pressed={composeMode === 'script'}
               onClick={() => setComposeMode('script')}
             >
-              Script → Scenes
+              {translate('panels.lyrics.scriptToScenes')}
             </button>
             <button
               type="button"
@@ -485,11 +485,11 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
               aria-pressed={composeMode === 'lyrics'}
               onClick={() => setComposeMode('lyrics')}
             >
-              Song Lyrics
+              {translate('panels.lyrics.songLyrics')}
             </button>
           </div>
           <label className="ed-panel-label" htmlFor="lyric-paste">
-            {composeMode === 'script' ? 'Paste a video script (no audio required)' : 'Paste lyrics or subtitle text'}
+            {composeMode === 'script' ? translate('panels.lyrics.pasteScriptLabel') : translate('panels.lyrics.pasteLyricsLabel')}
           </label>
           <textarea
             id="lyric-paste"
@@ -505,19 +505,19 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
           {!isSpec && composeMode === 'script' ? (
             <div className="ed-generation-controls">
               <label className="ed-field">
-                <span className="ed-hint">Split by</span>
+                <span className="ed-hint">{translate('panels.lyrics.splitBy')}</span>
                 <select
                   className="ed-select"
                   value={splitMode}
                   onChange={(e) => setSplitMode(e.target.value as ScriptSplitMode)}
                 >
-                  <option value="sentences">Sentences</option>
-                  <option value="lines">Lines</option>
-                  <option value="paragraphs">Paragraphs</option>
+                  <option value="sentences">{translate('panels.lyrics.sentences')}</option>
+                  <option value="lines">{translate('panels.lyrics.lines')}</option>
+                  <option value="paragraphs">{translate('panels.lyrics.paragraphs')}</option>
                 </select>
               </label>
               <label className="ed-field">
-                <span className="ed-hint">Pace (WPM)</span>
+                <span className="ed-hint">{translate('panels.lyrics.paceWpm')}</span>
                 <input
                   className="ed-input"
                   type="number"
@@ -547,18 +547,18 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
               onClick={() => applyDraft(false)}
               disabled={draft.trim().length === 0}
             >
-              {isSpec ? 'Apply video spec' : composeMode === 'script' ? 'Build scenes' : 'Use these lyrics'}
+              {isSpec ? translate('panels.lyrics.applySpec') : composeMode === 'script' ? translate('panels.lyrics.buildScenes') : translate('panels.lyrics.useLyrics')}
             </button>
             {isSpec || composeMode === 'script' ? (
               <button className="btn btn-sm btn-ghost" onClick={() => applyDraft(true)}
                 disabled={!draft.trim() || voiceoverBusy || transcriptionBusy}>
-                {isSpec ? 'Apply & narrate' : 'Build & narrate'}
+                {isSpec ? translate('panels.lyrics.applyNarrate') : translate('panels.lyrics.buildNarrate')}
               </button>
             ) : null}
             <span className="ed-hint">
-              {isSpec ? 'Video spec detected. Replaces current scenes; undo with Ctrl/⌘ + Z. Narration is spoken, not displayed.' : composeMode === 'script'
-                ? 'Ready to preview, sync local TTS, or export MP4.'
-                : 'Undoable with Ctrl/⌘ + Z.'}
+              {isSpec ? translate('panels.lyrics.specHint') : composeMode === 'script'
+                ? translate('panels.lyrics.scriptHint')
+                : translate('panels.lyrics.lyricsHint')}
             </span>
           </div>
         </section>
@@ -566,40 +566,40 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
 
       <TimingReview />
       <section id="ed-transcription" tabIndex={-1} className="ed-panel-section ed-generation-section" aria-labelledby="ed-transcription-label">
-        <span className="ed-panel-label" id="ed-transcription-label">Generate subtitles from audio</span>
-        <p className="ed-hint">Whisper models ship with this app release. First use caches the selected model locally; audio stays in this browser and is never uploaded.</p>
+        <span className="ed-panel-label" id="ed-transcription-label">{translate('panels.lyrics.generateSubtitles')}</span>
+        <p className="ed-hint">{translate('panels.lyrics.whisperHint')}</p>
         <div className="ed-generation-controls">
           <label className="ed-field">
-            <span className="ed-hint">Model</span>
+            <span className="ed-hint">{translate('panels.lyrics.model')}</span>
             <select className="ed-select" value={whisperModel} onChange={(event) => setWhisperModel(event.target.value as 'tiny' | 'base')}>
-              <option value="tiny">Tiny · faster, smaller download</option>
-              <option value="base">Base · larger, often more accurate</option>
+              <option value="tiny">{translate('panels.lyrics.modelTiny')}</option>
+              <option value="base">{translate('panels.lyrics.modelBase')}</option>
             </select>
           </label>
           <label className="ed-field">
-            <span className="ed-hint">Language</span>
+            <span className="ed-hint">{translate('panels.lyrics.language')}</span>
             <select className="ed-select" value={transcriptionLanguage} onChange={(event) => setTranscriptionLanguage(event.target.value)}>
               {TRANSCRIPTION_LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
         </div>
-        {store.project.audio?.channels === 2 && <label className="ed-check-row"><input type="checkbox" checked={centre} onChange={e => setCentre(e.target.checked)} />Focus on centred vocals for transcription (does not modify the soundtrack)</label>}
+        {store.project.audio?.channels === 2 && <label className="ed-check-row"><input type="checkbox" checked={centre} onChange={e => setCentre(e.target.checked)} />{translate('panels.lyrics.centreVocals')}</label>}
         {hasAudioTrack && !lines.length && <button className="btn btn-sm btn-primary" disabled={store.audioMissing || transcriptionBusy || voiceoverBusy}
-          onClick={() => void transcribeAudio(whisperModel, transcriptionLanguage, { centre, draft:true })}>Create lyric video draft</button>}
+          onClick={() => void transcribeAudio(whisperModel, transcriptionLanguage, { centre, draft:true })}>{translate('panels.lyrics.createDraft')}</button>}
         <div className="ed-banner-actions">
           <button
             className="btn btn-sm btn-primary"
             disabled={!store.project.audio || store.audioMissing || transcriptionBusy || voiceoverBusy}
             onClick={() => void transcribeAudio(whisperModel, transcriptionLanguage, { centre })}
           >
-            {transcriptionBusy ? 'Transcribing…' : 'Transcribe audio'}
+            {transcriptionBusy ? translate('panels.lyrics.transcribing') : translate('panels.lyrics.transcribeAudio')}
           </button>
-          {transcriptionBusy ? <button className="btn btn-sm btn-ghost" onClick={cancelTranscription}>Cancel</button> : null}
+          {transcriptionBusy ? <button className="btn btn-sm btn-ghost" onClick={cancelTranscription}>{translate('panels.lyrics.cancel')}</button> : null}
         </div>
-        {!store.project.audio ? <p className="ed-hint">Import a song first to generate timed subtitles.</p> : null}
+        {!store.project.audio ? <p className="ed-hint">{translate('panels.lyrics.importSongFirst')}</p> : null}
         {transcriptionBusy ? (
           <div className="ed-job-status" role="status" aria-live="polite">
-            <div className="ed-row"><span>{transcription.message || 'Preparing transcription…'}</span><span>{Math.round(transcription.progress * 100)}%</span></div>
+            <div className="ed-row"><span>{transcription.message || translate('panels.lyrics.preparingTranscription')}</span><span>{Math.round(transcription.progress * 100)}%</span></div>
             <div className="ed-progress"><i style={{ width: `${Math.max(0, Math.min(100, transcription.progress * 100))}%` }} /></div>
           </div>
         ) : null}
@@ -607,44 +607,44 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
         {transcription.state === 'CANCELLED' ? <p className="ed-hint" role="status">{transcription.message}</p> : null}
         {transcription.result ? (
           <div className="ed-banner" data-kind="success">
-            <h3>Transcript ready · {transcription.result.cues.length} cues</h3>
-            <p>Replace lyrics with these cues, or keep your words and match estimated lines to recognized phrases. Matched word times are estimates. Confirmed timings are preserved in keep mode.</p>
+            <h3>{translate('panels.lyrics.transcriptReady', { n: transcription.result.cues.length })}</h3>
+            <p>{translate('panels.lyrics.transcriptHint')}</p>
             <div className="ed-generated-lines">
               {transcription.result.cues.slice(0, 5).map((cue, index) => (
                 <div className="ed-generated-line" key={`${cue.startUs}-${index}`}>
                   <span className="mono">{formatTimecode(cue.startUs)}</span><span>{cue.text}</span>
                 </div>
               ))}
-              {transcription.result.cues.length > 5 ? <span className="ed-hint">…and {transcription.result.cues.length - 5} more cues</span> : null}
+              {transcription.result.cues.length > 5 ? <span className="ed-hint">{translate('panels.lyrics.moreCues', { n: transcription.result.cues.length - 5 })}</span> : null}
             </div>
             <div className="ed-banner-actions">
               <button className="btn btn-sm btn-primary" onClick={() => void applyGeneratedTranscript()}>
-                {lines.length > 0 ? `Replace ${lines.length} lyric lines` : 'Use generated subtitles'}
+                {lines.length > 0 ? translate('panels.lyrics.replaceLines', { n: lines.length }) : translate('panels.lyrics.useSubtitles')}
               </button>
               {lines.length > 0 && timingMatches && <button className="btn btn-sm btn-ghost" disabled={!timingMatches.size} onClick={() => {
                 store.commit('Match existing lyrics to transcript', p => ({ ...p, lyrics: { ...p.lyrics, lines: p.lyrics.lines.map(l => timingMatches.get(l.id) ?? l) } }));
                 dismissGeneratedTranscript();
-              }}>Keep lyrics · match {timingMatches.size} lines</button>}
-              <button className="btn btn-sm btn-ghost" onClick={dismissGeneratedTranscript}>Discard transcript</button>
+              }}>{translate('panels.lyrics.keepLyrics', { n: timingMatches.size })}</button>}
+              <button className="btn btn-sm btn-ghost" onClick={dismissGeneratedTranscript}>{translate('panels.lyrics.discardTranscript')}</button>
             </div>
           </div>
         ) : null}
       </section>
 
       <section id="ed-narration" tabIndex={-1} className="ed-panel-section ed-generation-section" aria-labelledby="ed-narration-label">
-        <span className="ed-panel-label" id="ed-narration-label">Local TTS voiceover &amp; sync</span>
+        <span className="ed-panel-label" id="ed-narration-label">{translate('panels.lyrics.localTts')}</span>
         <p className="ed-hint">
-          Piper voices synthesize locally in your browser. The first generation may download the selected voice model; progress and cancellation are shown, and your script/audio are not uploaded. The creator lists <a href="https://brycebeattie.com/files/tts/" target="_blank" rel="noreferrer">Norman and LJSpeech as public-domain models</a>. In <strong>Auto-time scenes</strong> mode, each scene’s exact duration is set from its synthesized audio.
+          {translate('panels.lyrics.piperHint1')} <a href="https://brycebeattie.com/files/tts/" target="_blank" rel="noreferrer">{translate('panels.lyrics.piperModels')}</a>. In <strong>{translate('panels.lyrics.autoTimeScenes')}</strong> {translate('panels.lyrics.piperHint2')}
         </p>
         <label className="ed-field">
-          <span className="ed-hint">{hasSpeakerB ? 'Voice A (default / Speaker A)' : 'Voice'}</span>
+          <span className="ed-hint">{hasSpeakerB ? translate('panels.lyrics.voiceA') : translate('panels.lyrics.voice')}</span>
           <select className="ed-select" value={selectedVoiceId} onChange={(event) => setVoiceChoice(event.target.value)}>
             {PIPER_VOICES.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
           </select>
         </label>
         {hasSpeakerB ? (
           <label className="ed-field">
-            <span className="ed-hint">Voice B (Speaker B)</span>
+            <span className="ed-hint">{translate('panels.lyrics.voiceB')}</span>
             <select className="ed-select" value={selectedVoiceIdB} onChange={(event) => setVoiceChoiceB(event.target.value)}>
               {PIPER_VOICES.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
             </select>
@@ -652,19 +652,19 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
         ) : null}
         <div className="ed-generation-controls">
           <label className="ed-field">
-            <span className="ed-hint">Timing mode</span>
+            <span className="ed-hint">{translate('panels.lyrics.timingMode')}</span>
             <select
               className="ed-select"
               value={effectiveVoiceMode}
               onChange={(event) => setVoiceModeChoice(event.target.value as VoiceoverMode)}
             >
-              <option value="sequential">Auto-time scenes to speech</option>
-              <option value="timed">Speak at current cue times</option>
+              <option value="sequential">{translate('panels.lyrics.autoTimeSpeech')}</option>
+              <option value="timed">{translate('panels.lyrics.speakAtCue')}</option>
             </select>
           </label>
           {effectiveVoiceMode === 'sequential' ? (
             <label className="ed-field">
-              <span className="ed-hint">Pause (ms)</span>
+              <span className="ed-hint">{translate('panels.lyrics.pauseMs')}</span>
               <input
                 className="ed-input"
                 type="number"
@@ -690,18 +690,18 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
             }
           >
             {voiceoverBusy
-              ? 'Generating speech…'
+              ? translate('panels.lyrics.generatingSpeech')
               : effectiveVoiceMode === 'sequential'
-                ? 'Generate & sync speech'
+                ? translate('panels.lyrics.generateSync')
                 : voiceoverMeta
-                  ? 'Regenerate voiceover'
-                  : 'Generate voiceover'}
+                  ? translate('panels.lyrics.regenerateVoiceover')
+                  : translate('panels.lyrics.generateVoiceover')}
           </button>
-          {voiceoverBusy ? <button className="btn btn-sm btn-ghost" onClick={cancelVoiceoverGeneration}>Cancel</button> : null}
+          {voiceoverBusy ? <button className="btn btn-sm btn-ghost" onClick={cancelVoiceoverGeneration}>{translate('panels.lyrics.cancel')}</button> : null}
         </div>
         {voiceoverBusy ? (
           <div className="ed-job-status" role="status" aria-live="polite">
-            <div className="ed-row"><span>{voiceoverJob.message || 'Preparing speech…'}</span><span>{Math.round(voiceoverJob.progress * 100)}%</span></div>
+            <div className="ed-row"><span>{voiceoverJob.message || translate('panels.lyrics.preparingSpeech')}</span><span>{Math.round(voiceoverJob.progress * 100)}%</span></div>
             <div className="ed-progress"><i style={{ width: `${Math.max(0, Math.min(100, voiceoverJob.progress * 100))}%` }} /></div>
           </div>
         ) : null}
@@ -710,30 +710,30 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
         {voiceoverMeta ? (
           <div className="ed-voiceover-settings">
             <div className="ed-banner" data-kind={voiceoverAvailable ? 'success' : 'error'}>
-              <h3>{!voiceoverFresh ? 'Voiceover needs updating' : voiceoverJob.available ? 'Voiceover ready' : 'Voiceover audio missing'}</h3>
+              <h3>{!voiceoverFresh ? translate('panels.lyrics.voiceoverNeedsUpdate') : voiceoverJob.available ? translate('panels.lyrics.voiceoverReady') : translate('panels.lyrics.voiceoverMissing')}</h3>
               <p>{voiceoverFresh
                 ? voiceoverJob.available
-                  ? `Generated with ${voiceoverMeta.voiceId}${voiceoverMeta.voiceIdB ? ` + ${voiceoverMeta.voiceIdB}` : ''}. Spans ${voiceoverMeta.durationUs ? formatClock(voiceoverMeta.durationUs) : 'the timeline'}.`
-                  : 'The voiceover audio is not in this browser. Reopen the project where it was generated or regenerate it.'
-                : 'Scene text or timings changed since this voiceover was generated. Regenerate it before playback or export.'}</p>
+                  ? `${translate('panels.lyrics.voiceoverGeneratedWith', { voice: voiceoverMeta.voiceId })}${voiceoverMeta.voiceIdB ? translate('panels.lyrics.voiceoverPlus', { voice: voiceoverMeta.voiceIdB }) : ''}. ${translate('panels.lyrics.voiceoverSpans', { span: voiceoverMeta.durationUs ? formatClock(voiceoverMeta.durationUs) : translate('panels.lyrics.timeline') })}`
+                  : translate('panels.lyrics.voiceoverMissingDetail')
+                : translate('panels.lyrics.voiceoverStale')}</p>
             </div>
             <label className="ed-check-row">
               <input type="checkbox" checked={voiceoverMeta.enabled} disabled={!voiceoverAvailable && !voiceoverMeta.enabled} onChange={(event) => store.setVoiceoverMix({ enabled: event.target.checked })} />
-              <span>Include voiceover in playback and video export</span>
+              <span>{translate('panels.lyrics.includeVoiceover')}</span>
             </label>
             {hasAudioTrack ? (
               <label className="ed-field">
-                <span className="ed-row"><span className="ed-hint">Background track</span><span className="mono">{Math.round(voiceoverMeta.musicGain * 100)}%</span></span>
+                <span className="ed-row"><span className="ed-hint">{translate('panels.lyrics.backgroundTrack')}</span><span className="mono">{Math.round(voiceoverMeta.musicGain * 100)}%</span></span>
                 <input className="ed-range" type="range" min="0" max="1.5" step="0.05" value={voiceoverMeta.musicGain} disabled={!voiceoverAvailable} onChange={(event) => store.setVoiceoverMix({ musicGain: Number(event.target.value) })} />
               </label>
             ) : null}
             <label className="ed-field">
-              <span className="ed-row"><span className="ed-hint">Speech volume</span><span className="mono">{Math.round(voiceoverMeta.speechGain * 100)}%</span></span>
+              <span className="ed-row"><span className="ed-hint">{translate('panels.lyrics.speechVolume')}</span><span className="mono">{Math.round(voiceoverMeta.speechGain * 100)}%</span></span>
               <input className="ed-range" type="range" min="0" max="1.5" step="0.05" value={voiceoverMeta.speechGain} disabled={!voiceoverAvailable} onChange={(event) => store.setVoiceoverMix({ speechGain: Number(event.target.value) })} />
             </label>
             <div className="ed-banner-actions">
-              <button className="btn btn-sm btn-ghost" disabled={!voiceoverJob.available} onClick={downloadGeneratedVoiceover}>Download WAV</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => void removeGeneratedVoiceover()}>Remove voiceover</button>
+              <button className="btn btn-sm btn-ghost" disabled={!voiceoverJob.available} onClick={downloadGeneratedVoiceover}>{translate('panels.lyrics.downloadWav')}</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => void removeGeneratedVoiceover()}>{translate('panels.lyrics.removeVoiceover')}</button>
             </div>
           </div>
         ) : null}
@@ -745,7 +745,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
             ref={sceneImageInputRef}
             type="file"
             accept="image/*"
-            aria-label="Choose scene background image"
+            aria-label={translate('panels.lyrics.chooseSceneImage')}
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -770,7 +770,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
             ref={spriteImageInputRef}
             type="file"
             accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
-            aria-label="Add character or prop image"
+            aria-label={translate('panels.lyrics.addSpriteImage')}
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -784,7 +784,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
             ref={spriteReplaceInputRef}
             type="file"
             accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
-            aria-label="Replace selected sprite image"
+            aria-label={translate('panels.lyrics.replaceSpriteImage')}
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -804,26 +804,26 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
             }}
           />
           <div className="ed-row">
-            <span className="ed-panel-label">Selected scene</span>
+            <span className="ed-panel-label">{translate('panels.lyrics.selectedScene')}</span>
             <button
               type="button"
               className="btn btn-sm btn-ghost"
               aria-expanded={sceneEditorOpen}
               onClick={() => setSceneEditorOpen((v) => !v)}
             >
-              {sceneEditorOpen ? 'Collapse' : `Layout: ${selectedLine.scene?.layout ?? 'caption'}`}
+              {sceneEditorOpen ? translate('panels.lyrics.collapse') : `${translate('panels.lyrics.layout')}: ${selectedLine.scene?.layout ?? 'caption'}`}
             </button>
           </div>
           {sceneEditorOpen ? (
             <div className="ed-field">
               <div className="ed-generation-controls">
                 <label className="ed-field">
-                  <span className="ed-hint">Layout</span>
+                  <span className="ed-hint">{translate('panels.lyrics.layout')}</span>
                   <select
                     className="ed-select"
                     value={selectedLine.scene?.layout ?? 'caption'}
                     onChange={(e) => store.setLineScene(selectedLine.id, { layout: e.target.value as SceneLayout })}
-                    aria-label="Scene layout"
+                    aria-label={translate('panels.lyrics.sceneLayout')}
                   >
                     {SCENE_LAYOUTS.map((l) => (
                       <option key={l.id} value={l.id}>{l.label}</option>
@@ -831,27 +831,27 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                   </select>
                 </label>
                 <label className="ed-field">
-                  <span className="ed-hint">Speaker</span>
+                  <span className="ed-hint">{translate('panels.lyrics.speaker')}</span>
                   <select
                     className="ed-select"
                     value={selectedLine.speaker ?? ''}
                     onChange={(e) => store.setLineSpeaker(selectedLine.id, (e.target.value || null) as 'A' | 'B' | null)}
-                    aria-label="Scene speaker"
+                    aria-label={translate('panels.lyrics.sceneSpeaker')}
                   >
-                    <option value="">Default (A)</option>
-                    <option value="A">Speaker A</option>
-                    <option value="B">Speaker B</option>
+                    <option value="">{translate('panels.lyrics.defaultA')}</option>
+                    <option value="A">{translate('panels.lyrics.speakerA')}</option>
+                    <option value="B">{translate('panels.lyrics.speakerB')}</option>
                   </select>
                 </label>
               </div>
               <div className="ed-generation-controls">
                 <label className="ed-field">
-                  <span className="ed-hint">Transition</span>
+                  <span className="ed-hint">{translate('panels.lyrics.transition')}</span>
                   <select
                     className="ed-select"
                     value={selectedLine.scene?.transition ?? 'fade'}
                     onChange={(e) => store.setLineScene(selectedLine.id, { transition: e.target.value as SceneTransition })}
-                    aria-label="Scene transition"
+                    aria-label={translate('panels.lyrics.sceneTransition')}
                   >
                     {SCENE_TRANSITIONS.map((t) => (
                       <option key={t} value={t}>{t}</option>
@@ -859,21 +859,21 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                   </select>
                 </label>
                 <label className="ed-field">
-                  <span className="ed-hint">Kicker / file</span>
+                  <span className="ed-hint">{translate('panels.lyrics.kickerFile')}</span>
                   <input
                     className="ed-input"
                     value={selectedLine.scene?.kicker ?? ''}
-                    placeholder="e.g. STEP 01"
+                    placeholder={translate('panels.lyrics.kickerPlaceholder')}
                     onChange={(e) => store.setLineScene(selectedLine.id, { kicker: e.target.value })}
                   />
                 </label>
               </div>
               <label className="ed-field">
-                <span className="ed-hint">Scene background</span>
+                <span className="ed-hint">{translate('panels.lyrics.sceneBackground')}</span>
                 <select
                   className="ed-select"
                   value={selectedLine.scene?.background?.kind ?? 'inherit'}
-                  aria-label="Scene background"
+                  aria-label={translate('panels.lyrics.sceneBackground')}
                   onChange={(event) => {
                     const kind = event.target.value as 'inherit' | BackgroundKind;
                     if (kind === 'inherit') {
@@ -897,14 +897,14 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
               {selectedLine.scene?.background ? (
                 <div className="ed-generation-controls">
                   <label className="ed-field">
-                    <span className="ed-hint">Scene background motion</span>
+                    <span className="ed-hint">{translate('panels.lyrics.sceneBgMotion')}</span>
                     <input className="ed-range" type="range" min={0} max={1} step={0.02}
                       value={selectedLine.scene.background.motion ?? store.project.design.background.motion}
                       onChange={(event) => store.setLineScene(selectedLine.id, { background: { ...selectedLine.scene?.background, motion: Number(event.target.value) } })}
                     />
                   </label>
                   <label className="ed-field">
-                    <span className="ed-hint">Scene background scrim</span>
+                    <span className="ed-hint">{translate('panels.lyrics.sceneBgScrim')}</span>
                     <input className="ed-range" type="range" min={0} max={0.9} step={0.02}
                       value={selectedLine.scene.background.scrim ?? store.project.design.background.scrim}
                       onChange={(event) => store.setLineScene(selectedLine.id, { background: { ...selectedLine.scene?.background, scrim: Number(event.target.value) } })}
@@ -914,11 +914,11 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
               ) : null}
               {selectedLine.scene?.layout === 'stat' ? (
                 <label className="ed-field">
-                  <span className="ed-hint">Hero stat value</span>
+                  <span className="ed-hint">{translate('panels.lyrics.heroStatValue')}</span>
                   <input
                     className="ed-input"
                     value={selectedLine.scene?.value ?? ''}
-                    placeholder="e.g. 100%, $0, 10x"
+                    placeholder={translate('panels.lyrics.heroStatPlaceholder')}
                     onChange={(e) => store.setLineScene(selectedLine.id, { value: e.target.value })}
                   />
                 </label>
@@ -926,7 +926,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
               {selectedLine.scene?.layout === 'bullets' || selectedLine.scene?.layout === 'code' ? (
                 <label className="ed-field">
                   <span className="ed-hint">
-                    {selectedLine.scene?.layout === 'code' ? 'Code lines (one per line)' : 'Bullet items (one per line)'}
+                    {selectedLine.scene?.layout === 'code' ? translate('panels.lyrics.codeLines') : translate('panels.lyrics.bulletItems')}
                   </span>
                   <textarea
                     className="ed-textarea mono"
@@ -941,25 +941,25 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 </label>
               ) : null}
               <label className="ed-field">
-                <span className="ed-hint">Subtext / attribution</span>
+                <span className="ed-hint">{translate('panels.lyrics.subtext')}</span>
                 <input
                   className="ed-input"
                   value={selectedLine.scene?.subtext ?? ''}
-                  placeholder="Optional caption below headline"
+                  placeholder={translate('panels.lyrics.subtextPlaceholder')}
                   onChange={(e) => store.setLineScene(selectedLine.id, { subtext: e.target.value })}
                 />
               </label>
               <label className="ed-field">
-                <span className="ed-hint">Narration (spoken, not shown)</span>
+                <span className="ed-hint">{translate('panels.lyrics.narration')}</span>
                 <textarea className="ed-textarea" maxLength={4000}
                   value={selectedLine.scene?.narration ?? ''}
-                  placeholder="Optional voiceover script. Leave blank to speak the scene copy."
+                  placeholder={translate('panels.lyrics.narrationPlaceholder')}
                   onChange={e => store.setLineScene(selectedLine.id, { narration: e.target.value || undefined })}
                 />
               </label>
               <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => sceneImageInputRef.current?.click()}>
-                  {selectedLine.scene?.background?.kind === 'image' ? 'Replace scene image' : 'Choose scene image'}
+                  {selectedLine.scene?.background?.kind === 'image' ? translate('panels.lyrics.replaceSceneImage') : translate('panels.lyrics.chooseSceneImageBtn')}
                 </button>
                 {selectedLine.scene?.background ? (
                   <button
@@ -967,33 +967,33 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                     className="btn btn-sm btn-ghost"
                     onClick={() => store.setLineScene(selectedLine.id, { background: undefined })}
                   >
-                    Use project background
+                    {translate('panels.lyrics.bgInherit')}
                   </button>
                 ) : null}
               </div>
               <div className="ed-field">
                 <div className="ed-row">
-                  <span className="ed-panel-label">Characters &amp; props</span>
+                  <span className="ed-panel-label">{translate('panels.lyrics.charactersProps')}</span>
                   <span className="ed-row" style={{ gap: 5 }}>
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => spriteImageInputRef.current?.click()}>
-                      Add image
+                      {translate('panels.lyrics.addImage')}
                     </button>
                     <button type="button" className="btn btn-sm btn-ghost" aria-expanded={showSpriteLibrary} onClick={() => setShowSpriteLibrary(open => !open)}>
-                      {showSpriteLibrary ? 'Hide library' : 'Use existing art'}
+                      {showSpriteLibrary ? translate('panels.lyrics.hideLibrary') : translate('panels.lyrics.useExistingArt')}
                     </button>
                   </span>
                 </div>
-                <p className="ed-hint">Add transparent PNG or WebP artwork. Placement and simple motion render locally with the scene.</p>
+                <p className="ed-hint">{translate('panels.lyrics.spriteHint')}</p>
                 {showSpriteLibrary ? (
-                  <div className="ed-field" role="region" aria-label="Local image library">
+                  <div className="ed-field" role="region" aria-label={translate('panels.lyrics.localImageLibrary')}>
                     {imageLibrary.length === 0 ? (
-                      <p className="ed-hint">No local images yet. Add artwork to this or another project first.</p>
+                      <p className="ed-hint">{translate('panels.lyrics.noLocalImages')}</p>
                     ) : imageLibrary.map(asset => (
                       <div key={asset.id} className="ed-row" style={{ justifyContent: 'space-between', gap: 6 }}>
                         <span className="ed-hint" title={asset.fileName}>{asset.fileName}</span>
                         <span className="ed-row" style={{ gap: 4 }}>
-                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { attachSpriteAsset(asset); setShowSpriteLibrary(false); }}>Use</button>
-                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveImageAsCharacterPreset(asset)}>Save preset</button>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { attachSpriteAsset(asset); setShowSpriteLibrary(false); }}>{translate('panels.lyrics.use')}</button>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveImageAsCharacterPreset(asset)}>{translate('panels.lyrics.savePreset')}</button>
                         </span>
                       </div>
                     ))}
@@ -1001,34 +1001,34 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 ) : null}
                 {store.project.characters.length > 0 ? (
                   <div className="ed-field" role="region" aria-label="Reusable character presets">
-                    <span className="ed-panel-label">Project presets</span>
+                    <span className="ed-panel-label">{translate('panels.lyrics.projectPresets')}</span>
                     {store.project.characters.map(character => (
                       <div key={character.id} className="ed-row" style={{ justifyContent: 'space-between', gap: 6 }}>
                         <input
                           className="ed-input"
                           value={characterNameDrafts[character.id] ?? character.name}
                           maxLength={120}
-                          aria-label={`Preset name: ${character.name}`}
+                          aria-label={translate('panels.lyrics.presetName', { name: character.name })}
                           onChange={event => setCharacterNameDrafts(drafts => ({ ...drafts, [character.id]: event.target.value }))}
                           onBlur={() => renameCharacterPreset(character)}
                         />
                         <span className="ed-row" style={{ gap: 4 }}>
-                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => attachCharacterPreset(character)}>Add to scene</button>
-                          <button type="button" className="btn btn-sm btn-ghost" aria-label={`Remove ${character.name} preset`} onClick={() => removeCharacterPreset(character.id)}>Remove</button>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => attachCharacterPreset(character)}>{translate('panels.lyrics.addToScene')}</button>
+                          <button type="button" className="btn btn-sm btn-ghost" aria-label={translate('panels.lyrics.removePreset', { name: character.name })} onClick={() => removeCharacterPreset(character.id)}>{translate('panels.lyrics.remove')}</button>
                         </span>
                       </div>
                     ))}
                     {store.project.characters.map(character => (
                       <details key={`${character.id}-provenance`} className="ed-field">
-                        <summary>License / source · {character.name}</summary>
+                        <summary>{translate('panels.lyrics.licenseSource', { name: character.name })}</summary>
                         <label className="ed-field">
-                          <span className="ed-hint">Provenance / license note</span>
+                          <span className="ed-hint">{translate('panels.lyrics.provenance')}</span>
                           <input
                             className="ed-input"
                             maxLength={1000}
                             value={characterProvenanceDrafts[character.id] ?? character.provenance ?? ''}
-                            aria-label={`Provenance or license note for ${character.name}`}
-                            placeholder="Optional source or license reminder"
+                            aria-label={translate('panels.lyrics.provenanceAria', { name: character.name })}
+                            placeholder={translate('panels.lyrics.provenancePlaceholder')}
                             onChange={event => setCharacterProvenanceDrafts(drafts => ({ ...drafts, [character.id]: event.target.value }))}
                             onBlur={() => saveCharacterProvenance(character)}
                           />
@@ -1040,54 +1040,54 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 {(selectedLine.scene?.sprites ?? []).map((sprite, index) => (
                   <div className="ed-field" key={sprite.id} style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
                     <div className="ed-row">
-                      <span className="ed-hint">Sprite {index + 1} · {sprite.assetName ?? 'Image layer'}</span>
+                      <span className="ed-hint">{translate('panels.lyrics.spriteLabel', { n: index + 1, name: sprite.assetName ?? translate('panels.lyrics.imageLayer') })}</span>
                       <span className="ed-row" style={{ gap: 4 }}>
-                        <button type="button" className="btn btn-sm btn-ghost" aria-label={`Save ${sprite.assetName ?? `sprite ${index + 1}`} as reusable preset`} onClick={() => saveCharacterPreset(sprite)}>Save preset</button>
-                        <button type="button" className="btn btn-sm btn-ghost" aria-label={`Replace sprite ${index + 1} image`} onClick={() => { setReplaceSpriteId(sprite.id); spriteReplaceInputRef.current?.click(); }}>Replace</button>
-                        <button type="button" className="btn btn-sm btn-ghost" aria-label={`Remove sprite ${index + 1}`} onClick={() => removeSelectedSprite(sprite.id)}>Remove</button>
+                        <button type="button" className="btn btn-sm btn-ghost" aria-label={translate('panels.lyrics.savePresetAria', { name: sprite.assetName ?? `${translate('panels.lyrics.sprite')} ${index + 1}` })} onClick={() => saveCharacterPreset(sprite)}>{translate('panels.lyrics.savePreset')}</button>
+                        <button type="button" className="btn btn-sm btn-ghost" aria-label={translate('panels.lyrics.replaceSpriteAria', { n: index + 1 })} onClick={() => { setReplaceSpriteId(sprite.id); spriteReplaceInputRef.current?.click(); }}>{translate('panels.lyrics.replaceSprite')}</button>
+                        <button type="button" className="btn btn-sm btn-ghost" aria-label={translate('panels.lyrics.removeSpriteAria', { n: index + 1 })} onClick={() => removeSelectedSprite(sprite.id)}>{translate('panels.lyrics.remove')}</button>
                       </span>
                     </div>
                     <label className="ed-row">
-                      <span className="ed-hint">Horizontal</span>
+                      <span className="ed-hint">{translate('panels.lyrics.horizontal')}</span>
                       <input className="ed-range" type="range" min="0" max="1" step="0.01" value={sprite.x} aria-label={`Sprite ${index + 1} horizontal position`} onChange={e => patchSelectedSprite(sprite.id, { x: Number(e.target.value) })} />
                       <span className="mono">{Math.round(sprite.x * 100)}%</span>
                     </label>
                     <label className="ed-row">
-                      <span className="ed-hint">Vertical</span>
+                      <span className="ed-hint">{translate('panels.lyrics.vertical')}</span>
                       <input className="ed-range" type="range" min="0" max="1" step="0.01" value={sprite.y} aria-label={`Sprite ${index + 1} vertical position`} onChange={e => patchSelectedSprite(sprite.id, { y: Number(e.target.value) })} />
                       <span className="mono">{Math.round(sprite.y * 100)}%</span>
                     </label>
                     <label className="ed-row">
-                      <span className="ed-hint">Width</span>
+                      <span className="ed-hint">{translate('panels.lyrics.width')}</span>
                       <input className="ed-range" type="range" min="0.05" max="1.2" step="0.01" value={sprite.width} aria-label={`Sprite ${index + 1} width`} onChange={e => patchSelectedSprite(sprite.id, { width: Number(e.target.value) })} />
                       <span className="mono">{Math.round(sprite.width * 100)}%</span>
                     </label>
                     <label className="ed-row">
-                      <span className="ed-hint">Opacity</span>
+                      <span className="ed-hint">{translate('panels.lyrics.opacity')}</span>
                       <input className="ed-range" type="range" min="0" max="1" step="0.05" value={sprite.opacity} aria-label={`Sprite ${index + 1} opacity`} onChange={e => patchSelectedSprite(sprite.id, { opacity: Number(e.target.value) })} />
                       <span className="mono">{Math.round(sprite.opacity * 100)}%</span>
                     </label>
                     <div className="ed-row">
-                      <label className="ed-hint" htmlFor={`sprite-rotation-${sprite.id}`}>Rotation</label>
+                      <label className="ed-hint" htmlFor={`sprite-rotation-${sprite.id}`}>{translate('panels.lyrics.rotation')}</label>
                       <input id={`sprite-rotation-${sprite.id}`} className="ed-input" style={{ maxWidth: 90 }} type="number" min="-360" max="360" step="1" value={sprite.rotation} onChange={e => patchSelectedSprite(sprite.id, { rotation: Number(e.target.value) })} />
-                      <label className="ed-hint" htmlFor={`sprite-layer-${sprite.id}`}>Layer</label>
+                      <label className="ed-hint" htmlFor={`sprite-layer-${sprite.id}`}>{translate('panels.lyrics.layer')}</label>
                       <input id={`sprite-layer-${sprite.id}`} className="ed-input" style={{ maxWidth: 72 }} type="number" min="-1000" max="1000" step="1" value={sprite.zIndex} onChange={e => patchSelectedSprite(sprite.id, { zIndex: Math.round(Number(e.target.value)) })} />
                     </div>
                     <label className="ed-row">
-                      <span className="ed-hint">Entrance motion</span>
+                      <span className="ed-hint">{translate('panels.lyrics.entranceMotion')}</span>
                       <select className="ed-select" value={sprite.motion} aria-label={`Sprite ${index + 1} entrance motion`} onChange={e => patchSelectedSprite(sprite.id, { motion: e.target.value as SpriteMotion })}>
-                        {(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right'] as const).map(motion => <option key={motion} value={motion}>{motion}</option>)}
+                        {(['none', 'fade', 'float', 'bounce', 'slide-left', 'slide-right'] as const).map(motion => <option key={motion} value={motion}>{translate(`panels.lyrics.motion.${motion}`)}</option>)}
                       </select>
                     </label>
                     <label className="ed-row">
-                      <span className="ed-hint">Whole-image action</span>
+                      <span className="ed-hint">{translate('panels.lyrics.wholeImageAction')}</span>
                       <select className="ed-select" value={sprite.action ?? 'none'} aria-label={`Sprite ${index + 1} whole-image action`} onChange={e => patchSelectedSprite(sprite.id, { action: e.target.value as SpriteAction })}>
                         {([
-                          ['none', 'None'], ['idle', 'Idle bob'], ['walk', 'Walk in place'], ['jump', 'Jump (single arc)']
-                        ] as const).map(([action, label]) => <option key={action} value={action}>{label}</option>)}
+                          ['none', 'panels.lyrics.actionNone'], ['idle', 'panels.lyrics.actionIdle'], ['walk', 'panels.lyrics.actionWalk'], ['jump', 'panels.lyrics.actionJump']
+                        ] as const).map(([action, key]) => <option key={action} value={action}>{translate(key)}</option>)}
                       </select>
                     </label>
-                    <p className="ed-hint">Actions move the complete image; they do not bend limbs or animate separate body parts.</p>
+                    <p className="ed-hint">{translate('panels.lyrics.actionHint')}</p>
                   </div>
                 ))}
               </div>
@@ -1098,28 +1098,28 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
 
       {lines.length === 0 ? (
         <div className="ed-banner">
-          <h3>No scenes or lyrics yet</h3>
-          <p>Paste a script above, load a starter template in the <strong>Code</strong> tab, or import an audio/subtitle file.</p>
+          <h3>{translate('panels.lyrics.noScenes')}</h3>
+          <p>{translate('panels.lyrics.noScenesHint1')} <strong>{translate('panels.lyrics.codeTab')}</strong> {translate('panels.lyrics.noScenesHint2')}</p>
         </div>
       ) : null}
 
       {hasInvalidSceneTiming ? (
-        <p className="ed-hint" role="status">Scene reordering is disabled until every scene has a finite start and positive duration. Correct the flagged timing, then try again.</p>
+        <p className="ed-hint" role="status">{translate('panels.lyrics.reorderDisabled')}</p>
       ) : null}
 
       {sceneView === 'storyboard' && isStoryboardSource(lyricsSource) ? (
-        <section id="ed-scene-timing" tabIndex={-1} className="ed-boundary-review" aria-label="Scene boundary review">
+        <section id="ed-scene-timing" tabIndex={-1} className="ed-boundary-review" aria-label={translate('panels.lyrics.boundaryReview')}>
           <div className="ed-row">
-            <strong>Boundary review</strong>
-            <span className="ed-hint">No timing changes are made automatically.</span>
+            <strong>{translate('panels.lyrics.boundaryTitle')}</strong>
+            <span className="ed-hint">{translate('panels.lyrics.noAutoChanges')}</span>
           </div>
           {boundaryReview.invalidSceneTimingLineIds.map(id => {
             const line = lines.find(item => item.id === id);
             if (!line) return null;
             return (
               <div className="ed-boundary-item" key={`invalid-scene:${id}`} data-kind="error">
-                <span>{line.text}: scene start/end must be finite, nonnegative, and have positive duration. Adjust timing manually; no value is guessed.</span>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(line)}>Review scene</button>
+                <span>{translate('panels.lyrics.sceneTimingError', { text: line.text })}</span>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(line)}>{translate('panels.lyrics.reviewScene')}</button>
               </div>
             );
           })}
@@ -1130,15 +1130,15 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
             const canRepair = repairPreview.repairedCount > 0;
             return (
               <div className="ed-boundary-item" key={`invalid-cues:${id}`} data-kind="error">
-                <span>{line.text}: one or more word cues extend outside the scene. Repair clamps only invalid unlocked cues; valid cue timings stay unchanged.</span>
+                <span>{translate('panels.lyrics.wordCueError', { text: line.text })}</span>
                 <span className="ed-row" style={{ gap: 4 }}>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(line)}>Review scene</button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(line)}>{translate('panels.lyrics.reviewScene')}</button>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
-                    aria-label={`Clamp invalid word cues: ${line.text}`}
+                    aria-label={translate('panels.lyrics.clampAria', { text: line.text })}
                     disabled={!canRepair}
-                    title={canRepair ? 'Clamp invalid cues; this action is undoable' : 'Unlock the scene or invalid word cues before repairing'}
+                    title={canRepair ? translate('panels.lyrics.clampTitle') : translate('panels.lyrics.clampLockedTitle')}
                     onClick={() => {
                       const currentLine = useEditor.getState().project.lyrics.lines.find(item => item.id === id);
                       if (!currentLine) return;
@@ -1155,7 +1155,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                       });
                     }}
                   >
-                    Clamp cues
+                    {translate('panels.lyrics.clampCues')}
                   </button>
                 </span>
               </div>
@@ -1163,27 +1163,27 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
           })}
           {boundaryReview.untransitionedOverlaps.map(pair => (
             <div className="ed-boundary-item" key={`overlap:${pair.before.id}:${pair.after.id}`} data-kind="warning">
-              <span>{pair.before.text} → {pair.after.text} overlap by {(pair.durationUs / 1_000_000).toFixed(2)}s without an explicit scene transition.</span>
+              <span>{translate('panels.lyrics.overlap', { before: pair.before.text, after: pair.after.text, sec: (pair.durationUs / 1_000_000).toFixed(2) })}</span>
               <span className="ed-row" style={{ gap: 4 }}>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>Review scene</button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => store.setLineScene(pair.after.id, { transition: 'fade' })}>Mark fade</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>{translate('panels.lyrics.reviewScene')}</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => store.setLineScene(pair.after.id, { transition: 'fade' })}>{translate('panels.lyrics.markFade')}</button>
               </span>
             </div>
           ))}
           {boundaryReview.transitionedOverlaps.map(pair => (
             <div className="ed-boundary-item" key={`transition:${pair.before.id}:${pair.after.id}`} data-kind="info">
-              <span>{pair.before.text} → {pair.after.text} overlap by {(pair.durationUs / 1_000_000).toFixed(2)}s; incoming scene declares {pair.after.scene?.transition}. Confirm this is intentional.</span>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>Review scene</button>
+              <span>{translate('panels.lyrics.transitionedOverlap', { before: pair.before.text, after: pair.after.text, sec: (pair.durationUs / 1_000_000).toFixed(2), trans: pair.after.scene?.transition ?? '' })}</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>{translate('panels.lyrics.reviewScene')}</button>
             </div>
           ))}
           {boundaryReview.pauses.map(pair => (
             <div className="ed-boundary-item" key={`pause:${pair.before.id}:${pair.after.id}`} data-kind="info">
-              <span>Pause of {(pair.durationUs / 1_000_000).toFixed(2)}s before “{pair.after.text}”. Pauses are preserved; review if intentional.</span>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>Review next scene</button>
+              <span>{translate('panels.lyrics.pause', { sec: (pair.durationUs / 1_000_000).toFixed(2), text: pair.after.text })}</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => selectScene(pair.after)}>{translate('panels.lyrics.reviewNext')}</button>
             </div>
           ))}
           {boundaryReview.invalidSceneTimingLineIds.length === 0 && boundaryReview.invalidWordCueLineIds.length === 0 && boundaryReview.untransitionedOverlaps.length === 0 && boundaryReview.transitionedOverlaps.length === 0 && boundaryReview.pauses.length === 0 ? (
-            <p className="ed-hint">No invalid scene cues or untransitioned overlaps detected.</p>
+            <p className="ed-hint">{translate('panels.lyrics.noIssues')}</p>
           ) : null}
         </section>
       ) : null}
@@ -1196,11 +1196,11 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
           return (
             <article className="ed-storyboard-card" key={line.id} data-selected={selectedIds.includes(line.id) ? 'true' : 'false'}>
               <div className="ed-storyboard-meta">
-                <span>SHOT {String(index + 1).padStart(2, '0')}</span>
+                <span>{translate('panels.lyrics.shot', { n: String(index + 1).padStart(2, '0') })}</span>
                 <span className="mono">{formatClock(line.start)}–{formatClock(line.end)}</span>
               </div>
               <StoryboardThumbnail scene={storyboardScene} lineId={line.id} title={line.text} />
-              <button type="button" className="ed-storyboard-preview" aria-pressed={selectedIds.includes(line.id)} aria-label={`Select scene ${index + 1}: ${line.text}`} onClick={() => selectScene(line)}>
+              <button type="button" className="ed-storyboard-preview" aria-pressed={selectedIds.includes(line.id)} aria-label={translate('panels.lyrics.selectScene', { n: index + 1, text: line.text })} onClick={() => selectScene(line)}>
                 <span className="ed-storyboard-layout">{line.scene?.layout ?? 'caption'}</span>
                 {line.scene?.kicker ? <span className="ed-storyboard-kicker">{line.scene.kicker}</span> : null}
                 <strong>{line.text}</strong>
@@ -1212,12 +1212,12 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 onSetTransition={(lineId, transition) => store.setLineScene(lineId, { transition })}
               />
               <div className="ed-storyboard-footer">
-                <span>{spriteCount} {spriteCount === 1 ? 'sprite' : 'sprites'} · {backgroundKind}</span>
+                <span>{translate('panels.lyrics.spriteCount', { n: spriteCount, s: spriteCount === 1 ? '' : 's' })} · {backgroundKind}</span>
                 <span className="ed-row" style={{ gap: 2 }}>
-                  <button type="button" className="ed-icon-btn" aria-label={`Move scene earlier: ${line.text}`} disabled={index <= 0 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : undefined} onClick={() => store.moveLine(line.id, -1)}>↑</button>
-                  <button type="button" className="ed-icon-btn" aria-label={`Move scene later: ${line.text}`} disabled={index >= orderedScenes.length - 1 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : undefined} onClick={() => store.moveLine(line.id, 1)}>↓</button>
-                  <button type="button" className="ed-icon-btn" aria-label={`Duplicate scene: ${line.text}`} title="Duplicate scene" onClick={() => store.duplicateLines([line.id])}>⧉</button>
-                  <button type="button" className="ed-icon-btn" aria-label={`Delete scene: ${line.text}`} title="Delete scene" onClick={() => store.deleteLines([line.id])}>×</button>
+                  <button type="button" className="ed-icon-btn" aria-label={translate('panels.lyrics.moveEarlier', { text: line.text })} disabled={index <= 0 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : undefined} onClick={() => store.moveLine(line.id, -1)}>↑</button>
+                  <button type="button" className="ed-icon-btn" aria-label={translate('panels.lyrics.moveLater', { text: line.text })} disabled={index >= orderedScenes.length - 1 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : undefined} onClick={() => store.moveLine(line.id, 1)}>↓</button>
+                  <button type="button" className="ed-icon-btn" aria-label={`Duplicate scene: ${line.text}`} title={translate('panels.lyrics.duplicateScene')} onClick={() => store.duplicateLines([line.id])}>⧉</button>
+                  <button type="button" className="ed-icon-btn" aria-label={`Delete scene: ${line.text}`} title={translate('panels.lyrics.deleteScene')} onClick={() => store.deleteLines([line.id])}>×</button>
                 </span>
               </div>
             </article>
@@ -1250,7 +1250,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
               <button
                 type="button"
                 className="ed-line-time ed-line-time-btn"
-                title="Jump playhead to scene"
+                title={translate('panels.lyrics.jumpPlayhead')}
                 onClick={() => selectScene(line)}
               >
                 {showHeat ? <i className="ed-conf-dot" data-conf={conf} style={{ display: 'inline-block', marginRight: 4 }} /> : null}
@@ -1267,25 +1267,25 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 <button
                   className="ed-icon-btn"
                   title="Lock timing"
-                  aria-label={line.locked ? 'Unlock timing' : 'Lock timing'}
+                  aria-label={line.locked ? translate('panels.lyrics.unlockTiming') : translate('panels.lyrics.lockTiming')}
                   data-active={line.locked ? 'true' : 'false'}
                   onClick={() => store.setLineLock(line.id, !line.locked)}
                 >
                   {line.locked ? '🔒' : '🔓'}
                 </button>
-                <button className="ed-icon-btn" title="Split at midpoint" aria-label="Split line" onClick={() => store.splitLineAt(line.id, Math.max(1, Math.ceil(line.words.length / 2)))}>
+                <button className="ed-icon-btn" title={translate('panels.lyrics.splitMidpoint')} aria-label={translate('panels.lyrics.splitLine')} onClick={() => store.splitLineAt(line.id, Math.max(1, Math.ceil(line.words.length / 2)))}>
                   ✂
                 </button>
-                <button className="ed-icon-btn" aria-label={`Move scene earlier: ${line.text}`} disabled={sceneIndex <= 0 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : 'Move scene earlier'} onClick={() => store.moveLine(line.id, -1)}>
+                <button className="ed-icon-btn" aria-label={translate('panels.lyrics.moveEarlier', { text: line.text })} disabled={sceneIndex <= 0 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? translate('panels.lyrics.fixTiming') : translate('panels.lyrics.moveEarlierTitle')} onClick={() => store.moveLine(line.id, -1)}>
                   ↑
                 </button>
-                <button className="ed-icon-btn" aria-label={`Move scene later: ${line.text}`} disabled={sceneIndex < 0 || sceneIndex >= orderedScenes.length - 1 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? 'Fix invalid scene timing before reordering' : 'Move scene later'} onClick={() => store.moveLine(line.id, 1)}>
+                <button className="ed-icon-btn" aria-label={translate('panels.lyrics.moveLater', { text: line.text })} disabled={sceneIndex < 0 || sceneIndex >= orderedScenes.length - 1 || hasInvalidSceneTiming} title={hasInvalidSceneTiming ? translate('panels.lyrics.fixTiming') : translate('panels.lyrics.moveLaterTitle')} onClick={() => store.moveLine(line.id, 1)}>
                   ↓
                 </button>
-                <button className="ed-icon-btn" title="Duplicate" aria-label="Duplicate line" onClick={() => store.duplicateLines([line.id])}>
+                <button className="ed-icon-btn" title={translate('panels.lyrics.duplicate')} aria-label={translate('panels.lyrics.duplicateLine')} onClick={() => store.duplicateLines([line.id])}>
                   ⧉
                 </button>
-                <button className="ed-icon-btn" title="Delete" aria-label="Delete line" onClick={() => store.deleteLines([line.id])}>
+                <button className="ed-icon-btn" title={translate('panels.lyrics.delete')} aria-label={translate('panels.lyrics.deleteLine')} onClick={() => store.deleteLines([line.id])}>
                   ✕
                 </button>
               </span>
@@ -1322,7 +1322,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
       {isBeginner ? null : <SceneDirector />}
       <StyleLibrary />
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Theme</span>
+        <span className="ed-panel-label">{translate('panels.design.theme')}</span>
         <div className="ed-themes">
           {THEMES.map((t) => (
             <button
@@ -1345,7 +1345,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
       </div>
 
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Aspect ratio</span>
+        <span className="ed-panel-label">{translate('panels.design.aspectRatio')}</span>
         <div className="ed-aspects">
           {ASPECTS.map((a) => (
             <button
@@ -1365,29 +1365,29 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
       </div>
 
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Karaoke</span>
+        <span className="ed-panel-label">{translate('panels.design.karaoke')}</span>
         <div className="ed-field">
           <select
             className="ed-select"
             value={design.karaoke.mode}
             onChange={(e) => store.setDesign({ karaoke: { ...design.karaoke, mode: e.target.value as typeof design.karaoke.mode } })}
-            aria-label="Karaoke mode"
+            aria-label={translate('panels.design.karaokeMode')}
           >
-            <option value="progressive">Progressive fill (per word)</option>
-            <option value="word">Word highlight</option>
-            <option value="line">Whole line highlight</option>
-            <option value="none">No highlight</option>
+            <option value="progressive">{translate('panels.design.progressiveFill')}</option>
+            <option value="word">{translate('panels.design.wordHighlight')}</option>
+            <option value="line">{translate('panels.design.lineHighlight')}</option>
+            <option value="none">{translate('panels.design.noHighlight')}</option>
           </select>
           <label className="ed-row">
-            <span className="ed-hint">Glow</span>
+            <span className="ed-hint">{translate('panels.design.glow')}</span>
             <input className="ed-range" type="range" min={0} max={2} step={0.05} value={design.karaoke.glow} onChange={(e) => store.setDesign({ karaoke: { ...design.karaoke, glow: Number(e.target.value) } })} />
           </label>
           <label className="ed-row">
-            <span className="ed-hint">Word scale</span>
+            <span className="ed-hint">{translate('panels.design.wordScale')}</span>
             <input className="ed-range" type="range" min={1} max={1.2} step={0.01} value={design.karaoke.scale} onChange={(e) => store.setDesign({ karaoke: { ...design.karaoke, scale: Number(e.target.value) } })} />
           </label>
           <label className="ed-row">
-            <span className="ed-hint">Beat-aware emphasis</span>
+            <span className="ed-hint">{translate('panels.design.beatAware')}</span>
             <input type="checkbox" checked={design.karaoke.beatAware} onChange={(e) => store.setDesign({ karaoke: { ...design.karaoke, beatAware: e.target.checked } })} />
           </label>
         </div>
@@ -1395,40 +1395,40 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
 
       {isBeginner ? null : <>
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Type</span>
+        <span className="ed-panel-label">{translate('panels.design.type')}</span>
         <label className="ed-row">
-          <span className="ed-hint">Size</span>
+          <span className="ed-hint">{translate('panels.design.size')}</span>
           <input className="ed-range" type="range" min={0.02} max={0.14} step={0.002} value={design.typography.sizeRatio} onChange={(e) => store.setDesign({ typography: { ...design.typography, sizeRatio: Number(e.target.value) } })} />
         </label>
         <label className="ed-row">
-          <span className="ed-hint">Weight</span>
+          <span className="ed-hint">{translate('panels.design.weight')}</span>
           <input className="ed-range" type="range" min={300} max={900} step={100} value={design.typography.weight} onChange={(e) => store.setDesign({ typography: { ...design.typography, weight: Number(e.target.value) } })} />
         </label>
         <label className="ed-row">
-          <span className="ed-hint">Uppercase</span>
+          <span className="ed-hint">{translate('panels.design.uppercase')}</span>
           <input type="checkbox" checked={design.typography.uppercase} onChange={(e) => store.setDesign({ typography: { ...design.typography, uppercase: e.target.checked } })} />
         </label>
         <label className="ed-row">
-          <span className="ed-hint">Fill</span>
+          <span className="ed-hint">{translate('panels.design.fill')}</span>
           <select
             className="ed-select"
             value={design.typography.fill ?? 'solid'}
-            aria-label="Word fill style"
+            aria-label={translate('panels.design.wordFill')}
             onChange={(e) => store.setDesign({ typography: { ...design.typography, fill: e.target.value as 'solid' | 'outline' | 'gradient' } })}
           >
-            <option value="solid">Solid</option>
-            <option value="outline">Outline</option>
-            <option value="gradient">Gradient</option>
+            <option value="solid">{translate('panels.design.solid')}</option>
+            <option value="outline">{translate('panels.design.outline')}</option>
+            <option value="gradient">{translate('panels.design.gradient')}</option>
           </select>
         </label>
         <div className="ed-row">
-          <label className="ed-hint" htmlFor="col-inactive">Idle</label>
+          <label className="ed-hint" htmlFor="col-inactive">{translate('panels.design.idle')}</label>
           <input id="col-inactive" type="color" value={design.typography.color} onChange={(e) => store.setDesign({ typography: { ...design.typography, color: e.target.value } })} />
-          <label className="ed-hint" htmlFor="col-active">Sung</label>
+          <label className="ed-hint" htmlFor="col-active">{translate('panels.design.sung')}</label>
           <input id="col-active" type="color" value={design.typography.activeColor} onChange={(e) => store.setDesign({ typography: { ...design.typography, activeColor: e.target.value } })} />
         </div>
         <div className="ed-field">
-          <span className="ed-panel-label">Anchor</span>
+          <span className="ed-panel-label">{translate('panels.design.anchor')}</span>
           <div className="ed-row">
             {(['top', 'center', 'bottom'] as const).map((anchor) => (
               <button key={anchor} className="btn btn-sm btn-ghost" aria-pressed={design.typography.anchor === anchor} onClick={() => store.setDesign({ typography: { ...design.typography, anchor } })}>
@@ -1441,12 +1441,12 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
       </>}
 
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Background</span>
+        <span className="ed-panel-label">{translate('panels.design.background')}</span>
         <input
           ref={bgImageInputRef}
           type="file"
           accept="image/*"
-          aria-label="Choose design background image"
+          aria-label={translate('panels.design.chooseBgImage')}
           className="sr-only"
           onChange={async (e) => {
             const file = e.target.files?.[0];
@@ -1480,7 +1480,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
         />
         <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => bgImageInputRef.current?.click()}>
-            {design.background.kind === 'image' && design.background.assetId ? 'Replace image' : 'Choose image'}
+            {design.background.kind === 'image' && design.background.assetId ? translate('panels.design.replaceImage') : translate('panels.design.chooseImage')}
           </button>
           <button
             type="button"
@@ -1496,7 +1496,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
               })
             }
           >
-            Particles
+            {translate('panels.design.particles')}
           </button>
           {design.background.kind === 'image' || design.background.kind === 'particles' ? (
             <button
@@ -1504,7 +1504,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
               className="btn btn-sm btn-ghost"
               onClick={() => store.setDesign({ background: { ...theme.background } })}
             >
-              Reset to theme
+              {translate('panels.design.resetTheme')}
             </button>
           ) : null}
         </div>
@@ -1512,7 +1512,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
             <select
               className="ed-select"
-              aria-label="Particle formation"
+              aria-label={translate('panels.design.particleFormation')}
               value={design.background.particles?.formation ?? 'sphere'}
               onChange={(e) =>
                 store.setDesign({
@@ -1526,10 +1526,10 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                 })
               }
             >
-              <option value="sphere">Sphere</option>
-              <option value="heart">Heart</option>
-              <option value="explosion">Explosion</option>
-              <option value="morph">Morph</option>
+              <option value="sphere">{translate('panels.design.sphere')}</option>
+              <option value="heart">{translate('panels.design.heart')}</option>
+              <option value="explosion">{translate('panels.design.explosion')}</option>
+              <option value="morph">{translate('panels.design.morph')}</option>
             </select>
             <button
               type="button"
@@ -1546,34 +1546,34 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                 })
               }
             >
-              Re-seed
+              {translate('panels.design.reseed')}
             </button>
           </div>
         ) : null}
         <label className="ed-row">
-          <span className="ed-hint">Drift / Ken Burns</span>
+          <span className="ed-hint">{translate('panels.design.drift')}</span>
           <input className="ed-range" type="range" min={0} max={1} step={0.02} value={design.background.motion} onChange={(e) => store.setDesign({ background: { ...design.background, motion: Number(e.target.value) } })} />
         </label>
         <label className="ed-row">
-          <span className="ed-hint">Scrim (readability)</span>
+          <span className="ed-hint">{translate('panels.design.scrim')}</span>
           <input className="ed-range" type="range" min={0} max={0.9} step={0.02} value={design.background.scrim} onChange={(e) => store.setDesign({ background: { ...design.background, scrim: Number(e.target.value) } })} />
         </label>
         <label className="ed-row">
-          <span className="ed-hint">Visualizer</span>
+          <span className="ed-hint">{translate('panels.design.visualizer')}</span>
           <input className="ed-range" type="range" min={0} max={2} step={0.05} value={design.background.visualizerGain} onChange={(e) => store.setDesign({ background: { ...design.background, visualizerGain: Number(e.target.value) } })} />
         </label>
       </div>
 
       {isBeginner ? null : <>
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Motion</span>
+        <span className="ed-panel-label">{translate('panels.design.motion')}</span>
         <div className="ed-field">
-          <select className="ed-select" value={design.motion.enter} onChange={(e) => store.setDesign({ motion: { ...design.motion, enter: e.target.value as typeof design.motion.enter } })} aria-label="Entrance">
+          <select className="ed-select" value={design.motion.enter} onChange={(e) => store.setDesign({ motion: { ...design.motion, enter: e.target.value as typeof design.motion.enter } })} aria-label={translate('panels.design.entrance')}>
             {['spring', 'rise', 'fade', 'zoom', 'clip', 'blur', 'wordCascade', 'typewriter', 'drop', 'wordPop', 'none'].map((m) => (
               <option key={m} value={m}>{m}</option>
             ))}
           </select>
-          <select className="ed-select" value={design.motion.exit} onChange={(e) => store.setDesign({ motion: { ...design.motion, exit: e.target.value as typeof design.motion.exit } })} aria-label="Exit">
+          <select className="ed-select" value={design.motion.exit} onChange={(e) => store.setDesign({ motion: { ...design.motion, exit: e.target.value as typeof design.motion.exit } })} aria-label={translate('panels.design.exit')}>
             {['fade', 'sink', 'blur', 'none'].map((m) => (
               <option key={m} value={m}>{m}</option>
             ))}
@@ -1583,9 +1583,9 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
       </>}
 
       {isBeginner ? null : <>
-      <div className="ed-panel-section" aria-label="Effects">
-        <span className="ed-panel-label">Effects</span>
-        <p className="ed-hint">Painted over the finished frame in this order — preview, frame review and export run the identical stack.</p>
+      <div className="ed-panel-section" aria-label={translate('panels.design.effects')}>
+        <span className="ed-panel-label">{translate('panels.design.effects')}</span>
+        <p className="ed-hint">{translate('panels.design.effectsHint')}</p>
         {(design.effects ?? []).map((instance) => {
           const definition = getEffectDefinition(instance.effectId);
           if (!definition) return null;
@@ -1615,14 +1615,14 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                     type="checkbox"
                     checked={instance.enabled}
                     onChange={(e) => patch({ enabled: e.target.checked })}
-                    aria-label={`Enable ${definition.label}`}
+                    aria-label={translate('panels.design.enable', { label: definition.label })}
                   />
                   <strong>{definition.label}</strong>
                 </label>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => reorder(-1)} disabled={isLocked} aria-label={`Move ${definition.label} earlier in the stack`}>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => reorder(-1)} disabled={isLocked} aria-label={translate('panels.design.moveEarlier', { label: definition.label })}>
                   ↑
                 </button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => reorder(1)} disabled={isLocked} aria-label={`Move ${definition.label} later in the stack`}>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => reorder(1)} disabled={isLocked} aria-label={translate('panels.design.moveLater', { label: definition.label })}>
                   ↓
                 </button>
                 <label className="ed-hint" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1630,22 +1630,22 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                     type="checkbox"
                     checked={isLocked}
                     onChange={(e) => patch({ locked: e.target.checked })}
-                    aria-label={`Lock ${definition.label}`}
+                    aria-label={translate('panels.design.lockFx', { label: definition.label })}
                   />
-                  Lock
+                  {translate('panels.design.lock')}
                 </label>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
                   disabled={isLocked}
                   onClick={() => commit((design.effects ?? []).filter((item) => item.id !== instance.id))}
-                  aria-label={`Remove ${definition.label}`}
+                  aria-label={translate('panels.design.removeFx', { label: definition.label })}
                 >
-                  Remove
+                  {translate('panels.lyrics.remove')}
                 </button>
               </div>
               <div className="ed-row">
-                <label className="ed-hint" htmlFor={`fx-target-${instance.id}`}>Layer</label>
+                <label className="ed-hint" htmlFor={`fx-target-${instance.id}`}>{translate('panels.design.layer')}</label>
                 <select
                   id={`fx-target-${instance.id}`}
                   className="ed-select"
@@ -1653,10 +1653,10 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                   disabled={isLocked}
                   onChange={(e) => patch({ target: e.target.value as 'frame' | 'background' })}
                 >
-                  <option value="frame">Frame (over everything)</option>
-                  <option value="background">Background (under captions)</option>
+                  <option value="frame">{translate('panels.design.frameLayer')}</option>
+                  <option value="background">{translate('panels.design.backgroundLayer')}</option>
                 </select>
-                {isLocked ? <span className="ed-hint">🔒 Locked</span> : null}
+                {isLocked ? <span className="ed-hint">{translate('panels.design.locked')}</span> : null}
               </div>
               <p className="ed-hint">{definition.description}</p>
               {instance.enabled
@@ -1681,16 +1681,16 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                             />
                           </label>
                           {isAdvanced && !isLocked ? (
-                            <span className="ed-fx-keys" aria-label={`Keyframes for ${param.label}`}>
+                            <span className="ed-fx-keys" aria-label={translate('panels.design.keyframes', { label: param.label })}>
                               <button
                                 type="button"
                                 className="btn btn-sm btn-ghost"
-                                title={`Key ${param.label} at the playhead`}
+                                title={translate('panels.design.keyTitle', { label: param.label })}
                                 onClick={() =>
                                   patch({ keyframes: upsertEffectKeyframe(instance, param.key, store.playheadUs, value) })
                                 }
                               >
-                                ◆ Key
+                                {translate('panels.design.key')}
                               </button>
                               {(track?.keys ?? []).map((key, keyIndex) => (
                                 <span className="ed-fx-key" key={`${key.t}-${keyIndex}`}>
@@ -1698,7 +1698,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                                   <button
                                     type="button"
                                     className="btn btn-sm btn-ghost"
-                                    aria-label={`Remove ${param.label} keyframe at ${formatClock(key.t)}`}
+                                    aria-label={translate('panels.design.removeKeyframe', { label: param.label, time: formatClock(key.t) })}
                                     onClick={() =>
                                       patch({ keyframes: removeEffectKeyframe(instance, param.key, keyIndex) })
                                     }
@@ -1747,9 +1747,9 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                 const patchBinding = (index: number, changes: Partial<AudioBinding>) =>
                   patch({ audio: bindings.map((binding, i) => (i === index ? { ...binding, ...changes } : binding)) });
                 return (
-                  <div className="ed-fx-audio" aria-label={`Audio reactions for ${definition.label}`}>
+                  <div className="ed-fx-audio" aria-label={translate('panels.design.audioReactions', { label: definition.label })}>
                     <div className="ed-row">
-                      <span className="ed-hint">React to audio</span>
+                      <span className="ed-hint">{translate('panels.design.reactAudio')}</span>
                       {numericParams.length > 0 ? (
                         <button
                           type="button"
@@ -1764,31 +1764,31 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                             }]
                           })}
                         >
-                          Add reaction
+                          {translate('panels.design.addReaction')}
                         </button>
                       ) : null}
                     </div>
                     {numericParams.length === 0 ? (
-                      <p className="ed-hint">This effect has no numeric parameters to react with.</p>
+                      <p className="ed-hint">{translate('panels.design.noNumericParams')}</p>
                     ) : null}
                     {bindings.map((binding, index) => (
                       <div className="ed-fx-binding" key={`${binding.param}-${index}`}>
                         <select
                           className="ed-select"
                           value={binding.signal}
-                          aria-label="Audio signal"
+                          aria-label={translate('panels.design.audioSignal')}
                           onChange={(e) => patchBinding(index, { signal: e.target.value as AudioBinding['signal'] })}
                         >
-                          <option value="bass">Bass</option>
-                          <option value="mid">Mid</option>
-                          <option value="treble">Treble</option>
-                          <option value="volume">Volume</option>
-                          <option value="beat">Beat pulse</option>
+                          <option value="bass">{translate('panels.design.bass')}</option>
+                          <option value="mid">{translate('panels.design.mid')}</option>
+                          <option value="treble">{translate('panels.design.treble')}</option>
+                          <option value="volume">{translate('panels.design.volume')}</option>
+                          <option value="beat">{translate('panels.design.beatPulse')}</option>
                         </select>
                         <select
                           className="ed-select"
                           value={binding.param}
-                          aria-label="Target parameter"
+                          aria-label={translate('panels.design.targetParam')}
                           onChange={(e) => patchBinding(index, { param: e.target.value })}
                         >
                           {numericParams.some((param) => param.key === binding.param) ? null : (
@@ -1799,7 +1799,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                           ))}
                         </select>
                         <label className="ed-hint">
-                          Gain
+                          {translate('panels.design.gain')}
                           <input
                             className="ed-range"
                             type="range"
@@ -1807,12 +1807,12 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                             max={4}
                             step={0.1}
                             value={binding.gain}
-                            aria-label="Gain"
+                            aria-label={translate('panels.design.gain')}
                             onChange={(e) => patchBinding(index, { gain: Number(e.target.value) })}
                           />
                         </label>
                         <label className="ed-hint">
-                          Center
+                          {translate('panels.design.center')}
                           <input
                             className="ed-range"
                             type="range"
@@ -1820,12 +1820,12 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                             max={1}
                             step={0.05}
                             value={binding.threshold}
-                            aria-label="Threshold"
+                            aria-label={translate('panels.design.threshold')}
                             onChange={(e) => patchBinding(index, { threshold: Number(e.target.value) })}
                           />
                         </label>
                         <label className="ed-hint">
-                          Smooth
+                          {translate('panels.design.smooth')}
                           <input
                             className="ed-range"
                             type="range"
@@ -1833,14 +1833,14 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
                             max={2000}
                             step={50}
                             value={Math.round(binding.smoothingUs / 1000)}
-                            aria-label="Smoothing (milliseconds)"
+                            aria-label={translate('panels.design.smoothing')}
                             onChange={(e) => patchBinding(index, { smoothingUs: Number(e.target.value) * 1000 })}
                           />
                         </label>
                         <button
                           type="button"
                           className="btn btn-sm btn-ghost"
-                          aria-label="Remove audio reaction"
+                          aria-label={translate('panels.design.removeReaction')}
                           onClick={() => patch({ audio: bindings.filter((_, i) => i !== index) })}
                         >
                           ✕
@@ -1854,7 +1854,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           );
         })}
         <label className="ed-field">
-          <span className="ed-hint">Add effect</span>
+          <span className="ed-hint">{translate('panels.design.addEffect')}</span>
           <select
             className="ed-select"
             value=""
@@ -1869,7 +1869,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
               });
             }}
           >
-            <option value="">Choose an effect…</option>
+            <option value="">{translate('panels.design.chooseEffect')}</option>
             {EFFECT_DEFINITIONS.map((definition) => (
               <option key={definition.id} value={definition.id}>{definition.label}</option>
             ))}
@@ -1879,42 +1879,42 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
       </>}
 
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Intro / outro cards</span>
+        <span className="ed-panel-label">{translate('panels.design.introOutro')}</span>
         <label className="ed-row">
-          <span className="ed-hint">Intro card</span>
+          <span className="ed-hint">{translate('panels.design.introCard')}</span>
           <input type="checkbox" checked={design.intro.enabled} onChange={(e) => store.setDesign({ intro: { ...design.intro, enabled: e.target.checked } })} />
         </label>
         {design.intro.enabled ? (
           <>
-            <input className="ed-input" value={design.intro.title} placeholder="Intro title" onChange={(e) => store.setDesign({ intro: { ...design.intro, title: e.target.value } })} aria-label="Intro title" />
-            <input className="ed-input" value={design.intro.subtitle} placeholder="Intro subtitle" onChange={(e) => store.setDesign({ intro: { ...design.intro, subtitle: e.target.value } })} aria-label="Intro subtitle" />
+            <input className="ed-input" value={design.intro.title} placeholder={translate('panels.design.introTitle')} onChange={(e) => store.setDesign({ intro: { ...design.intro, title: e.target.value } })} aria-label={translate('panels.design.introTitle')} />
+            <input className="ed-input" value={design.intro.subtitle} placeholder={translate('panels.design.introSubtitle')} onChange={(e) => store.setDesign({ intro: { ...design.intro, subtitle: e.target.value } })} aria-label={translate('panels.design.introSubtitle')} />
           </>
         ) : null}
         <label className="ed-row">
-          <span className="ed-hint">Outro card</span>
+          <span className="ed-hint">{translate('panels.design.outroCard')}</span>
           <input type="checkbox" checked={design.outro.enabled} onChange={(e) => store.setDesign({ outro: { ...design.outro, enabled: e.target.checked } })} />
         </label>
         {design.outro.enabled ? (
           <>
-            <input className="ed-input" value={design.outro.title} placeholder="Outro title" onChange={(e) => store.setDesign({ outro: { ...design.outro, title: e.target.value } })} aria-label="Outro title" />
-            <input className="ed-input" value={design.outro.subtitle} placeholder="Outro subtitle" onChange={(e) => store.setDesign({ outro: { ...design.outro, subtitle: e.target.value } })} aria-label="Outro subtitle" />
+            <input className="ed-input" value={design.outro.title} placeholder={translate('panels.design.outroTitle')} onChange={(e) => store.setDesign({ outro: { ...design.outro, title: e.target.value } })} aria-label={translate('panels.design.outroTitle')} />
+            <input className="ed-input" value={design.outro.subtitle} placeholder={translate('panels.design.outroSubtitle')} onChange={(e) => store.setDesign({ outro: { ...design.outro, subtitle: e.target.value } })} aria-label={translate('panels.design.outroSubtitle')} />
           </>
         ) : null}
       </div>
 
       {isBeginner ? null : <>
-      <div className="ed-panel-section" aria-label="Audio buses">
-        <span className="ed-panel-label">Audio buses</span>
-        <p className="ed-hint">Cue roles route to these shared buses. Solo and mute affect preview and audio export.</p>
+      <div className="ed-panel-section" aria-label={translate('panels.export.audioBuses')}>
+        <span className="ed-panel-label">{translate('panels.export.audioBuses')}</span>
+        <p className="ed-hint">{translate('panels.export.audioBusesHint')}</p>
         {(['dialogue', 'music', 'ambience', 'sfx'] as const).map(role => (
           <div className="ed-audio-bus" key={role}>
-            <strong>{role}</strong>
+            <strong>{translate('panels.export.busRole', { role })}</strong>
             <label className="ed-field">Bus gain {audioBuses[role].gain.toFixed(2)}
-              <input type="range" min="0" max="2" step="0.05" value={audioBuses[role].gain} onChange={event => store.updateAudioBus(role, { gain: Number(event.target.value) })} aria-label={`${role} bus gain`} />
+              <input type="range" min="0" max="2" step="0.05" value={audioBuses[role].gain} onChange={event => store.updateAudioBus(role, { gain: Number(event.target.value) })} aria-label={translate('panels.export.busGain', { role })} />
             </label>
             <div className="ed-row">
-              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].muted} onClick={() => store.updateAudioBus(role, { muted: !audioBuses[role].muted })} aria-label={`${audioBuses[role].muted ? 'Unmute' : 'Mute'} ${role} bus`}>{audioBuses[role].muted ? 'Unmute' : 'Mute'}</button>
-              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].solo} onClick={() => store.updateAudioBus(role, { solo: !audioBuses[role].solo })} aria-label={`${audioBuses[role].solo ? 'Unsolo' : 'Solo'} ${role} bus`}>{audioBuses[role].solo ? 'Unsolo' : 'Solo'}</button>
+              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].muted} onClick={() => store.updateAudioBus(role, { muted: !audioBuses[role].muted })} aria-label={`${translate(audioBuses[role].muted ? 'panels.export.unmute' : 'panels.export.mute', { role })} ${role} bus`}>{translate(audioBuses[role].muted ? 'panels.export.unmute' : 'panels.export.mute', { role })}</button>
+              <button className="btn btn-sm btn-ghost" type="button" aria-pressed={audioBuses[role].solo} onClick={() => store.updateAudioBus(role, { solo: !audioBuses[role].solo })} aria-label={`${translate(audioBuses[role].solo ? 'panels.export.unsolo' : 'panels.export.solo', { role })} ${role} bus`}>{translate(audioBuses[role].solo ? 'panels.export.unsolo' : 'panels.export.solo', { role })}</button>
             </div>
           </div>
         ))}
@@ -1923,18 +1923,18 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
           const seconds = (value: number) => Number.isFinite(value) ? Math.max(0, Math.round(value * 1_000_000)) : 0;
           return (
             <fieldset className="ed-audio-bus">
-              <legend>Music ducking</legend>
-              <p className="ed-hint">Dialogue cues lower music and ambience in exports with smoothed attack and release.</p>
-              <label className="ed-row"><span className="ed-hint">Enabled</span>
+              <legend>{translate('panels.export.musicDucking')}</legend>
+              <p className="ed-hint">{translate('panels.export.musicDuckingHint')}</p>
+              <label className="ed-row"><span className="ed-hint">{translate('panels.design.enabled')}</span>
                 <input type="checkbox" checked={ducking.enabled} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, enabled: event.target.checked } })} />
               </label>
-              <label className="ed-field">Duck amount {Math.round(ducking.amount * 100)}%
-                <input type="range" min="0" max="1" step="0.05" value={ducking.amount} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, amount: Number(event.target.value) } })} aria-label="Music duck amount" />
+              <label className="ed-field">{translate('panels.export.duckAmount')} {Math.round(ducking.amount * 100)}%
+                <input type="range" min="0" max="1" step="0.05" value={ducking.amount} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, amount: Number(event.target.value) } })} aria-label={translate('panels.export.musicDuckAmount')} />
               </label>
-              <label className="ed-row"><span className="ed-hint">Attack (seconds)</span>
+              <label className="ed-row"><span className="ed-hint">{translate('panels.export.attack')}</span>
                 <input className="ed-input" type="number" min="0" max="5" step="0.05" value={ducking.attackUs / 1_000_000} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, attackUs: Math.min(5_000_000, seconds(Number(event.target.value))) } })} />
               </label>
-              <label className="ed-row"><span className="ed-hint">Release (seconds)</span>
+              <label className="ed-row"><span className="ed-hint">{translate('panels.export.release')}</span>
                 <input className="ed-input" type="number" min="0" max="10" step="0.05" value={ducking.releaseUs / 1_000_000} onChange={event => store.updateAudioBus('music', { ducking: { ...ducking, releaseUs: Math.min(10_000_000, seconds(Number(event.target.value))) } })} />
               </label>
             </fieldset>
@@ -1944,45 +1944,45 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
       </>}
 
       {isBeginner ? null : <>
-      <div className="ed-panel-section" aria-label="Audio layers">
-        <span className="ed-panel-label">Audio layers</span>
-        <p className="ed-hint">Independent cues are placed at the playhead when imported. They preview locally and are mixed into audio exports.</p>
-        {onAddAudioCue ? <button className="btn btn-sm btn-ghost" type="button" onClick={onAddAudioCue}>Add audio layer</button> : null}
-        {audioCues.length === 0 ? <p className="ed-hint">No independent audio layers yet.</p> : audioCues.map(cue => {
+      <div className="ed-panel-section" aria-label={translate('panels.export.audioLayers')}>
+        <span className="ed-panel-label">{translate('panels.export.audioLayers')}</span>
+        <p className="ed-hint">{translate('panels.export.audioLayersHint')}</p>
+        {onAddAudioCue ? <button className="btn btn-sm btn-ghost" type="button" onClick={onAddAudioCue}>{translate('panels.export.addAudioLayer')}</button> : null}
+        {audioCues.length === 0 ? <p className="ed-hint">{translate('panels.export.noAudioLayers')}</p> : audioCues.map(cue => {
           const update = (patch: Partial<Omit<typeof cue, 'id' | 'assetId'>>) => store.updateAudioCue(cue.id, patch);
           const seconds = (value: number) => Number.isFinite(value) ? Math.max(0, Math.round(value * 1_000_000)) : 0;
           return (
             <fieldset key={cue.id} className="ed-cue-card">
               <legend>{cue.fileName}</legend>
-              <label className="ed-field">Role
+              <label className="ed-field">{translate('panels.export.role')}
                 <select className="ed-select" value={cue.role} onChange={event => update({ role: event.target.value as AudioCueRole })}>
                   {(['dialogue', 'music', 'ambience', 'sfx'] as const).map(role => <option key={role} value={role}>{role}</option>)}
                 </select>
               </label>
-              <label className="ed-field">Start (seconds)
+              <label className="ed-field">{translate('panels.export.start')}
                 <input className="ed-input" type="number" min="0" max="3600" step="0.1" value={cue.startUs / 1_000_000} onChange={event => update({ startUs: seconds(Number(event.target.value)) })} />
               </label>
-              <label className="ed-field">Duration (seconds)
+              <label className="ed-field">{translate('panels.export.duration')}
                 <input className="ed-input" type="number" min="0.01" max="1200" step="0.1" value={cue.durationUs / 1_000_000} onChange={event => update({ durationUs: Math.max(10_000, seconds(Number(event.target.value))) })} />
               </label>
-              <label className="ed-field">Source in / out (seconds)
+              <label className="ed-field">{translate('panels.export.sourceInOut')}
                 <span className="ed-row">
                   <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.sourceInUs / 1_000_000} onChange={event => update({ sourceInUs: Math.min(seconds(Number(event.target.value)), Math.max(0, cue.sourceOutUs - 10_000)) })} aria-label={`${cue.fileName} source in`} />
                   <input className="ed-input" type="number" min="0.01" max="1200" step="0.1" value={cue.sourceOutUs / 1_000_000} onChange={event => update({ sourceOutUs: Math.max(seconds(Number(event.target.value)), cue.sourceInUs + 10_000) })} aria-label={`${cue.fileName} source out`} />
                 </span>
               </label>
-              <label className="ed-field">Gain {cue.gain.toFixed(2)}
+              <label className="ed-field">{translate('panels.export.gain')} {cue.gain.toFixed(2)}
                 <input type="range" min="0" max="2" step="0.05" value={cue.gain} onChange={event => update({ gain: Number(event.target.value) })} aria-label={`${cue.fileName} gain`} />
               </label>
-              <label className="ed-row"><span className="ed-hint">Fade in (seconds)</span>
+              <label className="ed-row"><span className="ed-hint">{translate('panels.export.fadeIn')}</span>
                 <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.fadeInUs / 1_000_000} onChange={event => update({ fadeInUs: seconds(Number(event.target.value)) })} />
               </label>
-              <label className="ed-row"><span className="ed-hint">Fade out (seconds)</span>
+              <label className="ed-row"><span className="ed-hint">{translate('panels.export.fadeOut')}</span>
                 <input className="ed-input" type="number" min="0" max="1200" step="0.1" value={cue.fadeOutUs / 1_000_000} onChange={event => update({ fadeOutUs: seconds(Number(event.target.value)) })} />
               </label>
-              <label className="ed-row"><span className="ed-hint">Loop</span><input type="checkbox" checked={cue.loop} onChange={event => update({ loop: event.target.checked })} /></label>
-              <label className="ed-row"><span className="ed-hint">Enabled</span><input type="checkbox" checked={cue.enabled} onChange={event => update({ enabled: event.target.checked })} /></label>
-              <button className="btn btn-sm btn-ghost" type="button" onClick={() => store.removeAudioCue(cue.id)}>Remove layer</button>
+              <label className="ed-row"><span className="ed-hint">{translate('panels.export.loop')}</span><input type="checkbox" checked={cue.loop} onChange={event => update({ loop: event.target.checked })} /></label>
+              <label className="ed-row"><span className="ed-hint">{translate('panels.design.enabled')}</span><input type="checkbox" checked={cue.enabled} onChange={event => update({ enabled: event.target.checked })} /></label>
+              <button className="btn btn-sm btn-ghost" type="button" onClick={() => store.removeAudioCue(cue.id)}>{translate('panels.export.removeLayer')}</button>
             </fieldset>
           );
         })}
@@ -1991,17 +1991,17 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
 
       {isBeginner ? null : <>
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Watermark</span>
+        <span className="ed-panel-label">{translate('panels.export.watermark')}</span>
         <label className="ed-row">
-          <span className="ed-hint">Enabled</span>
+          <span className="ed-hint">{translate('panels.design.enabled')}</span>
           <input type="checkbox" checked={design.brand.enabled} onChange={(e) => store.setDesign({ brand: { ...design.brand, enabled: e.target.checked } })} />
         </label>
         {design.brand.enabled ? (
           <>
-            <input className="ed-input" value={design.brand.text} placeholder="Channel or artist name" onChange={(e) => store.setDesign({ brand: { ...design.brand, text: e.target.value } })} aria-label="Watermark text" />
-            <select className="ed-select" value={design.brand.position} onChange={(e) => store.setDesign({ brand: { ...design.brand, position: e.target.value as typeof design.brand.position } })} aria-label="Watermark position">
+            <input className="ed-input" value={design.brand.text} placeholder={translate('panels.export.channelArtist')} onChange={(e) => store.setDesign({ brand: { ...design.brand, text: e.target.value } })} aria-label={translate('panels.export.watermarkText')} />
+            <select className="ed-select" value={design.brand.position} onChange={(e) => store.setDesign({ brand: { ...design.brand, position: e.target.value as typeof design.brand.position } })} aria-label={translate('panels.export.watermarkPosition')}>
               {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((p) => (
-                <option key={p} value={p}>{p}</option>
+                <option key={p} value={p}>{translate(`panels.export.position.${p}` as MessageKey)}</option>
               ))}
             </select>
           </>
@@ -2035,9 +2035,9 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
   const wantsWav = Boolean(delivery?.plan?.placements.length && !delivery.plan.audio);
   const separateWav = wantsWav && wavConsent === delivery;
   const warnings = deliveryWarnings(effectiveExport, frames);
-  const audioModeLabel = !project.export.includeAudio ? 'Muted'
-    : blocker && blocker !== 'LYRICS_EMPTY' ? 'Needs attention'
-    : delivery?.plan?.placements.map(p => p.kind === 'song' ? 'Imported track' : p.kind === 'narration' ? 'Narration' : p.fileName).join(' + ') || 'None in this range';
+  const audioModeLabel = !project.export.includeAudio ? translate('panels.export.muted')
+    : blocker && blocker !== 'LYRICS_EMPTY' ? translate('panels.export.needsAttention')
+    : delivery?.plan?.placements.map(p => p.kind === 'song' ? translate('panels.export.importedTrack') : p.kind === 'narration' ? translate('panels.export.narration') : p.fileName).join(' + ') || translate('panels.export.noneInRange');
   const regions = useMemo(
     () => detectInstrumentalRegions(project.lyrics.lines, project.audio?.durationUs ?? 0),
     [project.lyrics.lines, project.audio?.durationUs]
@@ -2060,8 +2060,8 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
 
   return (
     <>
-      <div className="ed-preflight" role="group" aria-label="Delivery preflight">
-        <span className="ed-panel-label">Delivery preflight</span>
+      <div className="ed-preflight" role="group" aria-label={translate('panels.export.deliveryPreflight')}>
+        <span className="ed-panel-label">{translate('panels.export.deliveryPreflight')}</span>
         <ul className="ed-preflight-list">
           {preflightItems.map((item) => (
             <li key={item.id} data-state={item.state}>
@@ -2076,30 +2076,30 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
       </div>
       {delivery?.plan ? <p className="ed-hint" role="status">Planned delivery: <strong>{delivery.plan.format}</strong>{delivery.plan.audio?.codec === 'opus' ? ' · Some players require AAC.' : ''}</p>
         : delivery?.error ? <div className="ed-banner" data-kind="warning" role="status">
-          <h3>MP4 export unavailable at these settings</h3><p>{delivery.error}</p>
-          <p>Choose a smaller preset, save PNG frames or captions, or use the local FFmpeg runner below. See the <a href="/support">live browser support report</a>.</p>
-        </div> : errors.length === 0 ? <p className="ed-hint" role="status">Checking the encoder for this cut and preset…</p> : null}
+          <h3>{translate('panels.export.mp4Unavailable')}</h3><p>{delivery.error}</p>
+          <p>{translate('panels.export.mp4UnavailableHint')} <a href="/support">{translate('panels.export.supportReport')}</a>.</p>
+        </div> : errors.length === 0 ? <p className="ed-hint" role="status">{translate('panels.export.checkingEncoder')}</p> : null}
       {wantsWav ? <label className="ed-row">
         <input type="checkbox" checked={separateWav} onChange={e => setWavConsent(e.target.checked ? delivery : null)} />
-        <span>Allow a video-only MP4 and a separate WAV</span>
+        <span>{translate('panels.export.allowVideoOnly')}</span>
       </label> : null}
       {warnings.length > 0 ? <div className="ed-banner" data-kind="warning">{warnings.map(w => <p key={w}>{w}</p>)}</div> : null}
-      <h3 className="ed-group-title">Render</h3>
+      <h3 className="ed-group-title">{translate('panels.export.render')}</h3>
       <div className="ed-panel-section">
         <button className="btn btn-primary" type="button" onClick={() => { if (delivery?.plan) void runExport(delivery.plan, { separateWav }); }} disabled={!canRender}>
           {busy ? render.kind === 'proof' ? 'Rendering proof…' : 'Rendering…' : 'Render video'}
         </button>
-        <button className="btn btn-sm btn-ghost" type="button" onClick={event => { event.currentTarget.focus(); onFrameReview(); }} disabled={busy || trackLoading || blocker === 'LYRICS_EMPTY'}>Review export frames</button>
-        <p className="ed-hint">Step through the cut, save stills and a contact sheet, or render a short proof.</p>
-        {blocker === 'LYRICS_EMPTY' ? <p className="ed-hint">Add lyrics or scenes before rendering.</p> : null}
+        <button className="btn btn-sm btn-ghost" type="button" onClick={event => { event.currentTarget.focus(); onFrameReview(); }} disabled={busy || trackLoading || blocker === 'LYRICS_EMPTY'}>{translate('panels.export.reviewFrames')}</button>
+        <p className="ed-hint">{translate('panels.export.reviewFramesHint')}</p>
+        {blocker === 'LYRICS_EMPTY' ? <p className="ed-hint">{translate('panels.export.addLyricsBefore')}</p> : null}
         {blockerMessage ? <div className="ed-banner" data-kind="warning">
           <h3>{blockerMessage.title}</h3>
           <p>{blockerMessage.detail}</p>
         </div> : null}
       </div>
-      <h3 className="ed-group-title">Video settings</h3>
+      <h3 className="ed-group-title">{translate('panels.export.videoSettings')}</h3>
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Preset</span>
+        <span className="ed-panel-label">{translate('panels.export.preset')}</span>
         <select
           className="ed-select"
           value={project.export.presetId}
@@ -2113,7 +2113,7 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
               }
             }));
           }}
-          aria-label="Export preset"
+          aria-label={translate('panels.export.presetAria')}
         >
           {EXPORT_PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
@@ -2125,26 +2125,26 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
       </div>
 
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Summary</span>
+        <span className="ed-panel-label">{translate('panels.export.summary')}</span>
         <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 12px', margin: 0, fontSize: '0.78rem' }}>
-          <dt style={{ color: 'var(--text-faint)' }}>Resolution</dt>
+          <dt style={{ color: 'var(--text-faint)' }}>{translate('panels.export.resolution')}</dt>
           <dd className="mono" style={{ margin: 0 }}>{project.export.width}×{project.export.height}</dd>
-          <dt style={{ color: 'var(--text-faint)' }}>Frame rate</dt>
+          <dt style={{ color: 'var(--text-faint)' }}>{translate('panels.export.frameRate')}</dt>
           <dd className="mono" style={{ margin: 0 }}>{project.export.fps} fps</dd>
-          <dt style={{ color: 'var(--text-faint)' }}>Frames</dt>
+          <dt style={{ color: 'var(--text-faint)' }}>{translate('panels.export.frames')}</dt>
           <dd className="mono" style={{ margin: 0 }}>{plan.frames.toLocaleString()}</dd>
-          <dt style={{ color: 'var(--text-faint)' }}>Audio</dt>
+          <dt style={{ color: 'var(--text-faint)' }}>{translate('panels.export.audio')}</dt>
           <dd className="mono" style={{ margin: 0 }}>{audioModeLabel}</dd>
-          <dt style={{ color: 'var(--text-faint)' }}>Est. size</dt>
+          <dt style={{ color: 'var(--text-faint)' }}>{translate('panels.export.estSize')}</dt>
           <dd className="mono" style={{ margin: 0 }}>{formatBytes(bytes)}</dd>
-          <dt style={{ color: 'var(--text-faint)' }}>Est. time</dt>
+          <dt style={{ color: 'var(--text-faint)' }}>{translate('panels.export.estTime')}</dt>
           <dd className="mono" style={{ margin: 0 }}>~{plan.etaSeconds}s</dd>
         </dl>
       </div>
 
       {errors.length > 0 ? (
         <div className="ed-banner" data-kind="error">
-          <h3>Settings need adjusting</h3>
+          <h3>{translate('panels.export.settingsAdjust')}</h3>
           <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--text-dim)', fontSize: '0.78rem' }}>
             {errors.map((e) => (
               <li key={e}>{e}</li>
@@ -2154,57 +2154,57 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
       ) : null}
 
       <button className="btn btn-sm btn-ghost" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced}>
-        {showAdvanced ? 'Hide advanced' : 'Advanced settings'}
+        {translate(showAdvanced ? 'panels.export.hideAdvanced' : 'panels.export.advancedSettings')}
       </button>
 
       {showAdvanced ? (
         <div className="ed-panel-section">
           <label className="ed-field">
-            <span className="ed-panel-label">Width</span>
+            <span className="ed-panel-label">{translate('panels.export.width')}</span>
             <input className="ed-input" type="number" min={128} max={7680} step={2} value={project.export.width} onChange={(e) => store.setExport({ width: Number(e.target.value) })} />
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Height</span>
+            <span className="ed-panel-label">{translate('panels.export.height')}</span>
             <input className="ed-input" type="number" min={128} max={4320} step={2} value={project.export.height} onChange={(e) => store.setExport({ height: Number(e.target.value) })} />
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Frame rate</span>
+            <span className="ed-panel-label">{translate('panels.export.frameRate')}</span>
             <input className="ed-input" type="number" min={12} max={60} value={project.export.fps} onChange={(e) => store.setExport({ fps: Number(e.target.value) })} />
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Video bitrate (bps)</span>
+            <span className="ed-panel-label">{translate('panels.export.videoBitrate')}</span>
             <input className="ed-input" type="number" min={500000} max={60000000} step={500000} value={project.export.videoBitrate} onChange={(e) => store.setExport({ videoBitrate: Number(e.target.value) })} />
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Codec</span>
+            <span className="ed-panel-label">{translate('panels.export.codec')}</span>
             <select className="ed-select" value={project.export.codec} onChange={(e) => store.setExport({ codec: e.target.value as typeof project.export.codec })}>
-              <option value="h264">H.264 (widest compatibility)</option>
-              <option value="vp9">VP9</option>
-              <option value="av1">AV1</option>
+              <option value="h264">{translate('panels.export.h264')}</option>
+              <option value="vp9">{translate('panels.export.vp9')}</option>
+              <option value="av1">{translate('panels.export.av1')}</option>
             </select>
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Lyric / narration offset (ms)</span>
+            <span className="ed-panel-label">{translate('panels.export.offsetMs')}</span>
             <input className="ed-input" type="number" step={10} value={Math.round(project.export.globalOffsetUs / 1000)} onChange={(e) => store.setExport({ globalOffsetUs: Number(e.target.value) * 1000 })} />
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Range start (s)</span>
+            <span className="ed-panel-label">{translate('panels.export.rangeStart')}</span>
             <input className="ed-input" type="number" min={0} step="any" value={usToSeconds(project.export.rangeStartUs)} onChange={(e) => store.setExport({ rangeStartUs: Math.round(Number(e.target.value) * 1_000_000) })} />
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">Range end (s)</span>
+            <span className="ed-panel-label">{translate('panels.export.rangeEnd')}</span>
             <input className="ed-input" type="number" min={0} step="any" value={usToSeconds(project.export.rangeEndUs)} onChange={(e) => store.setExport({ rangeEndUs: Math.round(Number(e.target.value) * 1_000_000) })} />
           </label>
           <button className="btn btn-sm btn-ghost" type="button" onClick={() => store.setExport({ rangeStartUs: 0, rangeEndUs: timelineDurationUs() })}>
-            Full cut
+            {translate('panels.export.fullCut')}
           </button>
           <label className="ed-row">
-            <span className="ed-hint">Include audio</span>
+            <span className="ed-hint">{translate('panels.export.includeAudio')}</span>
             <input type="checkbox" checked={project.export.includeAudio} onChange={(e) => store.setExport({ includeAudio: e.target.checked })} />
           </label>
           <label className="ed-field">
-            <span className="ed-panel-label">File name</span>
-            <input className="ed-input" value={project.export.fileName} placeholder="leave blank to derive from title" onChange={(e) => store.setExport({ fileName: e.target.value })} />
+            <span className="ed-panel-label">{translate('panels.export.fileName')}</span>
+            <input className="ed-input" value={project.export.fileName} placeholder={translate('panels.export.filenamePh')} onChange={(e) => store.setExport({ fileName: e.target.value })} />
           </label>
         </div>
       ) : null}
@@ -2215,18 +2215,18 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
         </p>
       ) : null}
 
-      <h3 className="ed-group-title">Subtitles &amp; lyrics</h3>
+      <h3 className="ed-group-title">{translate('panels.export.subtitles')}</h3>
       <div className="ed-panel-section">
-        <span className="ed-panel-label">Captions for this video cut</span>
-        <p className="ed-hint">SRT and VTT include the intro and offset, then clip and reset timestamps to the selected range.</p>
-        <details><summary>Need a native H.264 / AAC render?</summary><p className="ed-hint">Export the metadata-only project below. On a computer with the VidLyrics checkout, Chromium and FFmpeg, run <code>npm run render:native -- project.vidlyricsproject video.mp4</code>. Append paths to the original track, downloaded narration WAV and any images. Files are matched by hash, not uploaded.</p></details>
+        <span className="ed-panel-label">{translate('panels.export.captions')}</span>
+        <p className="ed-hint">{translate('panels.export.captionsHint')}</p>
+        <details><summary>{translate('panels.export.nativeH264')}</summary><p className="ed-hint">{translate('panels.export.nativeH264Hint')}</p></details>
         <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
           {SUBTITLE_FORMATS.filter(f => f.id === 'srt' || f.id === 'vtt').map(f => (
             <button key={f.id} className="btn btn-sm btn-ghost" onClick={() => exportSubtitle(f.id)}>{f.label}</button>
           ))}
         </div>
-        <span className="ed-panel-label">Lyrics for the original track</span>
-        <p className="ed-hint">Original timing, without the video intro, trim or delivery offset.</p>
+        <span className="ed-panel-label">{translate('panels.export.lyricsOriginal')}</span>
+        <p className="ed-hint">{translate('panels.export.lyricsOriginalHint')}</p>
         <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
           {SUBTITLE_FORMATS.filter(f => f.id !== 'srt' && f.id !== 'vtt').map((f) => (
             <button key={f.id} className="btn btn-sm btn-ghost" title={f.description} onClick={() => exportSubtitle(f.id)}>
@@ -2236,20 +2236,20 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
         </div>
       </div>
 
-      <h3 className="ed-group-title">Project files</h3>
+      <h3 className="ed-group-title">{translate('panels.export.projectFiles')}</h3>
       <div className="ed-panel-section">
         <div className="ed-row" style={{ flexWrap: 'wrap', gap: 6 }}>
           <button className="btn btn-sm btn-ghost" onClick={() => exportVideoSpecFile()} disabled={project.lyrics.lines.length === 0}>
-            Export spec (.json)
+            {translate('panels.export.exportSpec')}
           </button>
           <button className="btn btn-sm btn-primary" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>
-            Save portable project
+            {translate('panels.export.savePortable')}
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => void exportProjectFile()}>
-            Export project (JSON only)
+            {translate('panels.export.exportProject')}
           </button>
         </div>
-        <p className="ed-hint">Portable projects include media. Open them in this browser or in VidLyrics for Android when the cut uses supported features.</p>
+        <p className="ed-hint">{translate('panels.export.portableHint')}</p>
       </div>
 
       {render.error ? (
@@ -2278,7 +2278,7 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
             {formatTimecode(render.result.endUs - render.result.startUs)} · {render.result.format}
           </p>
           <p className="ed-hint">Verified tracks and duration · {render.result.storage === 'disk' ? 'temporary disk output' : 'bounded memory output'}</p>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={downloadExportResult}>Download again</button>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={downloadExportResult}>{translate('panels.export.downloadAgain')}</button>
         </div>
       ) : null}
     </>
