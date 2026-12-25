@@ -28,7 +28,7 @@ import { exportSettingsForTimeline, isRenderInProgress, isStoryboardSource, prod
 import { formatTimecode, usFromMs } from '../../core/time';
 import { tapProgress } from '../../core/timing/tap';
 import { estimateLineTimings } from '../../core/timing/distribute';
-import { getLocale, LOCALES, LOCALE_LABELS, setLocale, translate } from '../../core/i18n/i18n';
+import { getLocale, LOCALES, LOCALE_LABELS, setLocale, translate, type MessageKey } from '../../core/i18n/i18n';
 import { validateExportSettings } from '../../core/design/tokens';
 import { isVideoSpecJson } from '../../core/spec/schema';
 import { VIDEO_TEMPLATES } from '../../core/spec/templates';
@@ -57,32 +57,32 @@ import { createTabCoordinator } from '../../storage/tabLock';
  * results and identical undo history.
  */
 
-const SHORTCUTS: [string, string][] = [
-  ['Ctrl/⌘ + K', 'Command palette'],
-  ['Space', 'Play / pause'],
-  ['T', 'Tap-sync the current line'],
-  ['Z', 'Undo last tap'],
-  ['J / K', 'Previous / next line'],
-  ['← / →', 'Nudge playhead 100 ms'],
-  ['Shift + ← / →', 'Nudge 1 second'],
-  ['[ / ]', 'Nudge selected line start / end'],
-  ['I / O', 'Set loop in / out at the playhead'],
-  ['L', 'Clear loop'],
-  ['+ / −', 'Zoom timeline in / out'],
-  ['G', 'Toggle safe-area guides'],
-  ['H', 'Toggle confidence heat'],
-  ['C', 'Open Video-as-Code spec editor'],
-  ['E', 'Export video'],
-  ['Ctrl/⌘ + Z', 'Undo'],
-  ['Ctrl/⌘ + Shift + Z', 'Redo']
+const SHORTCUTS: [string, MessageKey][] = [
+  ['Ctrl/⌘ + K', 'shortcuts.palette'],
+  ['Space', 'shortcuts.playPause'],
+  ['T', 'shortcuts.tapSync'],
+  ['Z', 'shortcuts.undoTap'],
+  ['J / K', 'shortcuts.prevNext'],
+  ['← / →', 'shortcuts.nudge100'],
+  ['Shift + ← / →', 'shortcuts.nudge1s'],
+  ['[ / ]', 'shortcuts.nudgeLine'],
+  ['I / O', 'shortcuts.loopIn'],
+  ['L', 'shortcuts.clearLoop'],
+  ['+ / −', 'shortcuts.zoom'],
+  ['G', 'shortcuts.guides'],
+  ['H', 'shortcuts.heat'],
+  ['C', 'shortcuts.code'],
+  ['E', 'shortcuts.export'],
+  ['Ctrl/⌘ + Z', 'shortcuts.undo'],
+  ['Ctrl/⌘ + Shift + Z', 'shortcuts.redo']
 ];
 
 /** First-step coaching shown when a Create starter is chosen. */
-const STARTER_GUIDANCE: Record<StarterId, { title: string; detail: string }> = {
-  music: { title: 'Music video started', detail: 'Next: add lyrics or transcribe the song, review timing, then design and export.' },
-  script: { title: 'Script video started', detail: 'Next: paste your script and Build scenes, then review timing and export.' },
-  storyboard: { title: 'Storyboard started', detail: 'Next: edit your scenes and artwork, then preview and export.' },
-  code: { title: 'Video as Code started', detail: 'Next: edit the JSON spec and apply it, then preview and export.' }
+const STARTER_GUIDANCE: Record<StarterId, { titleKey: MessageKey; detailKey: MessageKey }> = {
+  music: { titleKey: 'guide.starter.music.title', detailKey: 'guide.starter.music.detail' },
+  script: { titleKey: 'guide.starter.script.title', detailKey: 'guide.starter.script.detail' },
+  storyboard: { titleKey: 'guide.starter.storyboard.title', detailKey: 'guide.starter.storyboard.detail' },
+  code: { titleKey: 'guide.starter.code.title', detailKey: 'guide.starter.code.detail' }
 };
 
 type Panel = EditorState['panel'];
@@ -585,7 +585,7 @@ export function Editor() {
         startWithCodeTemplate();
         break;
     }
-    store.notify({ kind: 'info', ...STARTER_GUIDANCE[id] });
+    store.notify({ kind: 'info', title: translate(STARTER_GUIDANCE[id].titleKey), detail: translate(STARTER_GUIDANCE[id].detailKey) });
   };
 
   /** Copy environment + status diagnostics (never project content). */
@@ -701,7 +701,7 @@ export function Editor() {
       {store.saveIssue.conflict
         ? <button className="btn btn-sm btn-primary" type="button" onClick={async () => { if (await openRecoveryCopy()) setShowProjects(false); }}>Save this edit as a copy</button>
         : <button className="btn btn-sm btn-primary" type="button" onClick={() => void persist()}>Retry save</button>}
-      <button className="btn btn-sm btn-ghost" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>Save backup with media</button>
+      <button className="btn btn-sm btn-ghost" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>{translate('projects.saveBackup')}</button>
       {store.projectRevision && confirmReopen !== project ? <button className="btn btn-sm btn-ghost" type="button"
         onClick={() => setConfirmReopen(project)}>Reopen saved cut…</button> : null}
     </div>
@@ -785,14 +785,14 @@ export function Editor() {
           <summary aria-label="Project menu">Project</summary>
           <div className="ed-menu-popover" onClick={closeMenuOnClick}>
             <p className="ed-menu-status" role="status">{studioStatus} · local only</p>
-            <button className="ed-menu-item" type="button" onClick={() => void startBlankProject()}>New project</button>
+            <button className="ed-menu-item" type="button" onClick={() => void startBlankProject()}>{translate('projects.new')}</button>
             <button className="ed-menu-item" type="button" onClick={() => projectInputRef.current?.click()}>Open project</button>
-            <button className="ed-menu-item" type="button" onClick={() => void openProjects()}>Projects</button>
-            <button className="ed-menu-item" type="button" disabled={!!store.projectTransfer} onClick={() => void exportPortableProject()}>Save backup with media</button>
+            <button className="ed-menu-item" type="button" onClick={() => void openProjects()}>{translate('projects.title')}</button>
+            <button className="ed-menu-item" type="button" disabled={!!store.projectTransfer} onClick={() => void exportPortableProject()}>{translate('projects.saveBackup')}</button>
             <button className="ed-menu-item" type="button" onClick={async () => {
               const granted = await requestPersistentStorage();
               store.notify({ kind: 'info', title: granted ? translate('notice.persistentStorageGranted') : translate('notice.persistentStorageNotGranted'), detail: translate('notice.keepASeparateBackupEitherWay') });
-            }}>Protect browser storage</button>
+            }}>{translate('projects.protect')}</button>
             <button className="ed-menu-item" type="button" onClick={() => void copyDiagnostics()}>Copy diagnostics</button>
             <hr className="ed-menu-sep" />
             <div className="ed-menu-group" role="radiogroup" aria-label="Interface mode">
@@ -821,7 +821,7 @@ export function Editor() {
               <button className="ed-menu-item" type="button" onClick={() => loadExampleTemplate('social-reel')}>Template — Social reel</button>
             </div>
             <hr className="ed-menu-sep" />
-            <button className="ed-menu-item" type="button" onClick={() => setShowShortcuts(true)}>Keyboard shortcuts</button>
+            <button className="ed-menu-item" type="button" onClick={() => setShowShortcuts(true)}>{translate('shortcuts.aria')}</button>
             <button className="ed-menu-item" type="button" onClick={() => setShowPalette(true)}>Command palette</button>
             <button className="ed-menu-item" type="button" onClick={() => void goHome()}>Back to home</button>
             <hr className="ed-menu-sep" />
@@ -882,7 +882,7 @@ export function Editor() {
           <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => tapActive ? store.stopTapSync() : store.startTapSync()}>Tap-sync</button>
           <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => store.undo()} disabled={!store.canUndo()} title={store.undoLabel() ?? 'Nothing to undo'}>Undo</button>
           <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => store.redo()} disabled={!store.canRedo()} title={store.redoLabel() ?? 'Nothing to redo'}>Redo</button>
-          <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => setShowShortcuts(true)}>Keyboard shortcuts</button>
+          <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => setShowShortcuts(true)}>{translate('shortcuts.aria')}</button>
           <button className="ed-mobile-action btn btn-sm btn-ghost" onClick={() => setShowPalette(true)}>Command palette</button>
         </div>
       </header>
@@ -911,7 +911,7 @@ export function Editor() {
         <span className="ed-rail-sep" />
         <button className="ed-rail-btn" aria-label="Tap-sync" aria-pressed={tapActive} title="Tap-sync (T)" onClick={() => (tapActive ? store.stopTapSync() : store.startTapSync())}><RailIcon name="sync" /></button>
         <span className="ed-rail-sep" />
-        <button className="ed-rail-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={() => setShowShortcuts(true)}><RailIcon name="help" /></button>
+        <button className="ed-rail-btn" aria-label={translate('shortcuts.aria')} title={translate('shortcuts.railTitle')} onClick={() => setShowShortcuts(true)}><RailIcon name="help" /></button>
       </nav>
 
       {/* ---------------- assets & layers ---------------- */}
@@ -1108,7 +1108,7 @@ export function Editor() {
               <button className="btn btn-sm btn-ghost" onClick={() => store.tapUndo()} disabled={tap.taps.length === 0}>Undo tap (Z)</button>
               <button className="btn btn-sm btn-ghost" onClick={() => store.tapReset()}>Reset</button>
               <button className="btn btn-sm btn-primary" onClick={() => store.applyTapTimings()} disabled={tap.taps.length === 0}>Apply timings</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => store.stopTapSync()}>Close</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => store.stopTapSync()}>{translate('common.close')}</button>
             </div>
           </div>
           <div className="ed-tap-progress">
@@ -1175,20 +1175,20 @@ export function Editor() {
       {/* ---------------- shortcuts ---------------- */}
       {showShortcuts ? (
         <div className="ed-modal-backdrop" onClick={() => setShowShortcuts(false)}>
-          <div ref={shortcutsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
-            <h2>Keyboard shortcuts</h2>
-            <p className="ed-hint">A full sync can be completed without touching the mouse. Shortcuts are ignored while a text field has focus, so editing lyrics is safe.</p>
+          <div ref={shortcutsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label={translate('shortcuts.aria')} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+            <h2>{translate('shortcuts.title')}</h2>
+            <p className="ed-hint">{translate('shortcuts.hint')}</p>
             <table className="compare">
               <tbody>
                 {SHORTCUTS.map(([key, description]) => (
                   <tr key={key}>
                     <td><span className="ed-tap-key">{key}</span></td>
-                    <td>{description}</td>
+                    <td>{translate(description)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <button className="btn btn-sm btn-ghost" onClick={() => setShowShortcuts(false)}>Close</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => setShowShortcuts(false)}>{translate('common.close')}</button>
           </div>
         </div>
       ) : null}
@@ -1204,51 +1204,51 @@ export function Editor() {
       {/* ---------------- projects ---------------- */}
       {showProjects ? (
         <div className="ed-modal-backdrop" onClick={() => setShowProjects(false)}>
-          <div ref={projectsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label="Projects" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
-            <h2>Projects</h2>
-            <p className="ed-hint">Stored in this browser, not backed up. Keep a separate copy of important cuts.</p>
-            {saveActions ?? <button className="btn btn-sm btn-primary" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>Save backup with media</button>}
+          <div ref={projectsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label={translate('projects.aria')} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+            <h2>{translate('projects.title')}</h2>
+            <p className="ed-hint">{translate('projects.sub')}</p>
+            {saveActions ?? <button className="btn btn-sm btn-primary" type="button" onClick={() => void exportPortableProject()} disabled={!!store.projectTransfer}>{translate('projects.saveBackup')}</button>}
             <button className="btn btn-sm btn-ghost" type="button" onClick={async () => {
               const granted = await requestPersistentStorage();
               store.notify({ kind: 'info', title: granted ? translate('notice.persistentStorageGranted') : translate('notice.persistentStorageNotGranted'), detail: translate('notice.keepASeparateBackupEitherWay') });
-            }}>Protect browser storage</button>
+            }}>{translate('projects.protect')}</button>
             <div style={{ display: 'grid', gap: 6, maxHeight: '40svh', overflowY: 'auto' }}>
-              {projects.length === 0 ? <p className="ed-hint">No saved projects yet.</p> : null}
+              {projects.length === 0 ? <p className="ed-hint">{translate('projects.empty')}</p> : null}
               {projects.map((p) => (
                 <div key={p.id} className="ed-row" style={{ padding: 8, border: '1px solid var(--line)', borderRadius: 4 }}>
                   <div style={{ minWidth: 0 }}>
                     <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</strong>
                     <span className="ed-hint">
-                      {p.lineCount} scenes · {p.hasAudio ? 'audio linked' : p.hasVoiceover ? 'local TTS' : 'script / code'} · {new Date(p.updatedAt).toLocaleString()}
+                      {p.lineCount} scenes · {translate(p.hasAudio ? 'projects.metaAudio' : p.hasVoiceover ? 'projects.metaTts' : 'projects.metaScript')} · {new Date(p.updatedAt).toLocaleString()}
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button className="btn btn-sm btn-ghost" disabled={!!store.projectTransfer} onClick={async () => { if (await loadStoredProject(p.id)) { setPendingProjectDeleteId(null); setShowProjects(false); } }}>Open</button>
+                    <button className="btn btn-sm btn-ghost" disabled={!!store.projectTransfer} onClick={async () => { if (await loadStoredProject(p.id)) { setPendingProjectDeleteId(null); setShowProjects(false); } }}>{translate('projects.open')}</button>
                     <button className="btn btn-sm btn-ghost" onClick={() => setPendingProjectDeleteId(current => current === p.id ? null : p.id)}>
-                      {pendingProjectDeleteId === p.id ? 'Cancel delete' : 'Delete'}
+                      {translate(pendingProjectDeleteId === p.id ? 'projects.cancelDelete' : 'projects.delete')}
                     </button>
                   </div>
                   {p.previousSavedAt ? <button className="btn btn-sm btn-ghost" type="button" style={{ gridColumn: '1 / -1', justifySelf: 'start' }}
-                    title={`Saved ${new Date(p.previousSavedAt).toLocaleString()}`} disabled={!!store.projectTransfer}
-                    onClick={async () => { if (await openRecoveryCopy(p.id)) setShowProjects(false); }}>Open previous revision as a copy</button> : null}
+                    title={translate('projects.savedAt', { date: new Date(p.previousSavedAt).toLocaleString() })} disabled={!!store.projectTransfer}
+                    onClick={async () => { if (await openRecoveryCopy(p.id)) setShowProjects(false); }}>{translate('projects.previousRevision')}</button> : null}
                   {(() => {
                     const entries = revisionEntries(revisionLog, p.id);
                     if (!entries.length) return null;
                     return (
                       <details className="ed-revision-history" style={{ gridColumn: '1 / -1' }}>
                         <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#94a3b8' }}>
-                          History · {entries.length} save{entries.length === 1 ? '' : 's'}
+                          {translate(entries.length === 1 ? 'projects.historyOne' : 'projects.historyMany', { n: entries.length })}
                         </summary>
                         <ul style={{ margin: '6px 0 0', paddingLeft: 18, listStyle: 'disc' }}>
                           {entries.map((entry, index) => (
                             <li key={`${entry.at}-${index}`} style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.7 }}>
-                              {new Date(entry.at).toLocaleString()} · {entry.scenes} scene{entry.scenes === 1 ? '' : 's'}
+                              {translate(entry.scenes === 1 ? 'projects.entryOne' : 'projects.entryMany', { date: new Date(entry.at).toLocaleString(), n: entry.scenes })}
                             </li>
                           ))}
                         </ul>
                         {p.previousSavedAt ? (
                           <p style={{ margin: '6px 0 0', fontSize: 11, color: '#94a3b8' }}>
-                            The previous revision ({new Date(p.previousSavedAt).toLocaleString()}) can be restored with “Open previous revision as a copy”.
+                            {translate('projects.restoreHint', { date: new Date(p.previousSavedAt).toLocaleString() })}
                           </p>
                         ) : null}
                       </details>
@@ -1256,8 +1256,8 @@ export function Editor() {
                   })()}
                   {pendingProjectDeleteId === p.id ? (
                     <div className="ed-banner" data-kind="warning" role="alert" style={{ gridColumn: '1 / -1', textAlign: 'left' }}>
-                      <strong>Delete “{p.title}” from this browser?</strong>
-                      <p>This removes the project and its previous revision. If it is open here, unsaved edits will also be discarded. Imported media stays in this browser.</p>
+                      <strong>{translate('projects.deleteAsk', { title: p.title })}</strong>
+                      <p>{translate('projects.deleteWarn')}</p>
                       <div className="ed-row">
                         <button className="btn btn-sm ed-btn-danger" type="button" onClick={async () => {
                           await removeStoredProject(p.id, p.revision);
@@ -1267,9 +1267,9 @@ export function Editor() {
                             store.notify({ kind: 'error', title: translate('notice.couldNotRefreshProjects'), detail: error instanceof Error ? error.message : String(error) });
                           }
                         }}>
-                          Delete permanently
+                          {translate('projects.deletePermanently')}
                         </button>
-                        <button className="btn btn-sm btn-ghost" type="button" onClick={() => setPendingProjectDeleteId(null)}>Keep project</button>
+                        <button className="btn btn-sm btn-ghost" type="button" onClick={() => setPendingProjectDeleteId(null)}>{translate('projects.keep')}</button>
                       </div>
                     </div>
                   ) : null}
@@ -1277,8 +1277,8 @@ export function Editor() {
               ))}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-sm btn-primary" disabled={!!store.projectTransfer} onClick={() => void startBlankProject()}>New project</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => setShowProjects(false)}>Close</button>
+              <button className="btn btn-sm btn-primary" disabled={!!store.projectTransfer} onClick={() => void startBlankProject()}>{translate('projects.new')}</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setShowProjects(false)}>{translate('common.close')}</button>
             </div>
           </div>
         </div>

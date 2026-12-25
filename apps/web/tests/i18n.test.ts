@@ -54,6 +54,15 @@ describe('i18n foundation', () => {
     expect(translate('notice.cuesRedistributed')).toBe('Cues redistributed');
     expect(translate('notice.linesImported', { n: 2 })).toBe('2 lines imported');
     expect(translate('notice.renderScenes', { n: 3 })).toBe('3 scenes. Undo to restore the previous styling.');
+    // Dialog bodies (batch 4) — pinned by build-draft / spec-paste / frame-review /
+    // revision-history specs:
+    expect(translate('draft.title')).toBe('Build draft');
+    expect(translate('draft.build')).toBe('Build draft');
+    expect(translate('shortcuts.aria')).toBe('Keyboard shortcuts');
+    expect(translate('frame.heading')).toBe('Export frame review');
+    expect(translate('frame.proofBtn')).toBe('Render short proof');
+    expect(translate('frame.samplesAria')).toBe('Sampled export frames');
+    expect(translate('projects.entryMany', { date: 'X', n: 3 })).toBe('X · 3 scenes');
   });
 
   it('translates and substitutes parameters in French', () => {

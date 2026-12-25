@@ -92,7 +92,7 @@ This document inventories the gaps found by auditing the codebase, the existing 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| UI translation (the audience is global; Lagos/Nigeria context included) | 🟡 | **Foundation + batches 2–3 shipped**: dependency-free locale runtime covering Create screen, guided tour, re-match dialog, workflow bar, save pill and **every `notify()` notice (238 keys EN/FR, parity- and byte-pin-tested)** — dynamic runtime errors stay English by design. Remaining: dialog bodies (Projects/shortcuts/build-draft/frame-review), panel copy, command-palette titles; RTL needs a logical-properties sweep. |
+| UI translation (the audience is global; Lagos/Nigeria context included) | 🟡 | **Foundation + batches 2–4 shipped**: dependency-free locale runtime covering Create screen, guided tour, re-match dialog, workflow bar, save pill, every `notify()` notice and the Projects / keyboard-shortcuts / build-draft / frame-review dialog bodies (**386 keys EN/FR, parity- and byte-pin-tested)** — dynamic runtime errors stay English by design. Remaining: panel copy, command-palette titles, export UI; RTL needs a logical-properties sweep. |
 | Right-to-left layout | 🟡 | Depends on i18n; tokens are physical (left/right) and would need logical properties. |
 | Caption/subtitle translation | ⚪ → 🟡 | Core stores `translation` per line already; a translation entry flow could build on it. |
 

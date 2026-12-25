@@ -12,6 +12,8 @@ import { prepareFrameReview } from '../../media/session';
 import { useEditor } from '../../state/store';
 import { useDeliveryPlan } from './useDeliveryPlan';
 import { useDialogFocus } from './dialogFocus';
+import { translate, type MessageKey } from '../../core/i18n/i18n';
+import { useT } from '../useT';
 
 type Prepared = Awaited<ReturnType<typeof prepareFrameReview>>;
 
@@ -35,11 +37,11 @@ function SampleTile({ review, output, sample, selected, onSelect }: {
   }, [review, timeUs, width, height]);
   return (
     <button type="button" className="ed-frame-sample" aria-pressed={selected}
-      aria-label={`${sample.label}, frame ${sample.frame} at ${seconds(timeUs)} seconds${noteCount ? `, ${noteCount} review ${noteCount === 1 ? 'note' : 'notes'}` : ''}`}
+      aria-label={`${translate('frame.tileAria', { label: sample.label, frame: sample.frame, time: seconds(timeUs) })}${noteCount ? translate(noteCount === 1 ? 'frame.tileNoteOne' : 'frame.tileNoteMany', { n: noteCount }) : ''}`}
       onClick={onSelect}>
       <canvas ref={ref} width={width} height={height} aria-hidden="true" />
       <span>{sample.label} <strong>#{sample.frame}</strong></span>
-      <small>{seconds(timeUs)} s{noteCount ? ` · ${noteCount} ⚠` : ''}</small>
+      <small>{translate('frame.tileSeconds', { time: seconds(timeUs) })}{noteCount ? translate('frame.tileWarn', { n: noteCount }) : ''}</small>
     </button>
   );
 }
@@ -53,6 +55,7 @@ export function FrameReviewDialog({ project, output, initialTimeUs, canProof, on
   onShowFrame: (timeUs: number) => void;
   onProof: (plan: DeliveryPlan, separateWav: boolean) => void;
 }) {
+  const t = useT();
   const errors = useMemo(() => validateFrameOutput(output), [output]);
   const count = errors.length ? 0 : outputFrameCount(output);
   const timelineUs = useMemo(() => projectTimelineDurationUs(project), [project]);
@@ -149,77 +152,77 @@ export function FrameReviewDialog({ project, output, initialTimeUs, canProof, on
         }}>
         <header className="ed-crop-dialog-head">
           <div>
-            <h2 id="ed-frame-heading">Export frame review</h2>
-            <p id="ed-frame-description">Inspect the applied cut on the export range’s frame grid. No guides, timing heat, or edits to the project.</p>
+            <h2 id="ed-frame-heading">{t('frame.heading')}</h2>
+            <p id="ed-frame-description">{t('frame.desc')}</p>
           </div>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>Close</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>{t('common.close')}</button>
         </header>
 
         {errors.length ? <div className="ed-banner" data-kind="warning">
-          <h3>Check your Export settings</h3>
+          <h3>{t('frame.checkExport')}</h3>
           <ul>{errors.map(error => <li key={error}>{error}</li>)}</ul>
         </div> : null}
-        {!review && count > 0 && !prepareError ? <p role="status" className="ed-hint">Preparing local artwork and fonts…</p> : null}
+        {!review && count > 0 && !prepareError ? <p role="status" className="ed-hint">{t('frame.preparing')}</p> : null}
         {prepareError && <p className="ed-banner" data-kind="error" role="alert">{prepareError}</p>}
         {review && count > 0 ? <>
           <div className="ed-frame-workspace">
             <div className="ed-frame-monitor">
-              <canvas ref={canvas} width={preview.width} height={preview.height} role="img" aria-label={`Export preview of frame ${frame}`} />
+              <canvas ref={canvas} width={preview.width} height={preview.height} role="img" aria-label={t('frame.previewAria', { frame })} />
             </div>
             <div className="ed-frame-controls">
               <div ref={selection} className="ed-frame-readout" tabIndex={-1} aria-live="polite">
-                <strong>Frame #{frame} <small>of {count} · zero-based</small></strong>
-                <span className="mono">{seconds(timeUs)} s cut time</span>
+                <strong>{t('frame.frameN', { frame })} <small>{t('frame.ofCount', { count })}</small></strong>
+                <span className="mono">{t('frame.cutTime', { time: seconds(timeUs) })}</span>
               </div>
-              <p className="ed-hint">{output.width} × {output.height} · {output.fps} fps<br />Range {seconds(output.rangeStartUs)}–{seconds(output.rangeEndUs)} s</p>
+              <p className="ed-hint">{t('frame.outputSpec', { width: output.width, height: output.height, fps: output.fps })}<br />{t('frame.rangeSpec', { start: seconds(output.rangeStartUs), end: seconds(output.rangeEndUs) })}</p>
               <div className="ed-frame-actions">
-                <button className="btn btn-sm btn-ghost" type="button" disabled={frame === 0} onClick={() => chooseFrame(frame - 1)}>Previous frame</button>
-                <button className="btn btn-sm btn-ghost" type="button" disabled={frame === count - 1} onClick={() => chooseFrame(frame + 1)}>Next frame</button>
+                <button className="btn btn-sm btn-ghost" type="button" disabled={frame === 0} onClick={() => chooseFrame(frame - 1)}>{t('frame.previous')}</button>
+                <button className="btn btn-sm btn-ghost" type="button" disabled={frame === count - 1} onClick={() => chooseFrame(frame + 1)}>{t('frame.next')}</button>
               </div>
               <input className="ed-scrub ed-frame-slider" type="range" min={0} max={Math.max(1, count - 1)} step={1} value={frame}
-                aria-label="Review frame slider" aria-valuetext={`Frame ${frame} at ${seconds(timeUs)} seconds`} disabled={count < 2}
+                aria-label={t('frame.sliderAria')} aria-valuetext={t('frame.sliderValue', { frame, time: seconds(timeUs) })} disabled={count < 2}
                 onChange={event => chooseFrame(Number(event.target.value))} />
               <form className="ed-frame-go" onSubmit={event => {
                 event.preventDefault();
                 if (frameEntry !== null && frameEntry !== '') chooseFrame(Number(frameEntry));
               }}>
                 <label className="ed-field">
-                  <span className="ed-panel-label">Frame index</span>
+                  <span className="ed-panel-label">{t('frame.frameIndex')}</span>
                   <input className="ed-input" type="number" min={0} max={count - 1} step={1} value={frameEntry ?? frame}
                     onChange={event => setFrameEntry(event.target.value)} />
                 </label>
-                <button type="submit" className="btn btn-sm btn-ghost">Go to frame</button>
+                <button type="submit" className="btn btn-sm btn-ghost">{t('frame.goTo')}</button>
               </form>
               {inspection && <div className="ed-frame-inspection">
                 <span className="ed-panel-label">{inspection.section}</span>
                 {inspection.text && <p>{inspection.text}</p>}
                 {inspection.warnings.length > 0 && <ul>{inspection.warnings.map(note => <li key={note}>{note}</li>)}</ul>}
               </div>}
-              {hasBars && <p className="ed-hint">The output has black bars to fit the composition without cropping.</p>}
+              {hasBars && <p className="ed-hint">{t('frame.hasBars')}</p>}
               {paintError && <p role="alert" className="ed-banner" data-kind="error">{paintError}</p>}
               <div className="ed-frame-actions">
                 <button className="btn btn-sm btn-primary" type="button" disabled={!!download || !!paintError}
-                  onClick={() => void savePng('still')}>{download === 'still' ? 'Saving frame…' : 'Download frame PNG'}</button>
-                <button className="btn btn-sm btn-ghost" type="button" disabled={beyondTimeline} onClick={() => onShowFrame(timeUs)}>Show on timeline</button>
+                  onClick={() => void savePng('still')}>{t(download === 'still' ? 'frame.savingFrame' : 'frame.downloadFrame')}</button>
+                <button className="btn btn-sm btn-ghost" type="button" disabled={beyondTimeline} onClick={() => onShowFrame(timeUs)}>{t('frame.showOnTimeline')}</button>
               </div>
-              {beyondTimeline && <p className="ed-hint">This frame is in the export tail beyond the editor timeline.</p>}
+              {beyondTimeline && <p className="ed-hint">{t('frame.tailHint')}</p>}
               <div className="ed-frame-proof">
                 <button className="btn btn-sm btn-ghost" type="button" disabled={!canProof || !delivery?.plan || (wantsWav && !allowWav) || !!download || !!paintError}
-                  onClick={() => { if (delivery?.plan) onProof(delivery.plan, allowWav); }}>Render short proof</button>
+                  onClick={() => { if (delivery?.plan) onProof(delivery.plan, allowWav); }}>{t('frame.proofBtn')}</button>
                 <p className="ed-hint">{canProof && proof
-                  ? `Render up to ${PROOF_MAX_SECONDS} s from this frame (${proof.frameCount} frames). Uses your output settings and audio mix without changing the range.`
-                  : 'Proof uses MP4 export. Check encoder support, media and settings in Export. PNGs need no video encoder.'}</p>
-                {delivery?.plan ? <p className="ed-hint">Planned proof: {delivery.plan.format}</p> : delivery?.error ? <p className="ed-hint">{delivery.error}</p> : null}
-                {wantsWav && <label className="ed-row"><input type="checkbox" checked={allowWav} onChange={e => setWavConsent(e.target.checked ? delivery : null)} /> Allow a separate WAV</label>}
+                  ? t('frame.proofReady', { max: PROOF_MAX_SECONDS, n: proof.frameCount })
+                  : t('frame.proofFallback')}</p>
+                {delivery?.plan ? <p className="ed-hint">{t('frame.plannedProof', { format: delivery.plan.format })}</p> : delivery?.error ? <p className="ed-hint">{delivery.error}</p> : null}
+                {wantsWav && <label className="ed-row"><input type="checkbox" checked={allowWav} onChange={e => setWavConsent(e.target.checked ? delivery : null)} /> {t('frame.allowWav')}</label>}
               </div>
             </div>
           </div>
           <div className="ed-frame-sheet-head">
-            <div><h3>Contact sheet</h3><p className="ed-hint">Sampled frames across the range. Choose a tile to inspect it; this is not an exhaustive layout check.</p></div>
+            <div><h3>{t('frame.contactSheet')}</h3><p className="ed-hint">{t('frame.contactSheetHint')}</p></div>
             <button className="btn btn-sm btn-ghost" type="button" disabled={!!download || samples.length === 0}
-              onClick={() => void savePng('sheet')}>{download === 'sheet' ? 'Saving contact sheet…' : 'Download contact sheet PNG'}</button>
+              onClick={() => void savePng('sheet')}>{t(download === 'sheet' ? 'frame.savingSheet' : 'frame.downloadSheet')}</button>
           </div>
-          <div className="ed-frame-samples" role="group" aria-label="Sampled export frames">
+          <div className="ed-frame-samples" role="group" aria-label={t('frame.samplesAria')}>
             {samples.map(sample => <SampleTile key={sample.frame} review={review} output={output} sample={sample} selected={sample.frame === frame}
               onSelect={() => { chooseFrame(sample.frame); selection.current?.focus(); }} />)}
           </div>
