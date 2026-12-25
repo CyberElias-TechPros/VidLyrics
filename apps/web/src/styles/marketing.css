@@ -335,7 +335,7 @@
   max-width: 80ch;
   margin: var(--sp-5) 0 0;
   padding: var(--sp-4);
-  border-left: 2px solid var(--amber);
+  border-inline-start: 2px solid var(--amber);
   background: color-mix(in srgb, var(--ink-800) 65%, transparent);
   color: var(--text-dim);
   line-height: 1.65;

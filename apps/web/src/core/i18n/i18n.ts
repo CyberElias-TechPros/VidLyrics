@@ -18,6 +18,10 @@ export type Locale = 'en' | 'fr';
 export const LOCALES: readonly Locale[] = ['en', 'fr'];
 export const LOCALE_LABELS: Record<Locale, string> = { en: 'English', fr: 'Français' };
 
+/** Writing direction for each locale — drives the document `dir` attribute. */
+export type Direction = 'ltr' | 'rtl';
+export const DIRECTIONS: Record<Locale, Direction> = { en: 'ltr', fr: 'ltr' };
+
 const DICTS: Record<Locale, Record<MessageKey, string>> = { en, fr };
 const STORAGE_KEY = 'vidlyrics.locale.v1';
 
@@ -47,6 +51,7 @@ export function setLocale(locale: Locale): void {
   } catch {
     // Storage blocked — the locale still applies for this session.
   }
+  applyDocumentAttributes(locale);
   for (const listener of [...listeners]) listener();
 }
 
@@ -54,6 +59,15 @@ export function setLocale(locale: Locale): void {
 export function subscribeLocale(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+/** Sync the document's `lang` and `dir` attributes to the active locale. */
+export function applyDocumentAttributes(locale: Locale = current): void {
+  if (typeof document === 'undefined') return;
+  const dir = DIRECTIONS[locale];
+  const root = document.documentElement;
+  root.setAttribute('lang', locale);
+  root.setAttribute('dir', dir);
 }
 
 /** Translate a catalogue key in the active locale, substituting `{param}` slots. */
@@ -67,3 +81,6 @@ export function translate(key: MessageKey, params?: Record<string, string | numb
   }
   return text;
 }
+
+// Sync the document's lang/dir to the detected locale on first load.
+applyDocumentAttributes();

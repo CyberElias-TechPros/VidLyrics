@@ -89,7 +89,7 @@ button, input, textarea, select {
 
 .skip-link {
   position: absolute;
-  left: var(--sp-4);
+  inset-inline-start: var(--sp-4);
   top: -100px;
   z-index: 100;
   background: var(--amber);
