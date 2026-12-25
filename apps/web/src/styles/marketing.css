@@ -463,7 +463,7 @@
   margin-top: var(--sp-6);
 }
 .compare th, .compare td {
-  text-align: left;
+  text-align: start;
   padding: var(--sp-3) var(--sp-4);
   border-bottom: 1px solid var(--line);
   vertical-align: top;
