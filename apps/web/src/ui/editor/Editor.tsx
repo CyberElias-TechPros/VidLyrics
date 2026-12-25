@@ -1237,7 +1237,7 @@ export function Editor() {
                         <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#94a3b8' }}>
                           {translate(entries.length === 1 ? 'projects.historyOne' : 'projects.historyMany', { n: entries.length })}
                         </summary>
-                        <ul style={{ margin: '6px 0 0', paddingLeft: 18, listStyle: 'disc' }}>
+                        <ul style={{ margin: '6px 0 0', paddingInlineStart: 18, listStyle: 'disc' }}>
                           {entries.map((entry, index) => (
                             <li key={`${entry.at}-${index}`} style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.7 }}>
                               {translate(entry.scenes === 1 ? 'projects.entryOne' : 'projects.entryMany', { date: new Date(entry.at).toLocaleString(), n: entry.scenes })}

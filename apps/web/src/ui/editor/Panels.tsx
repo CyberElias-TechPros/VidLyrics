@@ -1253,7 +1253,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
                 title={translate('panels.lyrics.jumpPlayhead')}
                 onClick={() => selectScene(line)}
               >
-                {showHeat ? <i className="ed-conf-dot" data-conf={conf} style={{ display: 'inline-block', marginRight: 4 }} /> : null}
+                {showHeat ? <i className="ed-conf-dot" data-conf={conf} style={{ display: 'inline-block', marginInlineEnd: 4 }} /> : null}
                 {formatClock(line.start)}
               </button>
               <input
@@ -2145,7 +2145,7 @@ export function ExportPanel({ blocker, trackLoading, effectiveExport, errors, on
       {errors.length > 0 ? (
         <div className="ed-banner" data-kind="error">
           <h3>{translate('panels.export.settingsAdjust')}</h3>
-          <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--text-dim)', fontSize: '0.78rem' }}>
+          <ul style={{ margin: 0, paddingInlineStart: 18, color: 'var(--text-dim)', fontSize: '0.78rem' }}>
             {errors.map((e) => (
               <li key={e}>{e}</li>
             ))}
