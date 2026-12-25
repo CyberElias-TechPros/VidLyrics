@@ -282,7 +282,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
           </button>
           <button
             className="btn btn-sm btn-ghost"
-            title="Restyle this project through the local rules engine — no network, fully undoable"
+            title={translate('code.restyleTitle')}
             onClick={runDirector}
           >
             ✨ Auto-direct
@@ -357,7 +357,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
           value={code}
           onChange={(e) => onCodeChange(e.target.value)}
           onKeyDown={onKeyDown}
-          aria-label="Declarative video JSON specification"
+          aria-label={translate('code.specAria')}
           aria-invalid={issues.length > 0}
         />
 
@@ -380,7 +380,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
             type="button"
             className="btn btn-sm btn-primary"
             onClick={() => compileAndApply(code, { notifyOnSuccess: true })}
-            title="Compile spec onto canvas and timeline (Ctrl/⌘ + Enter)"
+            title={translate('code.compileTitle')}
           >
             Apply spec
           </button>

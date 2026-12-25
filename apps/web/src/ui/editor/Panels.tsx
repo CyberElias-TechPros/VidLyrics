@@ -1266,7 +1266,7 @@ export function LyricsPanel({ draft, onDraftChange, jump }: {
               <span className="ed-line-tools">
                 <button
                   className="ed-icon-btn"
-                  title="Lock timing"
+                  title={translate('panels.lyrics.lockTimingTitle')}
                   aria-label={line.locked ? translate('panels.lyrics.unlockTiming') : translate('panels.lyrics.lockTiming')}
                   data-active={line.locked ? 'true' : 'false'}
                   onClick={() => store.setLineLock(line.id, !line.locked)}
@@ -1909,7 +1909,7 @@ export function DesignPanel({ onAddAudioCue }: { onAddAudioCue?: () => void } = 
         {(['dialogue', 'music', 'ambience', 'sfx'] as const).map(role => (
           <div className="ed-audio-bus" key={role}>
             <strong>{translate('panels.export.busRole', { role })}</strong>
-            <label className="ed-field">Bus gain {audioBuses[role].gain.toFixed(2)}
+            <label className="ed-field">{translate('panels.export.busGainLabel')} {audioBuses[role].gain.toFixed(2)}
               <input type="range" min="0" max="2" step="0.05" value={audioBuses[role].gain} onChange={event => store.updateAudioBus(role, { gain: Number(event.target.value) })} aria-label={translate('panels.export.busGain', { role })} />
             </label>
             <div className="ed-row">

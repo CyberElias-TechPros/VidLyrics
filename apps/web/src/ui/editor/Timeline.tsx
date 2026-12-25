@@ -7,6 +7,7 @@ import { formatClock, usFromMs, usToMs, type Microseconds } from '../../core/tim
 import type { AudioCue, Line } from '../../core/types';
 import { getEffectDefinition } from '../../core/render/effects/registry';
 import { moveLineBlock, setLineTime } from './commands';
+import { translate } from '../../core/i18n/i18n';
 
 /**
  * Timeline.
@@ -319,7 +320,7 @@ export function Timeline() {
           step={2}
           value={zoom}
           onChange={(e) => setZoom(Number(e.target.value))}
-          aria-label="Timeline zoom, pixels per second"
+          aria-label={translate('timeline.zoomAria')}
           style={{ width: 120 }}
         />
         <span className="mono">{zoom}px/s</span>
@@ -424,7 +425,7 @@ export function Timeline() {
             <div
               className="ed-effect-lanes"
               role="group"
-              aria-label="Effect layers"
+              aria-label={translate('timeline.effectLayersAria')}
               style={{ position: 'relative', height: (project.design.effects ?? []).length * (trackHeight + TRACK_GAP) + 4 }}
             >
               {(project.design.effects ?? []).map((fx, index) => {

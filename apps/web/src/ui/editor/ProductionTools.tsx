@@ -26,8 +26,8 @@ export function SceneDirector() {
   if (!shots.length) return null;
   return <section className="ed-panel-section ed-generation-section" aria-label="Scene director">
     <strong>Scene director</strong><p className="ed-hint">Local, rule-based storyboard. Each scene plans three candidates: mark them draft, usable or rejected, choose the one to use, then apply without replacing words, timings, narration or artwork.</p>
-    <label className="ed-field">Visual treatment<select className="ed-select" value={family} onChange={e => setFamily(e.target.value as Treatment)}>{Object.entries(treatments).map(([key,t]) => <option key={key} value={key}>{t.name}</option>)}</select></label>
-    <label className="ed-field">Apply to<select className="ed-select" value={selected?.id ?? ''} onChange={e => setScope(e.target.value)}><option value="">All scenes</option>{shots.map((s,i) => <option key={s.id} value={s.id}>{i+1}. {s.text.slice(0,60)}</option>)}</select></label>
+    <label className="ed-field">{translate('tools.visualTreatment')}<select className="ed-select" value={family} onChange={e => setFamily(e.target.value as Treatment)}>{Object.entries(treatments).map(([key,t]) => <option key={key} value={key}>{t.name}</option>)}</select></label>
+    <label className="ed-field">{translate('tools.applyTo')}<select className="ed-select" value={selected?.id ?? ''} onChange={e => setScope(e.target.value)}><option value="">{translate('tools.allScenes')}</option>{shots.map((s,i) => <option key={s.id} value={s.id}>{i+1}. {s.text.slice(0,60)}</option>)}</select></label>
     <label><input type="checkbox" checked={still} onChange={e => setStill(e.target.checked)} /> Still background and no scene transitions</label>
     <div className="ed-generated-lines">{shown.slice(0,8).map(s => {
       const chosen = chosenCandidate(s);
@@ -100,20 +100,20 @@ function BulkTiming({ lines }: { lines: Line[] }) {
     <strong>Bulk timing</strong>
     <span className="ed-hint"> Shift, stretch or snap a range of lines in one undoable step. Locked lines are never changed — keep them outside the range.</span>
     <div className="ed-generation-controls">
-      <label className="ed-field">From line<select className="ed-select" value={String(fromIdx)} onChange={e => setFrom(Number(e.target.value))}>
+      <label className="ed-field">{translate('tools.fromLine')}<select className="ed-select" value={String(fromIdx)} onChange={e => setFrom(Number(e.target.value))}>
         {lines.map((l, i) => <option key={l.id} value={String(i)}>{optionLabel(l, i)}</option>)}
       </select></label>
-      <label className="ed-field">To line<select className="ed-select" value={String(toIdx)} onChange={e => setTo(Number(e.target.value))}>
+      <label className="ed-field">{translate('tools.toLine')}<select className="ed-select" value={String(toIdx)} onChange={e => setTo(Number(e.target.value))}>
         {lines.map((l, i) => <option key={l.id} value={String(i)}>{optionLabel(l, i)}</option>)}
       </select></label>
     </div>
     <div className="ed-generation-controls">
-      <label className="ed-field">Shift (ms)<input className="ed-input" type="number" step="50" min="-5000" max="5000" value={shiftMs} onChange={e => setShiftMs(e.target.value)} /></label>
+      <label className="ed-field">{translate('tools.shiftMs')}<input className="ed-input" type="number" step="50" min="-5000" max="5000" value={shiftMs} onChange={e => setShiftMs(e.target.value)} /></label>
       <button className="btn btn-sm btn-ghost" onClick={() => run('Shift word timings', () => {
         const delta = parse(shiftMs, 'Shift', -5000, 5000);
         return shiftLineRange(lines, fromIdx, toIdx, delta);
       })}>{translate('tools.shiftSelection')}</button>
-      <label className="ed-field">Stretch (%)<input className="ed-input" type="number" step="5" min="50" max="200" value={scalePct} onChange={e => setScalePct(e.target.value)} /></label>
+      <label className="ed-field">{translate('tools.stretchPct')}<input className="ed-input" type="number" step="5" min="50" max="200" value={scalePct} onChange={e => setScalePct(e.target.value)} /></label>
       <button className="btn btn-sm btn-ghost" onClick={() => run('Stretch timing region', () => {
         const scale = parse(scalePct, 'Stretch', 50, 200) / 100;
         return stretchLineRange(lines, fromIdx, toIdx, scale);
@@ -121,7 +121,7 @@ function BulkTiming({ lines }: { lines: Line[] }) {
     </div>
     <div className="ed-generation-controls">
       <label><input type="checkbox" checked={snapOn} onChange={e => setSnapOn(e.target.checked)} /> Snap to beat grid</label>
-      <label className="ed-field">BPM<input className="ed-input" type="number" min="60" max="200" step="1" value={bpm} disabled={!snapOn} onChange={e => setBpm(e.target.value)} /></label>
+      <label className="ed-field">{translate('tools.bpm')}<input className="ed-input" type="number" min="60" max="200" step="1" value={bpm} disabled={!snapOn} onChange={e => setBpm(e.target.value)} /></label>
       <button className="btn btn-sm btn-ghost" disabled={!snapOn} onClick={() => run('Snap timings to beat grid', () => {
         const value = parse(bpm, 'BPM', 60, 200);
         return snapLineRange(lines, fromIdx, toIdx, value);
