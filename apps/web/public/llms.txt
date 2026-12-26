@@ -28,7 +28,7 @@ happen on the user's device. There is no server-side media processing.
 
 - Manual tap-to-sync and automatic word-level alignment
 - Karaoke fill styles: solid, outline, gradient, progressive
-- 6 themes across 4 categories, 6 aspect presets (16:9, 9:16, 1:1,
+- 8 themes across 4 categories, 6 aspect presets (16:9, 9:16, 1:1,
   4:5, 4:3, custom) with platform-aware safe areas
 - 7 audio-reactive visual effects (vignette, grain, grade, RGB split,
   glitch, bloom, light leak)
@@ -41,6 +41,9 @@ happen on the user's device. There is no server-side media processing.
 - MP4 export via WebCodecs; subtitle export in 6 formats
 - AI-agent integration via MCP server and CLI (`vidlyrics-agent`)
 - Full i18n (English, French) and RTL support
+- 19 built-in templates covering ads, product, sales, music, tutorials,
+  business, news, testimonials, events, education, fitness, recipes and
+  more; plus user-defined custom templates stored locally
 
 ## Privacy
 

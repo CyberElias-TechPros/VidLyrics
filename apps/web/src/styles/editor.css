@@ -721,6 +721,14 @@
   color: var(--text-faint);
 }
 .ed-field { display: grid; gap: 4px; }
+.ed-field-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-faint);
+  text-transform: uppercase;
+}
+.ed-template-delete { justify-self: end; }
 .ed-input, .ed-select, .ed-textarea {
   background: var(--ink-700);
   border: 1px solid var(--line);

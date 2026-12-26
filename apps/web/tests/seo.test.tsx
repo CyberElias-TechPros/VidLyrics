@@ -14,8 +14,8 @@ import { GuideJsonLd } from '../src/ui/pages/GuidePage';
  */
 
 describe('VIDEO_TEMPLATES', () => {
-  it('exposes a non-empty catalogue of preset templates', () => {
-    expect(VIDEO_TEMPLATES.length).toBeGreaterThanOrEqual(6);
+  it('exposes a comprehensive catalogue of preset templates', () => {
+    expect(VIDEO_TEMPLATES.length).toBeGreaterThanOrEqual(19);
     for (const template of VIDEO_TEMPLATES) {
       expect(template.id).toBeTruthy();
       expect(template.name).toBeTruthy();
@@ -34,6 +34,33 @@ describe('VIDEO_TEMPLATES', () => {
     expect(karaoke!.spec.scenes.some((s) => s.layout === 'caption')).toBe(true);
   });
 
+  it('includes a blank starter for users who want to define their own', () => {
+    const blank = VIDEO_TEMPLATES.find((t) => t.id === 'blank-starter');
+    expect(blank).toBeDefined();
+    expect(blank!.badge).toContain('Blank');
+    expect(blank!.spec.scenes.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('covers every major content category', () => {
+    const ids = new Set(VIDEO_TEMPLATES.map((t) => t.id));
+    for (const id of [
+      'ad-promo',
+      'product-showcase',
+      'sales-pitch',
+      'music-video',
+      'how-to-tutorial',
+      'business-report',
+      'news-announcement',
+      'testimonial',
+      'event-promo',
+      'edu-explainer',
+      'fitness-workout',
+      'recipe-steps'
+    ]) {
+      expect(ids.has(id), `missing template: ${id}`).toBe(true);
+    }
+  });
+
   it('uses unique ids so each template is addressable', () => {
     const ids = VIDEO_TEMPLATES.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -41,8 +68,9 @@ describe('VIDEO_TEMPLATES', () => {
 
   it('covers distinct video types and aspect ratios', () => {
     const badges = VIDEO_TEMPLATES.map((t) => t.badge);
-    // At least one vertical and one 16:9 template, across distinct use cases.
+    // At least one vertical, one square, and 16:9 templates across use cases.
     expect(badges.some((b) => b.includes('9:16'))).toBe(true);
+    expect(badges.some((b) => b.includes('1:1'))).toBe(true);
     expect(badges.some((b) => b.includes('16:9'))).toBe(true);
   });
 });
