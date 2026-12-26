@@ -5,9 +5,12 @@ import { smoothNoise } from '../../core/render/easing';
 import { SUBTITLE_FORMATS } from '../../core/export/subtitles';
 import { EXPORT_PRESETS } from '../../core/design/tokens';
 import { THEMES } from '../../core/design/tokens';
+import { VIDEO_TEMPLATES } from '../../core/spec/templates';
 import moonbotAssetUrl from '../../../../../examples/assets/moonbot.png?url';
 import moonbotProjectUrl from '../../../../../examples/moonbot-explainer.vidlyricsproject?url';
 import { SampleStoryboardPreview } from './SampleStoryboardPreview';
+import { translate, type MessageKey } from '../../core/i18n/i18n';
+import { AdSlot, useAdsenseConfig } from '../../core/ads/adsense';
 
 /**
  * Marketing surface.
@@ -166,7 +169,7 @@ function KineticLyric({ paused }: { paused: boolean }) {
       <span className="hero-demo-time" aria-hidden="true">
         00:{String(Math.floor(index * 0.26)).padStart(2, '0')}.00
       </span>
-      <p className="hero-demo-line" aria-label="Every word lands exactly on the beat">
+      <p className="hero-demo-line" aria-label={translate('landing.demoAria')}>
         {DEMO_LINE.map((word, i) => (
           <b key={word} data-on={i < index ? 'true' : 'false'} aria-hidden="true">
             {word}
@@ -207,46 +210,26 @@ function Section({
   );
 }
 
-const OTHER_WORKFLOWS = [
-  { step: 'STORYBOARD', title: 'Build a cartoon explainer', body: 'Create timed scenes, choose backgrounds, import and reuse whole-image character or prop art, and apply the available deterministic motions. This is a sprite-based workflow today—not a rigging, lip-sync or AI animation system.' },
-  { step: 'SCRIPT', title: 'Narrate a story', body: 'Paste prose or a scene spec. Generate speech locally, time the scenes to the narration, then edit the visuals and export. No audio file or microphone is needed.' },
-  { step: 'CODE', title: 'Compose with scenes', body: 'Open a template or write a video spec. Preview the layout, motion and transitions as you edit. Export with narration or without an audio track.' }
+const OTHER_WORKFLOWS: { step: MessageKey; title: MessageKey; body: MessageKey }[] = [
+  { step: 'landing.workflow.storyboardStep', title: 'landing.workflow.storyboardTitle', body: 'landing.workflow.storyboardBody' },
+  { step: 'landing.workflow.scriptStep', title: 'landing.workflow.scriptTitle', body: 'landing.workflow.scriptBody' },
+  { step: 'landing.workflow.codeStep', title: 'landing.workflow.codeTitle', body: 'landing.workflow.codeBody' }
 ];
 
-const FAQS = [
-  {
-    q: 'Does my audio get uploaded anywhere?',
-    a: 'No. Decoding, analysis, rendering and encoding happen in this browser tab; audio, lyrics and project contents are not uploaded. Optional anonymous usage counts and same-origin model downloads may make network requests, but they do not contain your media or project content. You can verify this in your browser network panel while importing and exporting.'
-  },
-  {
-    q: 'Do I need an account?',
-    a: 'No. Projects are stored in your browser with IndexedDB, and you can export a project file to keep or move them. An account would only add friction to a workflow that never leaves your device.'
-  },
-  {
-    q: 'Where do the lyrics come from?',
-    a: 'From you. Lyrics are licensed separately from recordings, so this app never fetches, scrapes or bundles a lyrics database. You paste them, import a subtitle file, or type them in.'
-  },
-  {
-    q: 'Will MP4 export work on my device?',
-    a: 'It depends on the encoders available for your resolution, frame rate and soundtrack. The Export panel shows the actual format before rendering. Without a compatible video encoder, you can still work on the cut and save captions, stills and projects.'
-  },
-  {
-    q: 'What is tap-sync, and why is it the default recovery path?',
-    a: 'You play the track and press one key at the start of each line. It needs no model, no download and no GPU, it works without speech recognition and records the timing of each press. Whenever an automated step is unavailable or unconvincing, tap-sync is one keystroke away.'
-  },
-  {
-    q: 'How long is too long?',
-    a: 'Export speed and limits vary by device. Try a short proof first. If a long or high-resolution render struggles, use the Lightweight preset or export a shorter range.'
-  },
-  {
-    q: 'Is it really free?',
-    a: 'The entire core workflow runs on your hardware, so there is no per-video compute cost to recover. The only server is an optional edge worker that serves model files and counts anonymous events — it holds no user media.'
-  }
+const FAQS: { q: MessageKey; a: MessageKey }[] = [
+  { q: 'landing.faq.q1', a: 'landing.faq.a1' },
+  { q: 'landing.faq.q2', a: 'landing.faq.a2' },
+  { q: 'landing.faq.q3', a: 'landing.faq.a3' },
+  { q: 'landing.faq.q4', a: 'landing.faq.a4' },
+  { q: 'landing.faq.q5', a: 'landing.faq.a5' },
+  { q: 'landing.faq.q6', a: 'landing.faq.a6' },
+  { q: 'landing.faq.q7', a: 'landing.faq.a7' }
 ];
 
 export function Landing() {
   const scrolled = useScrolled(10);
   const prefersReducedMotion = usePrefersReducedMotion();
+  const adsenseConfig = useAdsenseConfig();
   const [demoPaused, setDemoPaused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuButton = useRef<HTMLButtonElement | null>(null);
@@ -278,11 +261,11 @@ export function Landing() {
   return (
     <div className="mkt">
       <a className="skip-link" href="#main">
-        Skip to content
+        {translate('landing.skipToContent')}
       </a>
 
-      <nav ref={mobileNav} className="mkt-nav" data-scrolled={scrolled ? 'true' : 'false'} data-menu-open={mobileMenuOpen ? 'true' : 'false'} aria-label="Main">
-        <Link to="/" className="mkt-brand" aria-label="VidLyrics home">
+      <nav ref={mobileNav} className="mkt-nav" data-scrolled={scrolled ? 'true' : 'false'} data-menu-open={mobileMenuOpen ? 'true' : 'false'} aria-label={translate('landing.navMain')}>
+        <Link to="/" className="mkt-brand" aria-label={translate('landing.navHome')}>
           <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
             <rect x="1" y="9" width="3" height="8" rx="1.5" fill="currentColor" opacity="0.55" />
             <rect x="6" y="5" width="3" height="16" rx="1.5" fill="currentColor" opacity="0.8" />
@@ -295,26 +278,26 @@ export function Landing() {
           </span>
         </Link>
         <ul className="mkt-nav-links" id="marketing-mobile-menu" onClick={() => setMobileMenuOpen(false)}>
-          <li><a href="#how">How it works</a></li>
-          <li><a href="#privacy">Privacy</a></li>
-          <li><a href="#formats">Formats</a></li>
-          <li><a href="#faq">FAQ</a></li>
-          <li><a href="/support">Support</a></li>
+          <li><a href="#how">{translate('landing.navHow')}</a></li>
+          <li><a href="#privacy">{translate('landing.navPrivacy')}</a></li>
+          <li><a href="#formats">{translate('landing.navFormats')}</a></li>
+          <li><a href="#faq">{translate('landing.navFaq')}</a></li>
+          <li><a href="/support">{translate('landing.navSupport')}</a></li>
         </ul>
         <div className="mkt-nav-actions">
           <button
             ref={mobileMenuButton}
             className="mkt-menu-toggle"
             type="button"
-            aria-label="Site navigation"
+            aria-label={translate('landing.navToggle')}
             aria-expanded={mobileMenuOpen}
             aria-controls="marketing-mobile-menu"
             onClick={() => setMobileMenuOpen(open => !open)}
           >
-            {mobileMenuOpen ? 'Close menu' : 'Menu'}
+            {translate(mobileMenuOpen ? 'landing.menuClose' : 'landing.menuOpen')}
           </button>
           <Link to="/app" className="btn btn-primary btn-sm">
-            Open the studio
+            {translate('landing.navOpenStudio')}
           </Link>
         </div>
       </nav>
@@ -326,73 +309,73 @@ export function Landing() {
           <div className="hero-vignette" aria-hidden="true" />
 
           <div>
-            <span className="hero-eyebrow">Runs entirely on your device</span>
+            <span className="hero-eyebrow">{translate('landing.heroEyebrow')}</span>
             <h1 className="hero-title">
-              <span className="ln"><span>Turn your song</span></span>
-              <span className="ln"><span>into a <span className="accent">lyric video.</span></span></span>
+              <span className="ln"><span>{translate('landing.heroLine1')}</span></span>
+              <span className="ln"><span>{translate('landing.heroLine2a')} <span className="accent">{translate('landing.heroLine2b')}</span></span></span>
             </h1>
             <p className="hero-sub">
-              Bring your track and lyrics. Tap along, fix individual words on the timeline, and export a karaoke video. Your song stays on this device.
+              {translate('landing.heroSub')}
             </p>
             <div className="hero-cta">
               <Link to="/app" className="btn btn-primary btn-lg">
-                Make a lyric video
+                {translate('landing.heroCtaPrimary')}
               </Link>
-              <Link to="/app?demo=song" className="btn btn-ghost btn-lg">Try a song demo</Link>
+              <Link to="/app?demo=song" className="btn btn-ghost btn-lg">{translate('landing.heroCtaDemo')}</Link>
             </div>
 
             <div className="hero-proof">
-              <span><strong>100%</strong> client-side</span>
-              <span><strong>0</strong> files uploaded</span>
-              <span><strong>Word timing you can edit</strong></span>
-              <span><strong>Video + captions</strong></span>
+              <span><strong>100%</strong> {translate('landing.proofClientSide')}</span>
+              <span><strong>0</strong> {translate('landing.proofFilesUploaded')}</span>
+              <span><strong>{translate('landing.proofWordTiming')}</strong></span>
+              <span><strong>{translate('landing.proofVideoCaptions')}</strong></span>
             </div>
           </div>
 
           <div className="hero-demo-controls">
             <KineticLyric paused={demoPaused} />
             <button className="hero-demo-toggle" type="button" aria-pressed={demoPaused || prefersReducedMotion} disabled={prefersReducedMotion} onClick={() => setDemoPaused(paused => !paused)}>
-              {prefersReducedMotion ? 'Reduced motion active' : demoPaused ? 'Play animation' : 'Pause animation'}
+              {translate(prefersReducedMotion ? 'landing.demoReduced' : demoPaused ? 'landing.demoPlay' : 'landing.demoPause')}
             </button>
           </div>
         </header>
 
         <Section
           id="how"
-          eyebrow="Inside the studio"
-          title="From song to finished video."
-          lede="Hear the timing as you edit. Keep the editable project even after you export."
+          eyebrow={translate('landing.howEyebrow')}
+          title={translate('landing.howTitle')}
+          lede={translate('landing.howLede')}
         >
           <dl className="pipeline">
-            <div className="pipeline-step"><dt>01</dt><dd><h3>Bring your track</h3><p>Import a song and paste lyrics or open an LRC, SRT or text file.</p></dd></div>
-            <div className="pipeline-step"><dt>02</dt><dd><h3>Set the timing</h3><p>Tap along or start with an automatic draft. Review individual words against the waveform.</p></dd></div>
-            <div className="pipeline-step"><dt>03</dt><dd><h3>Watch and export</h3><p>Check a short proof, then render the cut or save captions. Back up the editable project with its media.</p></dd></div>
+            <div className="pipeline-step"><dt>{translate('landing.howStep1Num')}</dt><dd><h3>{translate('landing.howStep1Title')}</h3><p>{translate('landing.howStep1Body')}</p></dd></div>
+            <div className="pipeline-step"><dt>{translate('landing.howStep2Num')}</dt><dd><h3>{translate('landing.howStep2Title')}</h3><p>{translate('landing.howStep2Body')}</p></dd></div>
+            <div className="pipeline-step"><dt>{translate('landing.howStep3Num')}</dt><dd><h3>{translate('landing.howStep3Title')}</h3><p>{translate('landing.howStep3Body')}</p></dd></div>
           </dl>
-          <p><Link to="/app?demo=song" className="btn btn-primary btn-sm">Open the editable song demo</Link></p>
-          <details className="pipeline-advanced"><summary>More tools: scripts, storyboards and JSON</summary>
+          <p><Link to="/app?demo=song" className="btn btn-primary btn-sm">{translate('landing.howOpenDemo')}</Link></p>
+          <details className="pipeline-advanced"><summary>{translate('landing.howAdvancedSummary')}</summary>
           <dl className="pipeline">
             {OTHER_WORKFLOWS.map((item) => (
               <div className="pipeline-step" key={item.step}>
-                <dt>{item.step}</dt>
+                <dt>{translate(item.step)}</dt>
                 <dd>
-                  <h3>{item.title}</h3>
-                  <p>{item.body}</p>
+                  <h3>{translate(item.title)}</h3>
+                  <p>{translate(item.body)}</p>
                 </dd>
               </div>
             ))}
           </dl>
           <p className="pipeline-note">
-            Cartoon authoring currently supports timed scenes, backgrounds and whole-image sprites with simple deterministic motion. Reusable rigged characters, phoneme lip-sync, independent dialogue tracks and AI-generated artwork are not available features.
-            {' '}<Link to="/guide">Read the workflow guide</Link> or <Link to="/app">open the studio</Link>.
+            {translate('landing.howNote')}
+            {' '}<Link to="/guide">{translate('landing.howReadGuide')}</Link> or <Link to="/app">{translate('landing.howOpenStudio')}</Link>.
           </p>
           <figure className="pipeline-sample">
             <SampleStoryboardPreview />
             <figcaption>
-              <strong>Try the original CC0 Moonbot sample</strong>
-              <p>Import the artwork into your image library first, then open the project so its content-addressed image can resolve locally.</p>
+              <strong>{translate('landing.sampleTitle')}</strong>
+              <p>{translate('landing.sampleBody')}</p>
               <div>
-                <a href={moonbotAssetUrl} download="moonbot.png">Download CC0 artwork</a>
-                <a href={moonbotProjectUrl} download="moonbot-explainer.vidlyricsproject">Download sample project</a>
+                <a href={moonbotAssetUrl} download="moonbot.png">{translate('landing.sampleDownloadArtwork')}</a>
+                <a href={moonbotProjectUrl} download="moonbot-explainer.vidlyricsproject">{translate('landing.sampleDownloadProject')}</a>
               </div>
             </figcaption>
           </figure>
@@ -402,25 +385,25 @@ export function Landing() {
         <Section
           id="privacy"
           className="privacy"
-          eyebrow="Privacy by architecture"
-          title="Your audio never leaves your device — and that is verifiable, not a promise."
-          lede="Most tools that claim privacy still upload media to a queue. This one has no media pipeline to upload to, because every stage runs in your browser tab."
+          eyebrow={translate('landing.privacyEyebrow')}
+          title={translate('landing.privacyTitle')}
+          lede={translate('landing.privacyLede')}
         >
           <div className="privacy-grid">
-            {[
-              { t: 'Decoding', ok: true, d: 'AudioContext inside the tab. The bytes are read once from disk and stay in memory.' },
-              { t: 'Analysis', ok: true, d: 'Peaks, spectral envelope and beat detection run in a worker on your CPU.' },
-              { t: 'Rendering', ok: true, d: 'Canvas 2D frames, generated offline at a constant frame rate.' },
-              { t: 'Encoding', ok: true, d: 'WebCodecs on your hardware encoder. The MP4 is assembled locally.' },
-              { t: 'Storage', ok: true, d: 'IndexedDB on this device. Export a project file if you want a copy.' },
-              { t: 'Media upload', ok: false, d: 'There is no endpoint that accepts audio. Not disabled — absent.' }
-            ].map((row) => (
-              <article className="privacy-card" key={row.t}>
+            {([
+              { t: 'landing.privacy.decoding', ok: true, d: 'landing.privacy.decodingDesc' },
+              { t: 'landing.privacy.analysis', ok: true, d: 'landing.privacy.analysisDesc' },
+              { t: 'landing.privacy.rendering', ok: true, d: 'landing.privacy.renderingDesc' },
+              { t: 'landing.privacy.encoding', ok: true, d: 'landing.privacy.encodingDesc' },
+              { t: 'landing.privacy.storage', ok: true, d: 'landing.privacy.storageDesc' },
+              { t: 'landing.privacy.upload', ok: false, d: 'landing.privacy.uploadDesc' }
+            ] as { t: MessageKey; ok: boolean; d: MessageKey }[]).map((row) => (
+              <article className="privacy-card" key={translate(row.t)}>
                 <h3>
                   <span className={row.ok ? 'tick' : 'cross'} aria-hidden="true">{row.ok ? '✓' : '✕'}</span>{' '}
-                  {row.t}
+                  {translate(row.t)}
                 </h3>
-                <p>{row.d}</p>
+                <p>{translate(row.d)}</p>
               </article>
             ))}
           </div>
@@ -428,39 +411,39 @@ export function Landing() {
 
         <Section
           id="formats"
-          eyebrow="What comes out"
-          title="One project, every format you need to post it."
-          lede="The same timeline exports to video and to every subtitle format that matters. Nothing is re-timed on the way out."
+          eyebrow={translate('landing.formatsEyebrow')}
+          title={translate('landing.formatsTitle')}
+          lede={translate('landing.formatsLede')}
         >
           <table className="compare">
-            <caption className="sr-only">Export formats and aspect presets</caption>
+            <caption className="sr-only">{translate('landing.formatsCaption')}</caption>
             <thead>
               <tr>
-                <th scope="col">Output</th>
-                <th scope="col">Formats</th>
-                <th scope="col">Notes</th>
+                <th scope="col">{translate('landing.formatsColOutput')}</th>
+                <th scope="col">{translate('landing.formatsColFormats')}</th>
+                <th scope="col">{translate('landing.formatsColNotes')}</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Video</td>
-                <td>MP4</td>
-                <td>Frame-based rendering. Export shows the codecs this device can use at the chosen settings.</td>
+                <td>{translate('landing.formatsRowVideo')}</td>
+                <td>{translate('landing.formatsRowVideoFormats')}</td>
+                <td>{translate('landing.formatsRowVideoNotes')}</td>
               </tr>
               <tr>
-                <td>Lyric timings</td>
+                <td>{translate('landing.formatsRowLyrics')}</td>
                 <td>{SUBTITLE_FORMATS.filter((f) => f.id !== 'json').map((f) => f.label).join(', ')}</td>
-                <td>Enhanced LRC carries per-word timing; ASS carries karaoke fill tags.</td>
+                <td>{translate('landing.formatsRowLyricsNotes')}</td>
               </tr>
               <tr>
-                <td>Data</td>
-                <td>Timed JSON</td>
-                <td>Line and word timings, sections, confidence and instrumental regions. Declares its time unit.</td>
+                <td>{translate('landing.formatsRowData')}</td>
+                <td>{translate('landing.formatsRowDataFormats')}</td>
+                <td>{translate('landing.formatsRowDataNotes')}</td>
               </tr>
               <tr>
-                <td>Project</td>
+                <td>{translate('landing.formatsRowProject')}</td>
                 <td>.vidlyricsbundle<br />.vidlyricsproject</td>
-                <td>Portable projects include the cut and media. JSON-only projects need re-linking.</td>
+                <td>{translate('landing.formatsRowProjectNotes')}</td>
               </tr>
             </tbody>
           </table>
@@ -480,16 +463,15 @@ export function Landing() {
           </div>
 
           <p className="ed-hint" style={{ marginTop: 'var(--sp-5)', maxWidth: '62ch' }}>
-            Vertical presets reserve the space platform UI covers, so lyrics stay clear of captions and
-            buttons instead of sitting under them.
+            {translate('landing.formatsAspectsHint')}
           </p>
         </Section>
 
         <Section
           id="themes"
-          eyebrow="Art direction"
-          title="Themes with an opinion."
-          lede="Each theme is a full composition — type, colour, motion and karaoke behaviour chosen together, rather than a palette you assemble yourself."
+          eyebrow={translate('landing.themesEyebrow')}
+          title={translate('landing.themesTitle')}
+          lede={translate('landing.themesLede')}
         >
           <div className="ed-themes">
             {THEMES.map((theme) => (
@@ -508,57 +490,86 @@ export function Landing() {
           </div>
         </Section>
 
-        <Section id="faq" eyebrow="Questions" title="The things people ask before trusting a tool with their master.">
+        <Section
+          id="templates"
+          eyebrow={translate('landing.templatesEyebrow')}
+          title={translate('landing.templatesTitle')}
+          lede={translate('landing.templatesLede')}
+        >
+          <div className="ed-templates">
+            {VIDEO_TEMPLATES.map((template) => (
+              <article className="ed-template" key={template.id}>
+                <span className="ed-template-badge">{template.badge}</span>
+                <h3 className="ed-template-name">{template.name}</h3>
+                <p className="ed-template-blurb">{template.blurb}</p>
+                <Link to="/app" className="ed-template-cta">
+                  {translate('landing.templatesOpen')}
+                </Link>
+              </article>
+            ))}
+          </div>
+          <p className="ed-hint" style={{ marginTop: 'var(--sp-5)', maxWidth: '62ch' }}>
+            {translate('landing.templatesHint')}
+          </p>
+        </Section>
+
+        <Section id="faq" eyebrow={translate('landing.faqEyebrow')} title={translate('landing.faqTitle')}>
           <div className="faq">
             {FAQS.map((item) => (
               <details className="faq-item" key={item.q}>
-                <summary>{item.q}</summary>
-                <div className="faq-body">{item.a}</div>
+                <summary>{translate(item.q)}</summary>
+                <div className="faq-body">{translate(item.a)}</div>
               </details>
             ))}
           </div>
         </Section>
 
+        <AdSlot
+          slotName="landing-infeed"
+          config={adsenseConfig}
+          options={{ label: translate('ads.label') }}
+        />
+
         <section className="final">
-          <h2>Start with a script, a song or a scene.</h2>
+          <h2>{translate('landing.finalTitle')}</h2>
           <p className="section-lede" style={{ margin: '0 auto var(--sp-6)', maxWidth: '52ch' }}>
-            Try an editable demo or start with your own song. Keep your files on this device.
+            {translate('landing.finalLede')}
           </p>
           <Link to="/app" className="btn btn-primary btn-lg">
-            Open the studio
+            {translate('landing.finalOpenStudio')}
           </Link>
         </section>
       </main>
 
       <footer className="mkt-footer">
         <div>
-          <h4>Product</h4>
+          <h4>{translate('landing.footerProduct')}</h4>
           <ul>
-            <li><Link to="/app">Open the studio</Link></li>
-            <li><a href="#how">How it works</a></li>
-            <li><a href="#formats">Export formats</a></li>
+            <li><Link to="/app">{translate('landing.footerOpenStudio')}</Link></li>
+            <li><a href="#how">{translate('landing.navHow')}</a></li>
+            <li><a href="#formats">{translate('landing.footerFormats')}</a></li>
           </ul>
         </div>
         <div>
-          <h4>Resources</h4>
+          <h4>{translate('landing.footerResources')}</h4>
           <ul>
-            <li><Link to="/guide">Guide</Link></li>
-            <li><Link to="/support">Browser support</Link></li>
-            <li><Link to="/guide#keyboard">Keyboard shortcuts</Link></li>
+            <li><Link to="/guide">{translate('landing.footerGuide')}</Link></li>
+            <li><Link to="/support">{translate('landing.footerSupport')}</Link></li>
+            <li><Link to="/guide#keyboard">{translate('landing.footerShortcuts')}</Link></li>
           </ul>
         </div>
         <div>
-          <h4>Legal</h4>
+          <h4>{translate('landing.footerLegal')}</h4>
           <ul>
-            <li><Link to="/legal/terms">Terms of service</Link></li>
-            <li><Link to="/legal/privacy">Privacy</Link></li>
-            <li><Link to="/legal/takedown">Takedown policy</Link></li>
-            <li><Link to="/legal/licenses">Open-source licences</Link></li>
+            <li><Link to="/legal/terms">{translate('landing.footerTerms')}</Link></li>
+            <li><Link to="/legal/privacy">{translate('landing.footerPrivacy')}</Link></li>
+            <li><Link to="/legal/takedown">{translate('landing.footerTakedown')}</Link></li>
+            <li><Link to="/legal/licenses">{translate('landing.footerLicenses')}</Link></li>
           </ul>
         </div>
         <div className="mkt-footer-bottom">
-          <span>© {new Date().getFullYear()} Lyrics Video Studio</span>
-          <span>Processing is local. Rights in your content are yours to clear.</span>
+          <span>{translate('landing.footerCopyright', { year: new Date().getFullYear() })}</span>
+          <span>{translate('landing.footerLocal')}</span>
         </div>
       </footer>
     </div>
@@ -572,8 +583,8 @@ export function FaqJsonLd() {
     '@type': 'FAQPage',
     mainEntity: FAQS.map((f) => ({
       '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a }
+      name: translate(f.q),
+      acceptedAnswer: { '@type': 'Answer', text: translate(f.a) }
     }))
   };
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }} />;

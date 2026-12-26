@@ -13,7 +13,7 @@ export function StyleLibrary() {
   const importRef = useRef<HTMLInputElement | null>(null);
   function refresh() {
     try { setItems(readPresets(localStorage.getItem(presetStorageKey))); setError(''); }
-    catch { setError('Your style library could not be read. Stored styles have not been overwritten.'); }
+    catch { setError(translate('styles.readError')); }
   }
   function change(edit: (list: StylePreset[]) => StylePreset[]) {
     try {
@@ -26,9 +26,9 @@ export function StyleLibrary() {
   return <details className="ed-panel-section" onToggle={e => { if (e.currentTarget.open) refresh(); }}>
     <summary>My style presets</summary>
     <p className="ed-hint">Reuse typography, karaoke, motion and accent across projects on this device. Artwork, scene overrides and canvas size stay unchanged.</p>
-    <label className="ed-field">Style name<input className="ed-input" maxLength={60} value={name} onChange={e=>setName(e.target.value)} /></label>
+    <label className="ed-field">{translate('styles.styleName')}<input className="ed-input" maxLength={60} value={name} onChange={e=>setName(e.target.value)} /></label>
     <button className="btn btn-sm btn-ghost" disabled={!name.trim()} onClick={()=>{ if(change(list=>savePreset(list,name,design))) { select(name.trim()); setName(''); } }}>Save current style</button>
-    {items.length>0 && <><label className="ed-field">Saved style<select className="ed-select" value={active?.name ?? ''} onChange={e=>select(e.target.value)}><option value="">Choose a style</option>{items.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
+    {items.length>0 && <><label className="ed-field">{translate('styles.savedStyle')}<select className="ed-select" value={active?.name ?? ''} onChange={e=>select(e.target.value)}><option value="">{translate('styles.chooseStyle')}</option>{items.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
     {active && <><p className="ed-hint">{active.style.typography.fontStack} · {active.style.karaoke.mode} karaoke · {active.style.motion.enter} entry</p>
     <button className="btn btn-sm btn-primary" onClick={()=>commit(`Apply style: ${active.name}`,p=>({...p,design:applyPreset(p.design,active)}))}>Apply to project</button>
     <button className="btn btn-sm btn-ghost" onClick={()=>{ if(change(list=>list.filter(p=>p.name!==selected))) select(''); }}>Delete saved style</button>
@@ -45,14 +45,14 @@ export function StyleLibrary() {
           URL.revokeObjectURL(url);
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not export that style.'); }
       }}
-    >Share file</button></>}</>}
+    >{translate('styles.shareFile')}</button></>}</>}
     <button className="btn btn-sm btn-ghost" onClick={() => importRef.current?.click()}>Import preset file</button>
     <input
       ref={importRef}
       type="file"
       accept="application/json,.json"
       className="sr-only"
-      aria-label="Choose a preset JSON file"
+      aria-label={translate('styles.choosePresetAria')}
       onChange={async (event) => {
         const file = event.target.files?.[0];
         event.target.value = '';

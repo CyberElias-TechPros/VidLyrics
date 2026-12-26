@@ -60,9 +60,23 @@ const spritePlacementSchema = z.object({
   action: z.enum(['none', 'idle', 'walk', 'jump']).optional()
 });
 
+export const modelPlacementSchema = z.object({
+  id: z.string().min(1).max(128),
+  assetId: z.string().min(1).max(128),
+  assetName: z.string().max(512).optional(),
+  x: z.number().finite().min(0).max(1),
+  y: z.number().finite().min(0).max(1),
+  width: z.number().finite().min(0.01).max(1.5),
+  rotation: z.number().finite().min(-360).max(360),
+  opacity: z.number().finite().min(0).max(1),
+  zIndex: z.number().int().min(-1000).max(1000),
+  motion: z.enum(['none', 'orbit'])
+});
+
 export const sceneVisualSchema = z
   .object({
     sprites: z.array(spritePlacementSchema).max(32).optional(),
+    models: z.array(modelPlacementSchema).max(32).optional(),
     layout: z.enum(['caption', 'title', 'stat', 'bullets', 'quote', 'code', 'chart']).optional(),
     kicker: z.string().max(160).optional(),
     subtext: z.string().max(600).optional(),
@@ -85,6 +99,13 @@ export const sceneVisualSchema = z
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sprites', index, 'id'], message: 'Sprite IDs must be unique within a scene.' });
       }
       seen.add(sprite.id);
+    }
+    const seenModels = new Set<string>();
+    for (const [index, model] of (visual.models ?? []).entries()) {
+      if (seenModels.has(model.id)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['models', index, 'id'], message: 'Model IDs must be unique within a scene.' });
+      }
+      seenModels.add(model.id);
     }
   });
 

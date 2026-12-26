@@ -60,7 +60,7 @@ const DOCS: Record<string, { title: string; updated: string; body: React.ReactNo
   },
   privacy: {
     title: 'Privacy',
-    updated: '2026-10-08',
+    updated: '2026-12-25',
     body: (
       <>
         <p>
@@ -79,6 +79,13 @@ const DOCS: Record<string, { title: string; updated: string; body: React.ReactNo
           <li>
             Nothing during normal use. Open your browser’s network panel while importing, editing and
             exporting to confirm: the only requests are for the page itself.
+          </li>
+          <li>
+            If advertising is enabled by the operator, the Google AdSense script and ad requests are
+            sent to Google. These requests carry no audio, lyrics, filenames, project titles or
+            identifiers — only the page URL and standard browser advertising signals. Ads appear only
+            on informational pages (the landing page and the guide), never in the editor. Advertising
+            is disabled by default and can only be enabled in the deployment configuration.
           </li>
           <li>
             If anonymous usage counts are enabled, a batched counter is sent to an edge endpoint. It

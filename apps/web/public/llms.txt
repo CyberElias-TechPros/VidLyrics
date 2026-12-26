@@ -1,0 +1,61 @@
+# VidLyrics
+
+> Lyrics Video Studio — turn an audio file and your lyrics into a synced,
+> karaoke-highlighted lyric video that exports to MP4, entirely in your
+> browser. No upload, no account, no per-video cost. Audio never leaves
+> the device.
+
+## What it is
+
+VidLyrics is a browser-based lyric video composer. You supply an audio
+file and the lyrics; the app handles timing, karaoke word highlighting,
+theme/design selection, and MP4 export via WebCodecs. Every step runs
+client-side: decoding, analysis, alignment, rendering and encoding all
+happen on the user's device. There is no server-side media processing.
+
+## How it works
+
+1. **Create** — start from a song, a script, a storyboard, or a
+   Video-as-Code spec.
+2. **Timing** — tap-sync manually or auto-align with on-device Whisper;
+   word cues are timed to the audio.
+3. **Design** — pick a theme, aspect ratio, fonts, motion and effects.
+4. **Preview** — scrub the timeline, review word-level highlighting.
+5. **Export** — render a constant-frame-rate H.264 MP4 with WebCodecs,
+   plus SRT/VTT/LRC/ASS subtitles.
+
+## Key capabilities
+
+- Manual tap-to-sync and automatic word-level alignment
+- Karaoke fill styles: solid, outline, gradient, progressive
+- 8 themes across 4 categories, 6 aspect presets (16:9, 9:16, 1:1,
+  4:5, 4:3, custom) with platform-aware safe areas
+- 7 audio-reactive visual effects (vignette, grain, grade, RGB split,
+  glitch, bloom, light leak)
+- Background visualizers bound to the audio spectrum and beat grid
+- Whole-image character/prop sprites with deterministic motion
+- 2.5D particle field (sphere, heart, explosion, morph) with optional
+  WebGL2 acceleration
+- 3D GLB model placement (rendered via three.js, Canvas2D fallback)
+- On-device Piper TTS voiceovers and Whisper transcription
+- MP4 export via WebCodecs; subtitle export in 6 formats
+- AI-agent integration via MCP server and CLI (`vidlyrics-agent`)
+- Full i18n (English, French) and RTL support
+- 19 built-in templates covering ads, product, sales, music, tutorials,
+  business, news, testimonials, events, education, fitness, recipes and
+  more; plus user-defined custom templates stored locally
+
+## Privacy
+
+No accounts, no login, no server-side storage of user content. Audio
+and lyrics are processed locally and never transmitted. Anonymous,
+aggregate-only usage counts are optional and can be disabled.
+
+## Links
+
+- [Landing page](https://vidlyric.freegameplay.site/)
+- [Guide](https://vidlyric.freegameplay.site/guide)
+- [Support](https://vidlyric.freegameplay.site/support)
+- [Privacy](https://vidlyric.freegameplay.site/legal/privacy)
+- [Terms](https://vidlyric.freegameplay.site/legal/terms)
+- [Full documentation (llms-full.txt)](https://vidlyric.freegameplay.site/llms-full.txt)

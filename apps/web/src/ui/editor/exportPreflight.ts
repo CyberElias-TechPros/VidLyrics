@@ -1,12 +1,14 @@
 import type { ProductionRenderBlocker } from '../../core/project/production';
+import { translate, type MessageKey } from '../../core/i18n/i18n';
 
 /**
  * Export delivery preflight (Phase 4 of the redesign).
  *
  * Turns the render pipeline's scattered readiness signals — scenes, settings,
  * encoder probe, blockers, WAV consent — into one ordered checklist the Export
- * centre renders verbatim. Pure so every state combination is unit-testable;
- * the panel never re-derives readiness itself.
+ * centre renders verbatim. Labels are translated at call time (global locale),
+ * so re-running the pure function after a language switch refreshes every
+ * string without the panel re-deriving readiness itself.
  */
 
 export type PreflightState = 'ok' | 'warn' | 'blocked' | 'pending';
@@ -31,55 +33,55 @@ export interface PreflightInput {
   busy: boolean;
 }
 
-const BLOCKER_DETAILS: Partial<Record<ProductionRenderBlocker, string>> = {
-  NO_AUDIO_FOR_RENDER: 'Re-link the original track so playback and rendering restore.',
-  STALE_VOICEOVER: 'Narration needs updating after a scene edit.',
-  MISSING_VOICEOVER: 'The generated narration is not available in this browser.'
+const BLOCKER_DETAILS: Partial<Record<ProductionRenderBlocker, MessageKey>> = {
+  NO_AUDIO_FOR_RENDER: 'export.detail.relinkTrack',
+  STALE_VOICEOVER: 'export.detail.narrationStale',
+  MISSING_VOICEOVER: 'export.detail.narrationMissing'
 };
 
 export function exportPreflight(input: PreflightInput): PreflightItem[] {
   const items: PreflightItem[] = [];
 
   items.push(input.sceneCount > 0
-    ? { id: 'scenes', label: 'Scenes', state: 'ok', detail: `${input.sceneCount} on the timeline` }
-    : { id: 'scenes', label: 'Scenes', state: 'blocked', detail: 'Add lyrics or scenes before rendering.' });
+    ? { id: 'scenes', label: translate('export.label.scenes'), state: 'ok', detail: translate('export.detail.scenesOnTimeline', { n: input.sceneCount }) }
+    : { id: 'scenes', label: translate('export.label.scenes'), state: 'blocked', detail: translate('export.detail.noScenes') });
 
   items.push(input.settingsErrors.length === 0
-    ? { id: 'settings', label: 'Output settings', state: 'ok', detail: 'Preset and range are valid.' }
-    : { id: 'settings', label: 'Output settings', state: 'blocked', detail: input.settingsErrors[0]! });
+    ? { id: 'settings', label: translate('export.label.settings'), state: 'ok', detail: translate('export.detail.settingsValid') }
+    : { id: 'settings', label: translate('export.label.settings'), state: 'blocked', detail: input.settingsErrors[0]! });
 
   if (input.trackLoading) {
-    items.push({ id: 'encoder', label: 'Encoder', state: 'pending', detail: 'Decoding and analysing the track…' });
+    items.push({ id: 'encoder', label: translate('export.label.encoder'), state: 'pending', detail: translate('export.detail.decodingTrack') });
   } else if (!input.encoderProbed) {
-    items.push({ id: 'encoder', label: 'Encoder', state: 'pending', detail: 'Checking this browser’s codec support…' });
+    items.push({ id: 'encoder', label: translate('export.label.encoder'), state: 'pending', detail: translate('export.detail.checkingCodec') });
   } else if (input.encoderError) {
-    items.push({ id: 'encoder', label: 'Encoder', state: 'blocked', detail: input.encoderError });
+    items.push({ id: 'encoder', label: translate('export.label.encoder'), state: 'blocked', detail: input.encoderError });
   } else {
-    items.push({ id: 'encoder', label: 'Encoder', state: 'ok', detail: 'MP4 encoding available on this device.' });
+    items.push({ id: 'encoder', label: translate('export.label.encoder'), state: 'ok', detail: translate('export.detail.encoderOk') });
   }
 
   if (input.blocker && input.blocker !== 'LYRICS_EMPTY') {
     items.push({
       id: 'audio',
-      label: 'Audio & narration',
+      label: translate('export.label.audio'),
       state: 'blocked',
-      detail: BLOCKER_DETAILS[input.blocker] ?? 'This cut needs attention before rendering.'
+      detail: translate(BLOCKER_DETAILS[input.blocker] ?? 'export.detail.cutNeedsAttention')
     });
   } else if (input.sceneCount > 0) {
-    items.push({ id: 'audio', label: 'Audio & narration', state: 'ok', detail: 'Original track, layers and narration mix as configured.' });
+    items.push({ id: 'audio', label: translate('export.label.audio'), state: 'ok', detail: translate('export.detail.audioOk') });
   } else {
-    items.push({ id: 'audio', label: 'Audio & narration', state: 'pending', detail: 'Waiting for scenes.' });
+    items.push({ id: 'audio', label: translate('export.label.audio'), state: 'pending', detail: translate('export.detail.waitingScenes') });
   }
 
   if (input.wantsWav) {
     items.push(input.separateWav
-      ? { id: 'consent', label: 'WAV consent', state: 'ok', detail: 'Video-only MP4 plus separate WAV approved.' }
-      : { id: 'consent', label: 'WAV consent', state: 'blocked', detail: 'Approve the video-only MP4 + WAV fallback to render.' });
+      ? { id: 'consent', label: translate('export.label.wavConsent'), state: 'ok', detail: translate('export.detail.wavApproved') }
+      : { id: 'consent', label: translate('export.label.wavConsent'), state: 'blocked', detail: translate('export.detail.wavNeedApproval') });
   }
 
   items.push(input.busy
-    ? { id: 'render', label: 'Render', state: 'pending', detail: 'Rendering now…' }
-    : { id: 'render', label: 'Render', state: 'ok', detail: 'Ready to render.' });
+    ? { id: 'render', label: translate('export.label.render'), state: 'pending', detail: translate('export.detail.rendering') }
+    : { id: 'render', label: translate('export.label.render'), state: 'ok', detail: translate('export.detail.readyRender') });
 
   return items;
 }

@@ -89,6 +89,31 @@ describe('frame computation', () => {
     expect(JSON.stringify(frame.sprites)).toBe(JSON.stringify(computeFrameState(scene, usFromSeconds(1), measure).sprites));
   });
 
+  it('resolves 3D model placements and orbit motion deterministically from scene time', () => {
+    const project = makeProject();
+    project.lyrics.lines = [createLine('A scene with 3D models', {
+      start: usFromSeconds(1), end: usFromSeconds(5), source: 'human',
+      scene: { models: [
+        { id: 'm-orbit', assetId: 'glb-a', x: 0.5, y: 0.6, width: 0.3, rotation: 10, opacity: 0.9, zIndex: 2, motion: 'orbit' },
+        { id: 'm-static', assetId: 'glb-b', x: 0.2, y: 0.7, width: 0.2, rotation: -5, opacity: 1, zIndex: 1, motion: 'none' }
+      ] }
+    })];
+    const scene = buildScene(project, { assets: { images: new Map() } });
+    const frame = computeFrameState(scene, usFromSeconds(1), measure);
+    expect(frame.models.map(model => model.id)).toEqual(['m-static', 'm-orbit']);
+    // Sorted by zIndex: m-static (1) before m-orbit (2).
+    expect(frame.models[0]?.id).toBe('m-static');
+    expect(frame.models[1]?.id).toBe('m-orbit');
+    // Static model keeps its placement rotation; orbit adds a deterministic offset.
+    expect(frame.models[0]?.frameRotation).toBeCloseTo(-5);
+    expect(frame.models[1]?.frameRotation).toBeGreaterThan(10);
+    // Same instant yields identical output — preview and export parity.
+    expect(JSON.stringify(frame.models)).toBe(JSON.stringify(computeFrameState(scene, usFromSeconds(1), measure).models));
+    // A different instant yields a different orbit angle (motion is time-driven).
+    const later = computeFrameState(scene, usFromSeconds(2), measure);
+    expect(later.models[1]?.frameRotation).not.toBeCloseTo(frame.models[1]!.frameRotation);
+  });
+
   it('evaluates idle, walk and jump as deterministic whole-image actions', () => {
     const project = makeProject();
     const line = createLine('Action tests', {

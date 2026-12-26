@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { AdSlot, useAdsenseConfig } from '../../core/ads/adsense';
+import { translate } from '../../core/i18n/i18n';
 
 /**
  * The guide is real content, not filler.
@@ -265,13 +267,47 @@ const SECTIONS = [
   }
 ];
 
+export function GuideJsonLd() {
+  const data = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Article',
+        '@id': 'https://vidlyric.freegameplay.site/guide#article',
+        headline: 'How to make a lyric video with VidLyrics — full guide',
+        description: 'A complete guide to the VidLyrics studio: starting a project, bringing lyrics, syncing timing, designing the look, reviewing frames and exporting MP4 and subtitles — plus the recovery path for every failure mode.',
+        inLanguage: 'en',
+        about: 'Lyric video composition, karaoke timing and local MP4 export',
+        wordCount: 1500,
+        articleSection: SECTIONS.map((s) => s.title).join(', '),
+        isPartOf: {
+          '@type': 'WebSite',
+          '@id': 'https://vidlyric.freegameplay.site/#website',
+          url: 'https://vidlyric.freegameplay.site/'
+        }
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': 'https://vidlyric.freegameplay.site/guide#breadcrumb',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://vidlyric.freegameplay.site/' },
+          { '@type': 'ListItem', position: 2, name: 'Guide', item: 'https://vidlyric.freegameplay.site/guide' }
+        ]
+      }
+    ]
+  };
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }} />;
+}
+
 export function GuidePage() {
+  const adsenseConfig = useAdsenseConfig();
   useEffect(() => {
     document.title = 'Guide — Lyrics Video Studio';
   }, []);
 
   return (
     <div className="prose">
+      <GuideJsonLd />
       <p><Link to="/" style={{ fontSize: '0.8rem', color: 'var(--text-faint)' }}>← Lyrics Video Studio</Link></p>
       <h1>Guide</h1>
       <p className="updated">Everything the studio does, and what to do when it does not work</p>
@@ -285,6 +321,12 @@ export function GuidePage() {
           ))}
         </ul>
       </nav>
+
+      <AdSlot
+        slotName="guide-infeed"
+        config={adsenseConfig}
+        options={{ label: translate('ads.label') }}
+      />
 
       {SECTIONS.map((section) => (
         <section id={section.id} key={section.id}>

@@ -3,6 +3,7 @@ import { useEditor } from '../../state/store';
 import { parseVideoSpecJson, type SpecIssue } from '../../core/spec/schema';
 import { projectToVideoSpec, readProjectVoicePrefs, serialiseVideoSpec } from '../../core/spec/compiler';
 import { buildAiSpecPrompt, SCENE_SNIPPETS, VIDEO_TEMPLATES, type VideoTemplate } from '../../core/spec/templates';
+import { deleteCustomTemplate, listCustomTemplates, saveCustomTemplate, type StoredCustomTemplate } from '../../core/spec/customTemplates';
 import { directSpec } from '../../core/spec/director';
 import {
   cancelVoiceoverGeneration,
@@ -52,6 +53,11 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
   const [issues, setIssues] = useState<SpecIssue[]>(() => pendingDraft ? parseVideoSpecJson(code).issues : []);
   const [templatesOpen, setTemplatesOpen] = useState(project.lyrics.lines.length === 0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveName, setSaveName] = useState('');
+  const [saveBadge, setSaveBadge] = useState('');
+  const [saveBlurb, setSaveBlurb] = useState('');
+  const [customTemplates, setCustomTemplates] = useState<StoredCustomTemplate[]>(() => listCustomTemplates());
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -136,10 +142,54 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
     setIssues([]);
     setTemplatesOpen(false);
     void persist();
+      store.notify({
+        kind: 'success',
+        title: translate('notice.templateLoaded', { name: template.name }),
+        detail: translate('notice.templateAnimated', { n: template.spec.scenes.length })
+      });
+  };
+
+  const refreshCustomTemplates = () => setCustomTemplates(listCustomTemplates());
+
+  const openSaveTemplate = () => {
+    setSaveName(project.meta.title || 'My Template');
+    setSaveBadge('');
+    setSaveBlurb('');
+    setSaveOpen(true);
+  };
+
+  const submitSaveTemplate = () => {
+    const result = saveCustomTemplate({
+      name: saveName,
+      badge: saveBadge,
+      blurb: saveBlurb,
+      // Save the current applied spec, not an unapplied draft.
+      spec: projectToVideoSpec(useEditor.getState().project)
+    });
+    if (result.ok && result.template) {
+      refreshCustomTemplates();
+      setSaveOpen(false);
+      store.notify({
+        kind: 'success',
+        title: translate('notice.customTemplateSaved', { name: result.template.name }),
+        detail: translate('notice.customTemplateSavedDetail')
+      });
+    } else {
+      store.notify({
+        kind: 'error',
+        title: translate('notice.customTemplateSaveFailed'),
+        detail: result.error ?? translate('notice.customTemplateSaveFailed')
+      });
+    }
+  };
+
+  const removeCustomTemplate = (template: StoredCustomTemplate) => {
+    deleteCustomTemplate(template.id);
+    refreshCustomTemplates();
     store.notify({
-      kind: 'success',
-      title: translate('notice.templateLoaded', { name: template.name }),
-      detail: translate('notice.templateAnimated', { n: template.spec.scenes.length })
+      kind: 'info',
+      title: translate('notice.customTemplateDeleted', { name: template.name }),
+      detail: translate('notice.customTemplateDeletedDetail')
     });
   };
 
@@ -282,7 +332,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
           </button>
           <button
             className="btn btn-sm btn-ghost"
-            title="Restyle this project through the local rules engine — no network, fully undoable"
+            title={translate('code.restyleTitle')}
             onClick={runDirector}
           >
             ✨ Auto-direct
@@ -292,7 +342,12 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
 
       {templatesOpen ? (
         <div className="ed-panel-section">
-          <span className="ed-panel-label">Starter templates</span>
+          <div className="ed-row" style={{ justifyContent: 'space-between' }}>
+            <span className="ed-panel-label">Starter templates</span>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={openSaveTemplate}>
+              {translate('code.saveAsTemplate')}
+            </button>
+          </div>
           <div className="ed-template-list">
             {VIDEO_TEMPLATES.map((tpl) => (
               <button
@@ -308,6 +363,72 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
                 <span className="ed-hint">{tpl.blurb}</span>
               </button>
             ))}
+          </div>
+
+          {customTemplates.length > 0 ? (
+            <>
+              <span className="ed-panel-label" style={{ marginTop: 'var(--sp-4)' }}>{translate('code.myTemplates')}</span>
+              <div className="ed-template-list">
+                {customTemplates.map((tpl) => (
+                  <div className="ed-template-card" key={tpl.id} style={{ display: 'grid', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="ed-template-card-load"
+                      onClick={() => loadTemplate(tpl)}
+                      style={{ textAlign: 'start', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit' }}
+                    >
+                      <div className="ed-row">
+                        <strong>{tpl.name}</strong>
+                        <span className="ed-template-badge mono">{tpl.badge}</span>
+                      </div>
+                      <span className="ed-hint">{tpl.blurb}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost ed-template-delete"
+                      onClick={() => removeCustomTemplate(tpl)}
+                    >
+                      {translate('code.deleteTemplate')}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {saveOpen ? (
+        <div className="ed-modal-backdrop" onClick={() => setSaveOpen(false)}>
+          <div className="ed-modal" role="dialog" aria-modal="true" aria-label={translate('code.saveAsTemplateAria')} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+            <h2>{translate('code.saveAsTemplateTitle')}</h2>
+            <p className="ed-hint">{translate('code.saveAsTemplateHint')}</p>
+            <label className="ed-field-label">{translate('code.templateName')}</label>
+            <input
+              className="ed-input"
+              value={saveName}
+              onChange={(e) => setSaveName(e.target.value)}
+              autoFocus
+            />
+            <label className="ed-field-label" style={{ marginTop: 'var(--sp-3)' }}>{translate('code.templateBadge')}</label>
+            <input
+              className="ed-input"
+              value={saveBadge}
+              onChange={(e) => setSaveBadge(e.target.value)}
+              placeholder={translate('code.templateBadgePlaceholder')}
+            />
+            <label className="ed-field-label" style={{ marginTop: 'var(--sp-3)' }}>{translate('code.templateBlurb')}</label>
+            <textarea
+              className="ed-input"
+              value={saveBlurb}
+              onChange={(e) => setSaveBlurb(e.target.value)}
+              rows={2}
+              placeholder={translate('code.templateBlurbPlaceholder')}
+            />
+            <div className="ed-help-actions" style={{ marginTop: 'var(--sp-4)' }}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSaveOpen(false)}>{translate('common.cancel')}</button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={submitSaveTemplate}>{translate('code.saveTemplate')}</button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -357,7 +478,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
           value={code}
           onChange={(e) => onCodeChange(e.target.value)}
           onKeyDown={onKeyDown}
-          aria-label="Declarative video JSON specification"
+          aria-label={translate('code.specAria')}
           aria-invalid={issues.length > 0}
         />
 
@@ -380,7 +501,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
             type="button"
             className="btn btn-sm btn-primary"
             onClick={() => compileAndApply(code, { notifyOnSuccess: true })}
-            title="Compile spec onto canvas and timeline (Ctrl/⌘ + Enter)"
+            title={translate('code.compileTitle')}
           >
             Apply spec
           </button>
@@ -388,7 +509,7 @@ export function CodePanel({ draft, onDraftChange, liveSync, onLiveSyncChange }: 
             if (debounceRef.current) clearTimeout(debounceRef.current);
             onDraftChange(undefined);
             setIssues([]);
-          }}>Discard draft</button> : null}
+          }}>{translate('code.discardDraft')}</button> : null}
           <button type="button" className="btn btn-sm btn-ghost" onClick={formatCode}>
             Format
           </button>

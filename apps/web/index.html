@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" dir="ltr" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -31,9 +31,13 @@
 
     <meta name="theme-color" content="#05060a" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="application-name" content="Lyrics Video Studio" />
+    <meta name="apple-mobile-web-app-title" content="VidLyrics" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="llms" href="/llms.txt" />
+    <link rel="llms-full" href="/llms-full.txt" />
 
     <!--
       COOP/COEP are load-bearing but CANNOT be set from a <meta> tag — browsers
@@ -53,23 +57,107 @@
             "@id": "https://vidlyric.freegameplay.site/#website",
             "url": "https://vidlyric.freegameplay.site/",
             "name": "Lyrics Video Studio",
-            "inLanguage": "en"
+            "alternateName": "VidLyrics",
+            "description": "Turn an audio file and your lyrics into a synced, karaoke-highlighted lyric video that exports to MP4, entirely in your browser. No upload, no account, no per-video cost.",
+            "inLanguage": "en",
+            "publisher": {
+              "@type": "Organization",
+              "@id": "https://vidlyric.freegameplay.site/#org",
+              "name": "VidLyrics",
+              "url": "https://vidlyric.freegameplay.site/",
+              "logo": "https://vidlyric.freegameplay.site/og.png"
+            },
+            "sitelinks": [
+              { "@type": "WebSite", "name": "Guide", "url": "https://vidlyric.freegameplay.site/guide" },
+              { "@type": "WebSite", "name": "Support", "url": "https://vidlyric.freegameplay.site/support" },
+              { "@type": "WebSite", "name": "Start the studio", "url": "https://vidlyric.freegameplay.site/app" }
+            ]
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://vidlyric.freegameplay.site/#org",
+            "name": "VidLyrics",
+            "url": "https://vidlyric.freegameplay.site/",
+            "logo": "https://vidlyric.freegameplay.site/og.png",
+            "sameAs": [
+              "https://github.com/CyberElias-TechPros/VidLyrics"
+            ],
+            "description": "Builds Lyrics Video Studio — a browser-based, fully client-side lyric video composer and MP4 exporter."
           },
           {
             "@type": "SoftwareApplication",
             "@id": "https://vidlyric.freegameplay.site/#app",
             "name": "Lyrics Video Studio",
+            "alternateName": "VidLyrics",
             "url": "https://vidlyric.freegameplay.site/",
+            "downloadUrl": "https://vidlyric.freegameplay.site/app",
             "applicationCategory": "MultimediaApplication",
+            "applicationSubType": "LyricVideoEditor",
             "operatingSystem": "Any modern browser (Chrome, Edge, Opera, Safari, Firefox)",
-            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "softwareVersion": "1.0",
+            "audience": { "@type": "Audience", "audienceType": "Music creators, lyric video producers, podcasters" },
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "Free; runs entirely in the browser with no per-video cost." },
             "featureList": [
               "Manual tap-to-sync lyric timing",
-              "Karaoke word highlighting",
+              "Automatic on-device Whisper word-level alignment",
+              "Karaoke word highlighting (solid, outline, gradient, progressive)",
               "MP4 export via WebCodecs",
-              "LRC, SRT, VTT and ASS subtitle export",
-              "9:16, 1:1, 4:5 and 16:9 aspect presets",
-              "Fully client-side audio processing"
+              "LRC, SRT, VTT, ASS, TXT and timed JSON subtitle export",
+              "9:16, 1:1, 4:5, 16:9, 4:3 and custom aspect presets",
+              "6 themes across 4 categories with platform-aware safe areas",
+              "Audio-reactive visual effects (vignette, grain, grade, RGB split, glitch, bloom, light leak)",
+              "3D GLB model placement",
+              "On-device Piper TTS voiceovers",
+              "Fully client-side audio processing — audio never leaves the device",
+              "AI-agent integration via MCP server and CLI",
+              "English and French interface with RTL support"
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "@id": "https://vidlyric.freegameplay.site/#howto",
+            "name": "How to make a lyric video in your browser",
+            "description": "Create a synced, karaoke-highlighted lyric video from an audio file and lyrics, all on your device.",
+            "totalTime": "PT10M",
+            "steps": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Create a project",
+                "text": "Open the studio and start from Music, Script, Storyboard or Video-as-Code. Import an audio file or paste your lyrics."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Sync your lyrics",
+                "text": "Tap-sync each line during playback, or run automatic on-device Whisper alignment for word-level timing."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Design the look",
+                "text": "Pick a theme, aspect ratio, fonts, karaoke fill style and audio-reactive effects to match your music."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 4,
+                "name": "Preview the video",
+                "text": "Scrub the timeline to review word-level karaoke highlighting and check the composition."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 5,
+                "name": "Export MP4 and subtitles",
+                "text": "Render a constant-frame-rate H.264 MP4 with WebCodecs, and export subtitles in LRC, SRT, VTT, ASS, TXT or JSON."
+              }
+            ]
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://vidlyric.freegameplay.site/#breadcrumb",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://vidlyric.freegameplay.site/" },
+              { "@type": "ListItem", "position": 2, "name": "Studio", "item": "https://vidlyric.freegameplay.site/app" }
             ]
           }
         ]

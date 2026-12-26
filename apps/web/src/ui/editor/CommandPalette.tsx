@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { searchCommands, groupCommands, type CommandDef } from './commandRegistry';
 import { useDialogFocus } from './dialogFocus';
+import { useT } from '../useT';
 
 /**
  * The studio command palette (Ctrl/⌘ + K).
@@ -14,6 +15,7 @@ export function CommandPalette({ commands, onClose }: {
   commands: CommandDef[];
   onClose: () => void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -45,7 +47,7 @@ export function CommandPalette({ commands, onClose }: {
         className="ed-modal ed-palette"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t('palette.aria')}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
@@ -61,21 +63,21 @@ export function CommandPalette({ commands, onClose }: {
           }
         }}
       >
-        <label className="sr-only" htmlFor="ed-palette-input">Search commands</label>
+        <label className="sr-only" htmlFor="ed-palette-input">{t('palette.searchLabel')}</label>
         <input
           ref={inputRef}
           id="ed-palette-input"
           className="ed-input ed-palette-input"
           type="text"
-          placeholder="Search actions… (e.g. export, tap-sync, aspect ratio)"
+          placeholder={t('palette.searchPlaceholder')}
           value={query}
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <div className="ed-palette-list" ref={listRef} role="listbox" aria-label="Commands">
+        <div className="ed-palette-list" ref={listRef} role="listbox" aria-label={t('palette.group')}>
           {flat.length === 0 ? (
-            <p className="ed-hint ed-palette-empty">No commands match “{query}”. Try a feature name like “subtitles” or “storyboard”.</p>
+            <p className="ed-hint ed-palette-empty">{t('palette.empty', { query })}</p>
           ) : null}
           {grouped.map((entry) => (
             <div key={entry.group} className="ed-palette-group" role="group" aria-label={entry.group}>
@@ -103,8 +105,8 @@ export function CommandPalette({ commands, onClose }: {
           ))}
         </div>
         <p className="ed-hint ed-palette-foot">
-          <span className="ed-tap-key">↑</span><span className="ed-tap-key">↓</span> navigate ·
-          <span className="ed-tap-key">Enter</span> run · <span className="ed-tap-key">Esc</span> close
+          <span className="ed-tap-key">↑</span><span className="ed-tap-key">↓</span> {t('palette.navigate')} ·
+          <span className="ed-tap-key">Enter</span> {t('palette.run')} · <span className="ed-tap-key">Esc</span> {t('palette.close')}
         </p>
       </div>
     </div>

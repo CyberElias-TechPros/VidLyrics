@@ -72,7 +72,7 @@ export function SupportPage() {
       {summary?.blockers.length ? (
         <div className="ed-banner" data-kind="error" style={{ marginBlock: 'var(--sp-5)' }}>
           <h3>What will not work here</h3>
-          <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--text-dim)' }}>
+          <ul style={{ margin: 0, paddingInlineStart: 18, color: 'var(--text-dim)' }}>
             {summary.blockers.map((b) => <li key={b}>{b}</li>)}
           </ul>
           <p style={{ marginTop: 8 }}>
@@ -85,7 +85,7 @@ export function SupportPage() {
       {summary?.degradations.length ? (
         <div className="ed-banner" style={{ marginBlock: 'var(--sp-5)' }}>
           <h3>What will work, with a caveat</h3>
-          <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--text-dim)' }}>
+          <ul style={{ margin: 0, paddingInlineStart: 18, color: 'var(--text-dim)' }}>
             {summary.degradations.map((d) => <li key={d}>{d}</li>)}
           </ul>
         </div>

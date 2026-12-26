@@ -33,6 +33,26 @@ export interface EdgeConfig {
   metricsEnabled: boolean;
   supportUrl: string;
   docsUrl: string;
+  adsense: AdsenseConfig;
+}
+
+/**
+ * AdSense configuration, served from the edge config so the operator can
+ * enable advertising at runtime without a rebuild. Defaults to fully disabled
+ * so the app's local-first guarantee (no network calls during normal use)
+ * holds until an operator explicitly opts in by setting a publisher id.
+ *
+ * The publisher id and ad unit ids are operator-provided (created in the
+ * AdSense console). Nothing in the app ships a real publisher id — an empty
+ * `publisherId` means the ad script is never loaded and ad slots render nothing.
+ */
+export interface AdsenseConfig {
+  /** Master switch. When false, no AdSense script loads and slots render nothing. */
+  enabled: boolean;
+  /** AdSense client id, e.g. "ca-pub-1234567890123456". Empty disables ads. */
+  publisherId: string;
+  /** Named ad slots → ad unit ids created in the AdSense console. */
+  slots: Record<string, string>;
 }
 
 export const DEFAULT_CONFIG: EdgeConfig = {
@@ -40,7 +60,8 @@ export const DEFAULT_CONFIG: EdgeConfig = {
   models: [],
   metricsEnabled: false,
   supportUrl: '/support',
-  docsUrl: '/docs'
+  docsUrl: '/docs',
+  adsense: { enabled: false, publisherId: '', slots: {} }
 };
 
 /** Metric events are enumerated, not free-text: free text could carry content. */
