@@ -389,6 +389,94 @@ describe('scene timing edits', () => {
   });
 });
 
+describe('3D model placement', () => {
+  const buildProject = async (name: string, script = 'A scene with a 3D model. Another scene follows.') => {
+    const path = join(workDir, name);
+    await run('vidlyrics_build_script_project', { script, title: 'Models', outPath: path });
+    return path;
+  };
+
+  it('adds a 3D model placement to a scene and persists it', async () => {
+    const projectPath = await buildProject('model-add.json');
+    const before = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    const sceneId = before.lyrics.lines[0].id;
+
+    const result = await run('vidlyrics_add_model', {
+      path: projectPath,
+      sceneId,
+      assetId: 'glb-asset-001',
+      assetName: 'Sculta bracket',
+      x: 0.5,
+      y: 0.6,
+      width: 0.4,
+      rotation: 15,
+      opacity: 0.9,
+      zIndex: 2,
+      motion: 'orbit'
+    });
+    expect(result.ok).toBe(true);
+    expect(result.model.assetId).toBe('glb-asset-001');
+    expect(result.model.motion).toBe('orbit');
+    expect(result.sceneModels).toBe(1);
+
+    const after = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    const scene = after.lyrics.lines.find((line: { id: string }) => line.id === sceneId);
+    expect(scene.scene.models).toHaveLength(1);
+    expect(scene.scene.models[0]).toMatchObject({
+      assetId: 'glb-asset-001',
+      assetName: 'Sculta bracket',
+      x: 0.5,
+      y: 0.6,
+      width: 0.4,
+      rotation: 15,
+      opacity: 0.9,
+      zIndex: 2,
+      motion: 'orbit'
+    });
+    const valid = await run('vidlyrics_validate_project', { path: projectPath });
+    expect(valid.ok).toBe(true);
+  });
+
+  it('defaults optional fields and accumulates multiple models', async () => {
+    const projectPath = await buildProject('model-accumulate.json');
+    const sceneId = JSON.parse(readFileSync(projectPath, 'utf8')).project.lyrics.lines[0].id;
+
+    const first = await run('vidlyrics_add_model', {
+      path: projectPath, sceneId, assetId: 'm1', x: 0.3, y: 0.5, width: 0.2
+    });
+    expect(first.model.rotation).toBe(0);
+    expect(first.model.opacity).toBe(1);
+    expect(first.model.zIndex).toBe(0);
+    expect(first.model.motion).toBe('none');
+
+    const second = await run('vidlyrics_add_model', {
+      path: projectPath, sceneId, assetId: 'm2', x: 0.7, y: 0.5, width: 0.3, motion: 'orbit'
+    });
+    expect(second.sceneModels).toBe(2);
+    const after = JSON.parse(readFileSync(projectPath, 'utf8')).project;
+    const scene = after.lyrics.lines.find((line: { id: string }) => line.id === sceneId);
+    expect(scene.scene.models).toHaveLength(2);
+  });
+
+  it('rejects out-of-range positions, widths and invalid motion', async () => {
+    const projectPath = await buildProject('model-errors.json');
+    const sceneId = JSON.parse(readFileSync(projectPath, 'utf8')).project.lyrics.lines[0].id;
+
+    await expect(
+      runTool('vidlyrics_add_model', { path: projectPath, sceneId, assetId: 'm', x: 1.5, y: 0.5, width: 0.2 })
+    ).rejects.toThrow(/"x" must be between 0 and 1/);
+    await expect(
+      runTool('vidlyrics_add_model', { path: projectPath, sceneId, assetId: 'm', x: 0.5, y: 0.5, width: 2 })
+    ).rejects.toThrow(/"width" must be between 0.01 and 1.5/);
+    await expect(
+      runTool('vidlyrics_add_model', { path: projectPath, sceneId, assetId: 'm', x: 0.5, y: 0.5, width: 0.2, motion: 'spin' })
+    ).rejects.toThrow(/"motion" must be "none" or "orbit"/);
+    await expect(
+      runTool('vidlyrics_add_model', { path: projectPath, sceneId: 'ghost', assetId: 'm', x: 0.5, y: 0.5, width: 0.2 })
+    ).rejects.toThrow(/Available ids/);
+  });
+});
+
 describe('native render', () => {
   const originalRunner = process.env.VIDLYRICS_RENDER_RUNNER;
   const originalFfmpeg = process.env.FFMPEG_PATH;

@@ -595,6 +595,91 @@ export const AGENT_TOOLS: AgentTool[] = [
     }
   },
   {
+    name: 'vidlyrics_add_model',
+    description:
+      'Add a 3D model placement to one scene in a project file. The model asset (GLB/GLTF bytes) is referenced by a local asset id; the GLB file itself is a separate asset the studio loads from its library. Models render through the WebGL layer (three.js + GLTFLoader) with a Canvas2D placeholder fallback. This is the bridge that consumes .glb assets produced by 3D pipelines such as Forma/Sculta, Hullyeah, BoneDry and Jolteon. Validates and rewrites the file in place.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path to the project JSON file to update' },
+        sceneId: { type: 'string', description: 'Id of the scene (line) to add the model to' },
+        assetId: { type: 'string', description: 'Id of the GLB/GLTF model asset in the studio library' },
+        assetName: { type: 'string', description: 'Optional display label for the model' },
+        x: { type: 'number', description: 'Normalized center X position (0..1)' },
+        y: { type: 'number', description: 'Normalized center Y position (0..1)' },
+        width: { type: 'number', description: 'Model width as a fraction of composition width (0.01..1.5)' },
+        rotation: { type: 'number', description: 'Yaw rotation in degrees (-360..360, default 0)' },
+        opacity: { type: 'number', description: 'Model opacity (0..1, default 1)' },
+        zIndex: { type: 'number', description: 'Layer order (-1000..1000, default 0)' },
+        motion: { type: 'string', description: 'Model motion: "none" or "orbit" (default "none")' }
+      },
+      required: ['path', 'sceneId', 'assetId', 'x', 'y', 'width'],
+      additionalProperties: false
+    },
+    handler: (args) => {
+      const path = requireString(args, 'path');
+      const sceneId = requireString(args, 'sceneId');
+      const assetId = requireString(args, 'assetId');
+      const x = requireNumber(args, 'x');
+      const y = requireNumber(args, 'y');
+      const width = requireNumber(args, 'width');
+      if (x < 0 || x > 1) throw new AgentToolError('"x" must be between 0 and 1.');
+      if (y < 0 || y > 1) throw new AgentToolError('"y" must be between 0 and 1.');
+      if (width < 0.01 || width > 1.5) throw new AgentToolError('"width" must be between 0.01 and 1.5.');
+      const rotation = args.rotation != null ? requireNumber(args, 'rotation') : 0;
+      const opacity = args.opacity != null ? requireNumber(args, 'opacity') : 1;
+      const zIndex = args.zIndex != null ? requireNumber(args, 'zIndex') : 0;
+      const motion = args.motion != null ? requireString(args, 'motion') : 'none';
+      if (motion !== 'none' && motion !== 'orbit') throw new AgentToolError('"motion" must be "none" or "orbit".');
+      if (rotation < -360 || rotation > 360) throw new AgentToolError('"rotation" must be between -360 and 360.');
+      if (opacity < 0 || opacity > 1) throw new AgentToolError('"opacity" must be between 0 and 1.');
+      if (zIndex < -1000 || zIndex > 1000) throw new AgentToolError('"zIndex" must be between -1000 and 1000.');
+      const assetName = optionalString(args, 'assetName');
+      const { project } = loadProjectFromFile(path);
+      const index = project.lyrics.lines.findIndex((line) => line.id === sceneId);
+      if (index < 0) {
+        const ids = project.lyrics.lines.slice(0, 12).map((line) => line.id).join(', ');
+        throw new AgentToolError(
+          `No scene "${sceneId}" in ${path}. Available ids: ${ids}${project.lyrics.lines.length > 12 ? ', …' : ''}`
+        );
+      }
+      const line = project.lyrics.lines[index]!;
+      const modelId = `model-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const placement = {
+        id: modelId,
+        assetId,
+        ...(assetName ? { assetName } : {}),
+        x,
+        y,
+        width,
+        rotation,
+        opacity,
+        zIndex,
+        motion: motion as 'none' | 'orbit'
+      };
+      const scene = line.scene ? { ...line.scene } : {};
+      const models = [...(scene.models ?? []), placement];
+      if (models.length > 32) throw new AgentToolError('A scene can contain at most 32 model layers.');
+      const updatedLine = { ...line, scene: { ...scene, models } };
+      const lines = project.lyrics.lines.map((item, position) => (position === index ? updatedLine : item));
+      const nextProject: Project = {
+        ...project,
+        lyrics: { ...project.lyrics, lines },
+        updatedAt: Date.now()
+      };
+      const valid = assertValidProject(nextProject, 'Model add');
+      const written = writeTextFile(path, projectFileJson(valid));
+      return {
+        payload: {
+          ok: true,
+          writtenTo: written,
+          model: { id: modelId, assetId, x, y, width, rotation, opacity, zIndex, motion },
+          sceneModels: models.length
+        }
+      };
+    }
+  },
+  {
     name: 'vidlyrics_render',
     description:
       'Render a project file to an MP4 with the repository\'s native FFmpeg pipeline (tools/native-render): the same composition, audio tracks, themes and export presets as in-app export. Runs locally and can take minutes; refuses to overwrite an existing output. Requires FFmpeg and Playwright Chromium on this machine.',

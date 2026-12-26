@@ -77,6 +77,36 @@ export interface SpritePlacement {
   action?: SpriteAction;
 }
 
+/**
+ * A 3D model placement. Like a sprite, the asset payload (GLB/GLTF) is a
+ * local IndexedDB record; only the placement metadata lives in the project.
+ * The model is rendered through the WebGL layer (see `modelLayer.ts`) with a
+ * Canvas2D placeholder fallback when WebGL2 is unavailable.
+ *
+ * Position, scale and rotation are normalized so the same placement renders
+ * identically in preview and export on any composition size.
+ */
+export interface ModelPlacement {
+  id: Id;
+  assetId: Id;
+  /** Local display label only; asset payload remains in IndexedDB. */
+  assetName?: string;
+  /** Center point in normalized composition coordinates (0..1). */
+  x: number;
+  y: number;
+  /** Model size as a fraction of composition width (height follows model aspect). */
+  width: number;
+  /** Yaw rotation in degrees (0..360). */
+  rotation: number;
+  opacity: number;
+  zIndex: number;
+  /**
+   * Deterministic orbit motion: the model slowly rotates on its vertical axis
+   * across the owning scene's duration. 'none' holds the placement still.
+   */
+  motion: 'none' | 'orbit';
+}
+
 /** Reusable project-local whole-image character/prop preset; placements copy these defaults. */
 export interface CharacterDefinition {
   id: Id;
@@ -92,9 +122,28 @@ export interface CharacterDefinition {
   provenance?: string;
 }
 
+/**
+ * A resolved 3D model asset: the raw GLB/GLTF buffer plus source bounds. The
+ * WebGL model layer compiles this into a three.js Object3D lazily and caches
+ * it by asset id; the Canvas2D fallback uses `width`/`height` to draw a
+ * placeholder frame. Buffers are never interpreted as executable data.
+ */
+export interface ModelAsset {
+  /** Raw GLB/GLTF bytes (ArrayBuffer). Held in IndexedDB, copied per scene build. */
+  buffer: ArrayBuffer;
+  /** Source model width in world units (model bounding box). */
+  width: number;
+  /** Source model height in world units. */
+  height: number;
+  /** Source model depth in world units. */
+  depth: number;
+}
+
 export interface SceneVisual {
   /** Ordered at paint time by zIndex; image assets are local IndexedDB records. */
   sprites?: SpritePlacement[];
+  /** 3D model placements, rendered through the WebGL layer (Canvas2D placeholder fallback). */
+  models?: ModelPlacement[];
   layout?: SceneLayout;
   /** Eyebrow label above the headline, or filename/language tag for `code`. */
   kicker?: string;

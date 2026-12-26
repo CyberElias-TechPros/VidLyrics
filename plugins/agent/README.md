@@ -98,6 +98,7 @@ After `npm install`, the `vidlyrics-agent` bin is also linked into `node_modules
 | `vidlyrics_spec_prompt` | Canonical spec-authoring instructions |
 | `vidlyrics_apply_spec` | Apply a spec onto an existing project file (id/audio/voiceover preserved) |
 | `vidlyrics_set_scene_timing` | Re-time one scene with word-cue re-interpolation and overlap warnings |
+| `vidlyrics_add_model` | Add a 3D model (GLB/GLTF) placement to a scene — the bridge that consumes `.glb` assets from 3D pipelines (Forma/Sculta, Hullyeah, BoneDry, Jolteon) |
 | `vidlyrics_render` | Render an MP4 with the native FFmpeg pipeline (same presets as in-app export) |
 
 Typical agent flow:
@@ -106,7 +107,7 @@ Typical agent flow:
 2. `vidlyrics_spec_prompt` (or `vidlyrics_get_template`) → learn the spec format.
 3. Author a spec from the user's script → `vidlyrics_parse_spec` until clean.
 4. `vidlyrics_compile_spec` with `outPath` → a project file the studio can open (Open project).
-5. Refine with `vidlyrics_apply_spec` / `vidlyrics_set_scene_timing`, then either the user exports in the app or the agent runs `vidlyrics_render` for the final MP4.
+5. Refine with `vidlyrics_apply_spec` / `vidlyrics_set_scene_timing` / `vidlyrics_add_model` (for 3D: point `assetId` at a GLB produced by a 3D pipeline), then either the user exports in the app or the agent runs `vidlyrics_render` for the final MP4.
 
 Or skip specs entirely: `vidlyrics_build_script_project` turns plain text into a ready project.
 

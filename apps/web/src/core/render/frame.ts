@@ -1,4 +1,4 @@
-import type { BackgroundSpec, Microseconds, ParticleFormation, SceneTransition, SpritePlacement } from '../types';
+import type { BackgroundSpec, Microseconds, ModelAsset, ModelPlacement, ParticleFormation, SceneTransition, SpritePlacement } from '../types';
 import type { CompositionBox, Scene } from './scene';
 import { activeLineIndex, toMusicTime, totalDuration } from './scene';
 import { layoutWords, rowOriginX, blockAnchorY, type Measurer } from './layout';
@@ -26,6 +26,13 @@ import {
 import { getEffectDefinition, resolveEffects, type ResolvedEffect } from './effects/registry';
 import { particleCount, particlePixel, particleRand, particleSize, particleWorld } from './particles';
 import { drawWebglParticles, loadWebglLayer, webglLayerReady } from './webglLayer';
+import {
+  drawWebglModels,
+  loadModelLayer,
+  paintModels2D,
+  compileModelAsset,
+  modelLayerCompiled
+} from './modelLayer';
 
 export type { BlockFrame } from './blocks';
 export type { ResolvedEffect } from './effects/registry';
@@ -149,8 +156,18 @@ export interface SpriteFrame extends SpritePlacement {
   frameOpacity: number;
 }
 
+/** Resolved model placement for the current frame: placement + motion-derived rotation. */
+export interface ModelFrame extends ModelPlacement {
+  /** Yaw in degrees including the deterministic orbit offset at this instant. */
+  frameRotation: number;
+  /** Per-frame opacity (placement opacity × line opacity × entrance). */
+  frameOpacity: number;
+}
+
 export interface FrameState {
   sprites: SpriteFrame[];
+  /** 3D model placements resolved for this frame, sorted by zIndex. */
+  models: ModelFrame[];
   timeUs: Microseconds;
   musicTimeUs: Microseconds;
   width: number;
@@ -334,8 +351,40 @@ export function computeFrameState(scene: Scene, timeUs: Microseconds, measure: M
   }
   sprites.sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id));
 
+  // 3D model placements: resolved from every visible scene's `models` array.
+  // The orbit rotation is a deterministic function of timeUs (degrees per
+  // ~10s of project time), so the same instant yields the same angle in
+  // preview and export. Model assets are compiled lazily by the model layer.
+  const models: ModelFrame[] = [];
+  for (const entry of visible) {
+    const line = scene.lines[entry.index];
+    if (!line?.scene?.models?.length) continue;
+    const progress = clamp01((musicTimeUs - line.start) / Math.max(1, line.end - line.start));
+    const motion = scene.design.motion;
+    const enterProgress = motion.enterUs > 0 ? clamp01((musicTimeUs - (line.start - motion.enterUs)) / motion.enterUs) : 1;
+    const exitProgress = motion.enterUs > 0 ? clamp01((musicTimeUs - line.end) / motion.enterUs) : 0;
+    const lineOpacity = transitionTransform(
+      line.scene.enter ?? motion.enter,
+      line.scene.exit ?? motion.exit,
+      enterProgress,
+      exitProgress,
+      scene.height * 0.08,
+      motion.intensity
+    ).opacity;
+    for (const model of line.scene.models) {
+      const orbit = model.motion === 'orbit' ? (timeUs / 10_000_000) * 360 : 0;
+      models.push({
+        ...model,
+        frameRotation: model.rotation + orbit,
+        frameOpacity: model.opacity * lineOpacity
+      });
+    }
+  }
+  models.sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id));
+
   return {
     sprites,
+    models,
     timeUs,
     musicTimeUs,
     width: scene.width,
@@ -741,6 +790,7 @@ export function renderFrame(
     getEffectDefinition(effect.effectId)?.paint(ctx, { scene, timeUs }, effect.params);
   }
   paintSpriteLayers(ctx, scene, state.sprites);
+  paintModelLayers(ctx, scene, state.models, timeUs);
   for (const block of state.blocks) paintBlock(ctx, scene, block);
   for (const line of state.lines) paintLine(ctx, scene, line, state);
   if (state.card) paintCard(ctx, scene, state.card, options.measure);
@@ -778,6 +828,52 @@ function paintSpriteLayers(
     ctx.drawImage(image, -sprite.drawWidth / 2, -drawHeight / 2, sprite.drawWidth, drawHeight);
     ctx.restore();
   }
+}
+
+/**
+ * Paint the 3D model layer. Warms the lazily-loaded WebGL model layer (idempotent
+ * — the first frames draw the 2D placeholder until the GPU path is ready), then
+ * draws every placement through `drawWebglModels`, falling back to
+ * `paintModels2D` when WebGL2/three/GLTFLoader are unavailable.
+ *
+ * The composite is a pure function of (placement, model, timeUs): the model is
+ * compiled ONCE and cached, so the same instant yields the same pixels in
+ * preview and export. Missing model assets render nothing (not an error).
+ */
+function paintModelLayers(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  scene: Scene,
+  models: ModelFrame[],
+  timeUs: Microseconds
+): void {
+  if (models.length === 0) return;
+  const modelAssets = scene.assets.models;
+  // Kick off compilation for every model asset (idempotent; cached per asset).
+  if (modelAssets) {
+    for (const placement of models) {
+      const asset = modelAssets.get(placement.assetId);
+      if (asset && !modelLayerCompiled(placement.assetId)) {
+        void compileModelAsset(placement.assetId, asset);
+      }
+    }
+  }
+  // Warm the GPU layer (idempotent); draw 2D until it is ready.
+  void loadModelLayer();
+  const drewOnGpu = drawWebglModels(ctx, {
+    width: scene.width,
+    height: scene.height,
+    placements: models,
+    models: modelAssets ?? new Map(),
+    timeUs
+  });
+  if (!drewOnGpu) {
+    paintModels2D(ctx, scene.width, scene.height, models, modelAssets ?? new Map());
+  }
+}
+
+/** Whether the model layer has a compiled Object3D for the asset (avoids re-kicking). */
+function compiledCacheHas(assetId: string): boolean {
+  return modelLayerCompiled(assetId);
 }
 
 function sourceDimensions(image: CanvasImageSource): { width: number; height: number } | null {

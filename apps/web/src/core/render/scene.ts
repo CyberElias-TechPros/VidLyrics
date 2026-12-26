@@ -38,6 +38,8 @@ export interface SceneLine {
 export interface SceneAssets {
   /** Resolved bitmap/image per asset id. Missing assets render as a gradient. */
   images: Map<string, CanvasImageSource>;
+  /** Resolved 3D model per asset id (GLB/GLTF). Missing models render as a 2D placeholder. */
+  models?: Map<string, import('../types').ModelAsset>;
 }
 
 export interface CompositionBox {

@@ -16,6 +16,7 @@ export function collectProjectAssetIds(project: Project, { includePeaks = true }
   for (const line of project.lyrics.lines) {
     if (line.scene?.background?.assetId) ids.add(line.scene.background.assetId);
     for (const sprite of line.scene?.sprites ?? []) ids.add(sprite.assetId);
+    for (const model of line.scene?.models ?? []) ids.add(model.assetId);
   }
   return ids;
 }
@@ -29,6 +30,7 @@ export function collectProjectImageAssetIds(project: Project): string[] {
   for (const line of project.lyrics.lines) {
     if (line.scene?.background?.assetId) ids.add(line.scene.background.assetId);
     for (const sprite of line.scene?.sprites ?? []) ids.add(sprite.assetId);
+    for (const model of line.scene?.models ?? []) ids.add(model.assetId);
   }
   return [...ids];
 }
@@ -42,6 +44,7 @@ export function collectPlacedArtwork(project: Project): string[] {
     const background = line.scene?.background;
     if (background?.assetId && (background.kind ?? project.design.background.kind) === 'image') ids.add(background.assetId);
     for (const sprite of line.scene?.sprites ?? []) if (sprite.opacity > 0 && sprite.width > 0) ids.add(sprite.assetId);
+    for (const model of line.scene?.models ?? []) if (model.opacity > 0 && model.width > 0) ids.add(model.assetId);
   }
   return [...ids];
 }
