@@ -1,0 +1,283 @@
+# VidLyrics — Full Documentation
+
+VidLyrics (Lyrics Video Studio) is a browser-based application that turns
+an audio file and a set of lyrics into a professionally timed,
+karaoke-highlighted lyric video, exported as MP4. Everything runs in the
+browser: audio decoding, analysis, lyric timing, rendering and video
+encoding all happen on the user's device. There is no server-side media
+processing, no account, and no upload of audio or lyrics.
+
+The canonical URL is https://vidlyric.freegameplay.site/
+
+---
+
+## 1. Problem and solution
+
+### The problem
+Making a lyric video usually means: sync each line and word to the audio
+by hand, build the visual, and export. Existing tools either require a
+desktop app, a cloud render, or a subscription — and most send your
+audio to a server to do the work.
+
+### The solution
+VidLyrics does the whole loop in the browser:
+
+- Import an audio file (MP3, WAV, FLAC, M4A, AAC, OGG and more decode in
+  every modern browser).
+- Paste or import lyrics.
+- Sync timing by tapping a key during playback, or auto-align with an
+  on-device Whisper model.
+- Pick a theme, aspect ratio, fonts, motion and visual effects.
+- Preview with word-level karaoke highlighting on a scrubable timeline.
+- Export a constant-frame-rate H.264 MP4 via WebCodecs, plus subtitles
+  in SRT, VTT, LRC, ASS, TXT or timed JSON.
+
+Because the work is local, the audio never leaves the device. There is
+no per-video cost and no upload.
+
+---
+
+## 2. Architecture
+
+### Single-renderer rule
+The load-bearing architectural rule: there is one render function
+(`renderFrame`) that both the live preview and the offline exporter call.
+A visual change goes in once and appears identically in preview and
+export. This prevents the classic bug where what you see is not what you
+download.
+
+### Local-first
+Audio never leaves the device. All decoding, spectral analysis, beat
+detection, lyric alignment, rendering and encoding are client-side. The
+only optional server component is an edge worker that:
+- Serves model files (Whisper, Piper voices) with correct headers
+- Accepts anonymous, aggregate-only usage counters (optional, can be
+  disabled)
+- Reports a capability manifest
+
+Every edge call degrades to a no-op offline. A failed call never surfaces
+as an error in the editor.
+
+### Service worker
+A production service worker caches the full app shell and assets, so the
+editor works offline and repeat visits are fast. The shell is revisioned
+and revalidated on update.
+
+### WebCodecs export
+MP4 export uses WebCodecs with a constant frame rate, rendering each
+frame through the same `renderFrame` the preview uses, then encoding with
+the selected H.264/VP9/AV1 encoder and muxing with mp4box/mp4-muxer.
+
+---
+
+## 3. Workflow
+
+The studio presents a five-step workflow, with guidance at every step so
+the user always knows what to do next:
+
+1. **Create** — choose how to start:
+   - **Music** — drop an audio file; the app starts a song project.
+   - **Script** — paste a written script; the app turns it into timed
+     scenes.
+   - **Storyboard** — lay out shots as a storyboard first.
+   - **Code** — author a Video-as-Code spec (JSON) for full control.
+   A one-time guided tour walks beginners through the workflow.
+
+2. **Timing** — set when each line and word appears:
+   - Manual tap-sync (tap a key per line during playback).
+   - Auto-align with on-device Whisper (word-level, with confidence
+     display).
+   - Per-line timing locks and boundary review.
+
+3. **Design** — choose the look:
+   - Theme (6 themes across Cinematic, Modern, Karaoke, Editorial).
+   - Aspect ratio (16:9, 9:16, 1:1, 4:5, 4:3, custom).
+   - Fonts, karaoke fill style, motion intensity.
+   - Visual effects, backgrounds, sprites, 3D models.
+
+4. **Preview** — scrub the timeline, review word-level highlighting,
+   check the composition and safe areas.
+
+5. **Export** — render the MP4 and/or export subtitles. Export preflight
+   checks encoder support, blockers and consent before rendering.
+
+---
+
+## 4. Templates
+
+Templates are preset projects with settings tailored to common needs, so
+users do not start from a blank slate. Each template pre-configures
+theme, aspect, scenes, motion and voiceover. Available templates:
+
+- **Video as Code** (`script-explainer`) — 16:9 explainer showcasing the
+  full motion-graphics pipeline (title, bullets, code window, hero stat,
+  animated chart).
+- **Vertical Social Reel** (`social-reel`) — 9:16 reel for Shorts /
+  Reels, tuned for the vertical mobile view.
+- **Data & Metrics Report** (`data-deck`) — 16:9 report built around
+  animated charts and stats.
+- **Two-Voice Dialogue** (`podcast-dialogue`) — 16:9 dual-TTS layout for
+  interview and podcast content.
+- **Code Tutorial** (`code-walkthrough`) — 16:9 dev-focused walkthrough
+  for code explanations.
+
+Templates can be opened directly in the studio and edited like any
+project, or used as a starting point.
+
+---
+
+## 5. Themes and design
+
+### Themes
+Six themes, each a full composition of type, colour, motion and karaoke
+behaviour:
+- **Nocturne** (Cinematic)
+- **Aurora** (Cinematic)
+- **Cinema Classic** (Cinematic)
+- **Neon Circuit** (Modern)
+- **Sunset Drive** (Modern)
+- **Mono Brutal** (Modern)
+- **Paper Light** (Editorial)
+- **Karaoke Stage** (Karaoke)
+
+### Aspect presets
+16:9 Landscape, 9:16 Vertical, 1:1 Square, 4:5 Portrait, 4:3 Classic,
+Custom. Each has platform-aware safe areas.
+
+### Export presets
+YouTube, YouTube 4K, YouTube Shorts, TikTok, and custom — each with
+platform-appropriate resolution, frame rate and bitrate.
+
+### Visual effects (audio-reactive)
+Vignette, film grain, color grade, RGB split, glitch, bloom, light leak.
+Each has parameters bound to the audio (bass, mid, treble, volume, beat
+pulse) and per-effect keyframe tracks.
+
+### Backgrounds
+Solid, gradient, mesh, image, audio visualizer, horizon grid, particle
+field. Backgrounds support Ken Burns drift, scrim, and beat-reactive
+motion.
+
+### Sprites
+Whole-image character/prop art with entrance motion (fade, float,
+bounce, slide-left, slide-right) and deterministic actions (idle, walk,
+jump). Sprites stack by z-index.
+
+### 3D models
+GLB/GLTF models rendered through a WebGL layer (three.js + GLTFLoader)
+with a Canvas2D placeholder fallback. This consumes the `.glb` assets
+produced by 3D pipelines (Forma/Sculta, Hullyeah, BoneDry, Jolteon).
+
+---
+
+## 6. Audio and voice
+
+### Audio ingest
+Multi-format decoding in a web worker (MP3, WAV, FLAC, M4A, AAC, OGG,
+and many more via audio decoders). The file is hashed, decoded, and
+stored locally (IndexedDB) so the project reopens without re-picking the
+file.
+
+### Analysis
+Waveform peaks, spectral envelope, and beat-grid detection, all computed
+on-device. These drive visualizer backgrounds, audio-reactive effects,
+and auto-alignment.
+
+### Transcription and voice
+- **Whisper** (on-device WASM) for automatic lyric alignment.
+- **Piper** (on-device TTS) for synthesized voiceovers.
+
+Both ship as a versioned model pack fetched only from the app's own
+origin when used. No audio or lyrics are sent to a model.
+
+### Audio buses
+Mic, music, ambience and SFX buses with ducking for voiceover.
+
+---
+
+## 7. Export
+
+### Video
+Constant-frame-rate MP4 via WebCodecs. Encoders: H.264 (primary),
+VP9, AV1 (where supported). Export preflight validates encoder support
+and surfaces blockers with recovery steps before rendering.
+
+### Subtitles
+SRT, VTT, LRC, ASS, TXT, and timed JSON — with word-level timing where
+the source supports it.
+
+### Portable project
+Projects export as a portable file (`.vidlyricsproject`) that can be
+opened on another machine, and can be imported back.
+
+---
+
+## 8. AI-agent integration
+
+A standalone agent plugin (`plugins/agent`) exposes the app's core as
+both an **MCP server** and a **CLI**, so any AI agent can create,
+validate and transform VidLyrics projects. Tools include:
+`vidlyrics_info`, `vidlyrics_list_templates`, `vidlyrics_get_template`,
+`vidlyrics_parse_spec`, `vidlyrics_compile_spec`,
+`vidlyrics_compile_video_spec`, `vidlyrics_build_script_project`,
+`vidlyrics_parse_lyrics`, `vidlyrics_summarize_project`,
+`vidlyrics_validate_project`, `vidlyrics_export_subtitles`,
+`vidlyrics_spec_prompt`, `vidlyrics_apply_spec`,
+`vidlyrics_set_scene_timing`, `vidlyrics_add_model`, `vidlyrics_render`.
+
+The MCP server speaks stdio JSON-RPC 2.0 and works with Claude Code,
+Claude Desktop, OpenAI Codex, Cursor, Windsurf, Cline and any MCP
+client. The CLI mirrors every tool for shell-driven agents and CI.
+
+Agents produce exactly what the app would produce — same project format,
+same validation, same compatibility guarantees — because the plugin is a
+thin wrapper over the same core the studio uses.
+
+---
+
+## 9. Internationalization and accessibility
+
+- **i18n**: English and French catalogues, fully keyed. Catalogue parity
+  is enforced.
+- **RTL**: logical CSS properties so the interface mirrors correctly under
+  `dir="rtl"`.
+- **Accessibility**: keyboard navigation, focus management, ARIA labels,
+  reduced-motion support, and a skip-to-content link.
+
+---
+
+## 10. Privacy and data
+
+- No accounts, no login, no server-side storage of user content.
+- Audio and lyrics are processed locally and never transmitted.
+- Optional anonymous, aggregate-only usage counts (disableable).
+- Model weights ship with the release and are fetched only from the
+  app's own origin when used.
+- Deleting a project removes it from IndexedDB and collects unreferenced
+  audio assets.
+
+---
+
+## 11. Pages
+
+- **`/`** — Landing page: overview, features, how it works, FAQ,
+  templates, and entry to the studio.
+- **`/app`** — The editor: the full production workflow.
+- **`/guide`** — Comprehensive guide documenting every workflow and the
+  recovery path for each.
+- **`/support`** — Browser capability checks, export probe, storage
+  estimate, and opt-out controls.
+- **`/legal/:doc`** — Terms, Privacy, Takedown, and open-source licences.
+
+---
+
+## 12. Technical requirements
+
+- A modern browser with WebCodecs (for MP4 export), Web Audio,
+  IndexedDB, Web Workers, and (for GPU acceleration) WebGL2.
+- The app degrades gracefully: without WebCodecs, subtitles and project
+  files still export; without WebGL2, the Canvas2D field renders
+  particles and 3D placeholders.
+- Deployed as a static site (Vercel / Cloudflare Pages) with a
+  cross-origin-isolated document (COOP/COEP) for SharedArrayBuffer and
+  threaded WASM.

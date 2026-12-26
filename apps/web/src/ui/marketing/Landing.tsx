@@ -5,6 +5,7 @@ import { smoothNoise } from '../../core/render/easing';
 import { SUBTITLE_FORMATS } from '../../core/export/subtitles';
 import { EXPORT_PRESETS } from '../../core/design/tokens';
 import { THEMES } from '../../core/design/tokens';
+import { VIDEO_TEMPLATES } from '../../core/spec/templates';
 import moonbotAssetUrl from '../../../../../examples/assets/moonbot.png?url';
 import moonbotProjectUrl from '../../../../../examples/moonbot-explainer.vidlyricsproject?url';
 import { SampleStoryboardPreview } from './SampleStoryboardPreview';
@@ -487,6 +488,29 @@ export function Landing() {
               </article>
             ))}
           </div>
+        </Section>
+
+        <Section
+          id="templates"
+          eyebrow={translate('landing.templatesEyebrow')}
+          title={translate('landing.templatesTitle')}
+          lede={translate('landing.templatesLede')}
+        >
+          <div className="ed-templates">
+            {VIDEO_TEMPLATES.map((template) => (
+              <article className="ed-template" key={template.id}>
+                <span className="ed-template-badge">{template.badge}</span>
+                <h3 className="ed-template-name">{template.name}</h3>
+                <p className="ed-template-blurb">{template.blurb}</p>
+                <Link to="/app" className="ed-template-cta">
+                  {translate('landing.templatesOpen')}
+                </Link>
+              </article>
+            ))}
+          </div>
+          <p className="ed-hint" style={{ marginTop: 'var(--sp-5)', maxWidth: '62ch' }}>
+            {translate('landing.templatesHint')}
+          </p>
         </Section>
 
         <Section id="faq" eyebrow={translate('landing.faqEyebrow')} title={translate('landing.faqTitle')}>

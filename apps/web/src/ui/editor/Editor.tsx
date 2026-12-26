@@ -14,6 +14,7 @@ import { StartScreen, type StarterId } from './StartScreen';
 import { useLocale, useT } from '../useT';
 import { CommandPalette } from './CommandPalette';
 import { GuidedTour } from './GuidedTour';
+import { HelpOverlay } from './HelpOverlay';
 import { RematchPrompt } from './RematchPrompt';
 import type { CommandDef } from './commandRegistry';
 import { describeSelection, studioStatusForProject } from './inspectorContext';
@@ -135,6 +136,7 @@ export function Editor() {
   const navigate = useNavigate();
   const startsWithDemo = useRef(searchParams.get('demo') === 'song');
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
   const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
@@ -692,6 +694,7 @@ export function Editor() {
     } },
     { id: 'view.assets', group: 'View', title: t('cmd.toggleAssets'), hint: t('cmd.toggleAssetsHint'), keywords: ['layers', 'navigator', 'files', 'media'], run: () => setAssetsOpen((open) => !open) },
     // --- Help ---
+    { id: 'help.explainer', group: 'Help', title: t('cmd.explainer'), hint: t('cmd.explainerHint'), keywords: ['explainer', 'guide', 'what', 'explain', 'help'], run: () => setShowHelp(true) },
     { id: 'help.shortcuts', group: 'Help', title: t('cmd.shortcuts'), keywords: ['keys', 'hotkeys'], run: () => setShowShortcuts(true) },
     { id: 'help.palette', group: 'Help', title: t('cmd.palette'), hint: t('cmd.paletteHint'), keywords: ['search', 'actions'], run: () => setShowPalette(true) }
   ];
@@ -912,7 +915,7 @@ export function Editor() {
         <span className="ed-rail-sep" />
         <button className="ed-rail-btn" aria-label={t('editor.tapSync')} aria-pressed={tapActive} title={t('editor.tapSync')} onClick={() => (tapActive ? store.stopTapSync() : store.startTapSync())}><RailIcon name="sync" /></button>
         <span className="ed-rail-sep" />
-        <button className="ed-rail-btn" aria-label={translate('shortcuts.aria')} title={translate('shortcuts.railTitle')} onClick={() => setShowShortcuts(true)}><RailIcon name="help" /></button>
+        <button className="ed-rail-btn" aria-label={translate('help.aria')} title={translate('help.railTitle')} onClick={() => setShowHelp(true)}><RailIcon name="help" /></button>
       </nav>
 
       {/* ---------------- assets & layers ---------------- */}
@@ -1171,6 +1174,8 @@ export function Editor() {
         }} />}
 
       {/* ---------------- shortcuts ---------------- */}
+      {showHelp ? <HelpOverlay onClose={() => setShowHelp(false)} /> : null}
+
       {showShortcuts ? (
         <div className="ed-modal-backdrop" onClick={() => setShowShortcuts(false)}>
           <div ref={shortcutsDialogRef} className="ed-modal" role="dialog" aria-modal="true" aria-label={translate('shortcuts.aria')} tabIndex={-1} onClick={(e) => e.stopPropagation()}>

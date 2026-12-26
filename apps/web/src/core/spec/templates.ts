@@ -397,6 +397,70 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
         }
       ]
     }
+  },
+  {
+    id: 'karaoke-lyric',
+    name: 'Karaoke Lyric Video',
+    badge: '16:9 · Karaoke',
+    blurb: 'A sing-along lyric video with the Karaoke Stage theme — bottom-anchored words, hard outlines and progressive fill tuned for following along.',
+    spec: {
+      kind: 'vidlyrics.spec',
+      version: VIDEO_SPEC_VERSION,
+      title: 'Karaoke Lyric',
+      author: 'VidLyrics Studio',
+      theme: 'karaoke-stage',
+      aspect: '16:9',
+      fps: 30,
+      voice: { voiceId: DEFAULT_VOICE, pauseMs: 280, wpm: 160 },
+      scenes: [
+        {
+          id: 'karaoke_1',
+          layout: 'title',
+          kicker: 'SING ALONG',
+          text: 'Every Word, On the Beat',
+          subtext: 'A karaoke lyric video tuned for following along, rendered entirely on your device.',
+          duration: 3.4,
+          enter: 'rise',
+          transition: 'fade',
+          accent: '#fbbf24',
+          background: { kind: 'gradient', colors: ['#12062b', '#4c1d95', '#12062b'], motion: 0.2, scrim: 0.55 }
+        },
+        {
+          id: 'karaoke_2',
+          layout: 'caption',
+          kicker: 'VERSE 1',
+          text: 'The music starts and the words begin to glow',
+          duration: 4.0,
+          enter: 'rise',
+          transition: 'slide',
+          accent: '#fbbf24',
+          background: { kind: 'gradient', colors: ['#1a0833', '#5b21b6', '#1a0833'], motion: 0.18, scrim: 0.5 }
+        },
+        {
+          id: 'karaoke_3',
+          layout: 'caption',
+          kicker: 'CHORUS',
+          text: 'Sing it loud, let the whole room know',
+          duration: 4.2,
+          enter: 'rise',
+          transition: 'slide',
+          accent: '#fcd34d',
+          background: { kind: 'mesh', colors: ['#2b0f3a', '#7c3aed', '#fbbf24'], motion: 0.25, scrim: 0.5 }
+        },
+        {
+          id: 'karaoke_4',
+          layout: 'caption',
+          kicker: 'CHORUS',
+          text: 'Every word lands exactly on the beat',
+          duration: 4.0,
+          enter: 'rise',
+          transition: 'slide',
+          accent: '#fbbf24',
+          background: { kind: 'gradient', colors: ['#1a0833', '#5b21b6', '#1a0833'], motion: 0.18, scrim: 0.5 }
+        }
+      ],
+      outro: { title: 'Thanks for singing', subtitle: 'Replace these lines with your own lyrics', duration: 2.4 }
+    }
   }
 ];
 
