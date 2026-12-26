@@ -559,3 +559,73 @@
 .pipeline-advanced { margin-top: var(--sp-6); color: var(--text-dim); }
 .pipeline-advanced > summary { cursor: pointer; padding-block: var(--sp-3); }
 .pipeline-advanced[open] > summary { margin-bottom: var(--sp-4); }
+
+/* ------------------------------------------------------------------ *
+ * AdSense ad slots
+ *
+ * Slots render only on content pages (landing, guide) and only when the
+ * operator has enabled ads in the edge config. When disabled, `.ad-slot`
+ * is never mounted, so these rules have no effect on the local-first
+ * default. The `.adsbygoogle` element is left mostly untouched so the
+ * AdSense responsive logic controls sizing; only containment and margin
+ * are applied so ads never break the content rhythm or overflow.
+ * ------------------------------------------------------------------ */
+
+.ad-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-8) auto;
+  max-width: 728px;
+  width: 100%;
+}
+
+.ad-slot-ins,
+.ad-slot .adsbygoogle {
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+/* AdSense sometimes emits its own margin; neutralise it so the slot
+   respects the composition's vertical rhythm. */
+.ad-slot .adsbygoogle {
+  margin-block: 0;
+}
+
+/* Discreet placeholder shown when the AdSense script fails to load. It is
+   explicitly not an ad: no AdSense markup, no further network requests,
+   and clearly labelled so it is never mistaken for editorial content. */
+.ad-slot-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 90px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius, 8px);
+  background: var(--ink-800, rgba(255, 255, 255, 0.02));
+  color: var(--text-faint);
+}
+
+.ad-slot-label {
+  font-size: var(--step--2, 0.75rem);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* On small screens, collapse the slot width and remove the large margin
+   so ads do not dominate a narrow viewport. */
+@media (max-width: 640px) {
+  .ad-slot {
+    margin: var(--sp-6) auto;
+  }
+}
+
+/* Respect reduced motion: the slot is static, so nothing animates, but
+   this guard keeps the intent explicit if slots gain transitions later. */
+@media (prefers-reduced-motion: no-preference) {
+  .ad-slot {
+    transition: opacity var(--dur-fast, 120ms) var(--ease-out, ease-out);
+  }
+}

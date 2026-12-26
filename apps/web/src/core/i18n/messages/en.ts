@@ -1263,6 +1263,8 @@ export const en = {
   'landing.footerOpenStudio': 'Open the studio',
   'landing.footerCopyright': '© {year} Lyrics Video Studio',
   'landing.footerLocal': 'Processing is local. Rights in your content are yours to clear.',
+  'ads.label': 'Advertisement',
+  'ads.labelInline': 'Sponsored',
   'landing.faq.q1': 'Does my audio get uploaded anywhere?',
   'landing.faq.a1': 'No. Decoding, analysis, rendering and encoding happen in this browser tab; audio, lyrics and project contents are not uploaded. Optional anonymous usage counts and same-origin model downloads may make network requests, but they do not contain your media or project content. You can verify this in your browser network panel while importing and exporting.',
   'landing.faq.q2': 'Do I need an account?',

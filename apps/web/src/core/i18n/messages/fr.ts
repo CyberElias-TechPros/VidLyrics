@@ -1263,6 +1263,8 @@ export const fr: Record<MessageKey, string> = {
   'landing.footerOpenStudio': 'Ouvrir le studio',
   'landing.footerCopyright': '© {year} Lyrics Video Studio',
   'landing.footerLocal': 'Le traitement est local. Les droits sur votre contenu sont à vous à clear.',
+  'ads.label': 'Publicité',
+  'ads.labelInline': 'Parrafinage',
   'landing.faq.q1': 'Mon audio est-il envoyé quelque part ?',
   'landing.faq.a1': 'Non. Le décodage, l’analyse, le rendu et l’encodage ont lieu dans cet onglet de navigateur ; l’audio, les paroles et le contenu du projet ne sont pas envoyés. Des compteurs d’usage anonymes optionnels et des téléchargements de modèles de même origine peuvent effectuer des requêtes réseau, mais ils ne contiennent ni vos médias ni le contenu de votre projet. Vous pouvez le vérifier dans le panneau réseau de votre navigateur pendant l’import et l’export.',
   'landing.faq.q2': 'Dois-je créer un compte ?',

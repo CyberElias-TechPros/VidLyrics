@@ -9,6 +9,7 @@ import moonbotAssetUrl from '../../../../../examples/assets/moonbot.png?url';
 import moonbotProjectUrl from '../../../../../examples/moonbot-explainer.vidlyricsproject?url';
 import { SampleStoryboardPreview } from './SampleStoryboardPreview';
 import { translate, type MessageKey } from '../../core/i18n/i18n';
+import { AdSlot, useAdsenseConfig } from '../../core/ads/adsense';
 
 /**
  * Marketing surface.
@@ -227,6 +228,7 @@ const FAQS: { q: MessageKey; a: MessageKey }[] = [
 export function Landing() {
   const scrolled = useScrolled(10);
   const prefersReducedMotion = usePrefersReducedMotion();
+  const adsenseConfig = useAdsenseConfig();
   const [demoPaused, setDemoPaused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuButton = useRef<HTMLButtonElement | null>(null);
@@ -497,6 +499,12 @@ export function Landing() {
             ))}
           </div>
         </Section>
+
+        <AdSlot
+          slotName="landing-infeed"
+          config={adsenseConfig}
+          options={{ label: translate('ads.label') }}
+        />
 
         <section className="final">
           <h2>{translate('landing.finalTitle')}</h2>

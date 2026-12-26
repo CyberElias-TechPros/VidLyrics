@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { AdSlot, useAdsenseConfig } from '../../core/ads/adsense';
+import { translate } from '../../core/i18n/i18n';
 
 /**
  * The guide is real content, not filler.
@@ -266,6 +268,7 @@ const SECTIONS = [
 ];
 
 export function GuidePage() {
+  const adsenseConfig = useAdsenseConfig();
   useEffect(() => {
     document.title = 'Guide — Lyrics Video Studio';
   }, []);
@@ -285,6 +288,12 @@ export function GuidePage() {
           ))}
         </ul>
       </nav>
+
+      <AdSlot
+        slotName="guide-infeed"
+        config={adsenseConfig}
+        options={{ label: translate('ads.label') }}
+      />
 
       {SECTIONS.map((section) => (
         <section id={section.id} key={section.id}>
